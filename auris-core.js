@@ -10339,12 +10339,13 @@ function mtgAddRec(){
   if(empty)empty.style.display='none';
   var num=body.querySelectorAll('tr').length+1;
   var tr=document.createElement('tr');
+  var recommendation={key:crypto.randomUUID(),status:'open'};mtgSetActionRowIdentity(tr,recommendation);
   tr.innerHTML='<td style="padding:6px;text-align:center;border:1px solid var(--border);font-weight:700;font-size:12px;color:var(--text2)">'+num+'</td>'
     +'<td style="padding:4px;border:1px solid var(--border)"><input type="text" class="mom3rec-desc" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px" placeholder="Recommendation or action..."/></td>'
     +'<td style="padding:4px;border:1px solid var(--border)"><input type="text" class="mom3rec-resp" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px" placeholder="Responsible..."/></td>'
     +'<td style="padding:4px;border:1px solid var(--border)"><input type="date" class="mom3rec-date" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"/></td>'
     +'<td style="padding:4px;border:1px solid var(--border)"><select class="mom3rec-prio" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select></td>'
-    +'<td style="padding:4px;border:1px solid var(--border)"><select class="mom3rec-status" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">'+mtgRecordedStatusOptions('open')+'</select></td>'
+    +'<td style="padding:4px;border:1px solid var(--border)">'+mtgActionStatusCell(recommendation,true)+'</td>'
     +'<td style="padding:4px;text-align:center;border:1px solid var(--border)"><button data-auris-generated-onclick="g0062" style="background:none;border:none;cursor:pointer;color:var(--red)"><i class="ti ti-x"></i></button></td>';
   body.appendChild(tr);mtgBindActionOwners();
 }
@@ -10357,6 +10358,7 @@ function mtgCollectRecs(){
     recs.push({
       desc:desc,
       key:tr.dataset.recommendationKey||(tr.dataset.recommendationKey=crypto.randomUUID()),
+      action_id:tr.dataset.actionId||null,
       resp:mtgActionOwner(tr).name,person_id:mtgActionOwner(tr).id,
       date:tr.querySelector('.mom3rec-date')?.value||null,
       prio:tr.querySelector('.mom3rec-prio')?.value||'medium',
@@ -10651,7 +10653,8 @@ function mtgSendMinutes(){
 
 var mtgSavingMom=false;
 async function mtgSaveMom(){
-  if(mtgSavingMom||mtgMinutesRemovalPending)return;var form=document.getElementById('mtg-mom3form'),version=form.dataset.editVersion;try{mtgAssertEditor(version);}catch(e){mtgSaveError(e.message);return;}
+  if(mtgSavingMom||mtgMinutesRemovalPending)return;var form=document.getElementById('mtg-mom3form'),version=form.dataset.editVersion;try{mtgAssertEditor(version);mtgAssertActionMetadata();}catch(e){mtgSaveError(e.message);return;}
+  try{var linkCheck=mtgVerifyActionSave(version);if(linkCheck){mtgSavingMom=true;try{await linkCheck;mtgAssertEditor(version);}finally{mtgSavingMom=false;}}}catch(linkError){mtgSaveFailure(linkError);return;}
   var title=document.getElementById('mom3title')?.value?.trim();
   if(!title){toast('Please enter a meeting title',false);return;}
   var recs=mtgCollectRecs();
@@ -10679,16 +10682,17 @@ async function mtgSaveMom(){
     updated_at:new Date().toISOString()
   };
   try{body.meeting_date=AurisMeetingTime.instant(document.getElementById('mom3date')?.value,body.meeting_timezone);}catch(e){mtgSaveError(e.message);return;}
-  mtgSavingMom=true;var buttons=Array.from(form.querySelectorAll('button'));buttons.forEach(function(b){b.disabled=true;});
+  mtgSavingMom=true;var controls=Array.from(form.querySelectorAll('input,select,textarea,button')).map(function(control){return {node:control,disabled:control.disabled};});controls.forEach(function(item){item.node.disabled=true;});
   try{var savedId=mtgEditingMomId||form.dataset.pendingMinutesId||crypto.randomUUID();form.dataset.pendingMinutesId=savedId;
     var response=await api('/rpc/save_hse_minutes_occurrence',{m:'POST',b:{p_id:savedId,p_minutes:body,p_expected_updated_at:form.dataset.savedUpdatedAt||null}});mtgAssertEditor(version);var result=Array.isArray(response)?response[0]:response;
     if(!result?.minutes?.id||String(result.minutes.company_id)!==String(body.company_id))throw new Error('Save confirmation was incomplete. Check the register before retrying.');
     mtgEditingMomId=result.minutes.id;form.dataset.savedUpdatedAt=result.minutes.updated_at||'';form.dataset.scheduledDate=result.minutes.scheduled_date||'';mtgMergeMinutes([result.minutes]);
     var actions=result.actions||[];if(typeof mapAllData!=='undefined'){var byId=new Map((mapAllData||[]).filter(function(x){return String(x.company_id)===String(body.company_id);}).map(function(x){return [x.id,x];}));actions.forEach(function(x){byId.set(x.id,x);});mapAllData=Array.from(byId.values());}
+    mtgSavedActionStatus(result.minutes,actions);
     toast('Minutes saved. '+actions.length+' linked action(s) available in the Master Action Plan.');mtgMomBack();
     if(typeof mapLoadList==='function'&&typeof canAccessPage==='function'&&canAccessPage('actions'))Promise.resolve(mapLoadList()).catch(function(){toast('Minutes and actions saved. Refresh the Master Action Plan to reload its view.',false);});
   }catch(e){if(form.dataset.editVersion===version&&form.dataset.editCompany===String(ccid()||'')&&form.dataset.editUser===String(prof?.id||'')){mtgSaveFailure(e);}}
-  finally{mtgSavingMom=false;buttons.forEach(function(b){b.disabled=false;});}
+  finally{mtgSavingMom=false;controls.forEach(function(item){item.node.disabled=item.disabled;});}
 }
 
 async function mtgDeleteMom(){
@@ -10915,8 +10919,9 @@ async function mtgViewMomReadOnly(id){
   }catch(error){toastActionError('Open completed meeting minutes','HSE Meetings',error);return;}
   document.getElementById('mtg-minutes-readonly')?.remove();var modal=document.createElement('div');modal.id='mtg-minutes-readonly';modal.className='r5-record-modal';
   var agenda=mtgSplitAgendaPayload(m.agenda_items).items||[], recommendations=mtgSplitRecommendationPayload(m.recommendations).recs||[];
+  if(recommendations.length)recommendations=mtgVisibleActionRecommendations(recommendations);
   var rows=function(items,cols){return items.length?'<div class="table-scroll"><table class="data-table"><thead><tr>'+cols.map(function(c){return '<th>'+escH(c[0])+'</th>';}).join('')+'</tr></thead><tbody>'+items.map(function(x){return '<tr>'+cols.map(function(c){return '<td>'+escH(x[c[1]]||'-')+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>':'<div class="empty">No records.</div>';};
-  modal.innerHTML='<div class="card r5-record-dialog" role="dialog" aria-modal="true"><header><div><div class="r5-kicker">Read-only minutes</div><h2>'+escH(m.title||'Minutes of Meeting')+'</h2><p>'+escH(m.meeting_date?AurisMeetingTime.display(m.meeting_date,m.meeting_timezone)+(m.meeting_timezone?'':' · original timezone not recorded'):'Date not recorded')+'</p></div><button class="btn btn-sm r5-close" aria-label="Close minutes" title="Close minutes"><i class="ti ti-x"></i></button></header><div class="r5-detail-grid"><div><span>Meeting type</span><strong>'+escH(MTG_TYPES[m.meeting_type]||m.meeting_type||'-')+'</strong></div><div><span>Location</span><strong>'+escH(m.location||'-')+'</strong></div><div><span>Chaired by</span><strong>'+escH(m.chaired_by||'-')+'</strong></div><div><span>Status</span><strong>'+escH(m.status||'-')+'</strong></div></div><h3>Minutes</h3><div class="card">'+escH(m.minutes||'No narrative minutes recorded.').replace(/\n/g,'<br>')+'</div><h3>Agenda and discussion</h3>'+rows(agenda,[['Agenda item','item'],['Discussion / decision','notes']])+'<h3>Actions and recommendations</h3>'+rows(recommendations,[['Action','desc'],['Responsible','resp'],['Due','date'],['Priority','prio'],['Recorded status','status']])+'<footer><button class="btn r5-print"><i class="ti ti-printer"></i>Print minutes</button>'+(isMgr()?'<button class="btn r5-edit"><i class="ti ti-edit"></i>Edit minutes</button>':'')+(mtgCanRemoveMinutes(m)?'<button type="button" class="btn btn-danger r5-remove-minutes"><i class="ti ti-trash"></i>'+(mtgMinutesRemovalMode(m)==='delete'?'Delete minutes permanently':'Cancel minutes')+'</button>':'')+'<button class="btn btn-primary r5-close">Close</button></footer></div>';
+  modal.innerHTML='<div class="card r5-record-dialog" role="dialog" aria-modal="true"><header><div><div class="r5-kicker">Read-only minutes</div><h2>'+escH(m.title||'Minutes of Meeting')+'</h2><p>'+escH(m.meeting_date?AurisMeetingTime.display(m.meeting_date,m.meeting_timezone)+(m.meeting_timezone?'':' · original timezone not recorded'):'Date not recorded')+'</p></div><button class="btn btn-sm r5-close" aria-label="Close minutes" title="Close minutes"><i class="ti ti-x"></i></button></header><div class="r5-detail-grid"><div><span>Meeting type</span><strong>'+escH(MTG_TYPES[m.meeting_type]||m.meeting_type||'-')+'</strong></div><div><span>Location</span><strong>'+escH(m.location||'-')+'</strong></div><div><span>Chaired by</span><strong>'+escH(m.chaired_by||'-')+'</strong></div><div><span>Status</span><strong>'+escH(m.status||'-')+'</strong></div></div><h3>Minutes</h3><div class="card">'+escH(m.minutes||'No narrative minutes recorded.').replace(/\n/g,'<br>')+'</div><h3>Agenda and discussion</h3>'+rows(agenda,[['Agenda item','item'],['Discussion / decision','notes']])+'<h3>Actions and recommendations</h3>'+(recommendations.length?mtgActionViewRows(recommendations):'<div class="empty">No records.</div>')+'<footer><button class="btn r5-print"><i class="ti ti-printer"></i>Print minutes</button>'+(isMgr()?'<button class="btn r5-edit"><i class="ti ti-edit"></i>Edit minutes</button>':'')+(mtgCanRemoveMinutes(m)?'<button type="button" class="btn btn-danger r5-remove-minutes"><i class="ti ti-trash"></i>'+(mtgMinutesRemovalMode(m)==='delete'?'Delete minutes permanently':'Cancel minutes')+'</button>':'')+'<button class="btn btn-primary r5-close">Close</button></footer></div>';
   document.body.appendChild(modal);modal.querySelectorAll('.r5-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});modal.querySelector('.r5-edit')?.addEventListener('click',function(){modal.remove();mtgOpenMom(id);});mtgPreparePrint(m,modal,companyId,userId);modal.addEventListener('click',function(ev){if(ev.target===modal)modal.remove();});mtgAttachActions(m,modal,companyId,userId);
   var removeButton=modal.querySelector('.r5-remove-minutes');
   removeButton?.addEventListener('click',async function(){
@@ -10994,18 +10999,18 @@ async function mtgOpenMom(id){
   // Render recommendations
   var rb=document.getElementById('mom3rec-body');
   var re=document.getElementById('mom3rec-empty');
-  var visibleRecommendations=recommendationPayload.recs||[];
+  var visibleRecommendations=mtgVisibleActionRecommendations(recommendationPayload.recs||[]);
   if(rb&&visibleRecommendations.length){
     if(re)re.style.display='none';
     rb.innerHTML='';
     visibleRecommendations.forEach(function(r){
-      var tr=document.createElement('tr');tr.dataset.recommendationKey=r.key||crypto.randomUUID();
+      var tr=document.createElement('tr');mtgSetActionRowIdentity(tr,r);
       tr.innerHTML='<td style="padding:6px;text-align:center;border:1px solid var(--border);font-weight:700;font-size:12px;color:var(--text2)">-</td>'
         +'<td style="padding:4px;border:1px solid var(--border)"><input type="text" class="mom3rec-desc" value="'+escH2(r.desc||'')+'" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"/></td>'
         +'<td style="padding:4px;border:1px solid var(--border)"><input type="text" class="mom3rec-resp" value="'+escH2(r.person_id||r.resp||'')+'" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"/></td>'
         +'<td style="padding:4px;border:1px solid var(--border)"><input type="date" class="mom3rec-date" value="'+(r.date||'')+'" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"/></td>'
         +'<td style="padding:4px;border:1px solid var(--border)"><select class="mom3rec-prio" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px"><option value="low"'+(r.prio==='low'?' selected':'')+'>Low</option><option value="medium"'+((!r.prio||r.prio==='medium')?' selected':'')+'>Medium</option><option value="high"'+(r.prio==='high'?' selected':'')+'>High</option><option value="critical"'+(r.prio==='critical'?' selected':'')+'>Critical</option></select></td>'
-        +'<td style="padding:4px;border:1px solid var(--border)"><select class="mom3rec-status" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">'+mtgRecordedStatusOptions(r.status)+'</select></td>'
+        +'<td style="padding:4px;border:1px solid var(--border)">'+mtgActionStatusCell(r,true)+'</td>'
         +'<td style="padding:4px;text-align:center;border:1px solid var(--border)"><button data-auris-generated-onclick="g0062" style="background:none;border:none;cursor:pointer;color:var(--red)"><i class="ti ti-x"></i></button></td>';
       rb.appendChild(tr);
     });
@@ -11019,6 +11024,7 @@ async function mtgOpenMom(id){
   document.getElementById('mtg-view-minutes').style.display='none';
   document.getElementById('mtg-series-form').style.display='none';
   document.getElementById('mtg-mom3form').style.display='block';
+  mtgStartActionEditor(m);
 }
 
 async function mtgDeleteMomFromList(id){

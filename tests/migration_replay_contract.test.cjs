@@ -26,6 +26,13 @@ test('migration replay executes the generated investigation-action identity inst
   assert.match(fs.readFileSync(path.join(root,'tests/sql/investigation_action_identity.sql'),'utf8'),/rollback;/i);
 });
 
+test('migration replay verifies exact meeting-action identity and retained closure status using the rollback-only SQL fixture',()=>{
+  const source=fs.readFileSync(replay,'utf8');
+  assert.match(source,/20261129010000_meeting_action_link_identity\.sql/);
+  assert.match(source,/'tests', 'sql', 'meeting_action_link_identity\.sql'/);
+  assert.match(fs.readFileSync(path.join(root,'tests/sql/meeting_action_link_identity.sql'),'utf8'),/rollback;/i);
+});
+
 test('accepts only the named disposable local replay database', () => {
   const result = run('postgresql://postgres:test@127.0.0.1:5432/auris360_migration_replay');
   assert.equal(result.status, 0, result.stderr);

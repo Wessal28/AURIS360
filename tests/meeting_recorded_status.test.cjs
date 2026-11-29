@@ -24,6 +24,9 @@ function runtime(recorded='closed'){
     momGetAttendees:()=> 'Fictional attendees',momGetApologies:()=>'',personFromValue:()=>null,personIdsFromText:()=>[],
     mtgBuildAgendaPayload:agenda=>agenda,mtgBuildRecommendationPayload:recs=>recs,mtgMomBack:()=>navigation.push('back')};
   c.window=c;vm.createContext(c);vm.runInContext(reliability,c);
+  // This fixture isolates recorded-value payload preservation; exact-link
+  // preflight is exercised with a real editor in meeting_action_ui.test.cjs.
+  c.mtgVerifyActionSave=()=>null;
   vm.runInContext(section('function escH2(str){','async function saveMtg()')+section('function mtgCollectRecs(){','function mtgCollectAgenda(){')+
     'var mtgSavingMom=false,mtgMinutesRemovalPending=false;'+section('async function mtgSaveMom(){','async function mtgDeleteMom(){'),c);
   c.api=async(path,request)=>{requests.push({path,request:JSON.parse(JSON.stringify(request))});return {minutes:{...request.b.p_minutes,id:request.b.p_id,updated_at:'2026-11-23T06:00:00Z'},actions:[{id:'action-a',company_id:'company-a',status:'open'}]};};
@@ -92,14 +95,15 @@ test('a closure failure retains edited minutes, recommendation status and concur
   assert.equal(h.c.mtgSavingMom,false);
 });
 
-test('new and existing recommendation editors use the preserving control and label it separately from action approval',()=>{
+test('new and existing recommendation editors show current MAP status while preserving recorded history read only',()=>{
   const add=section('function mtgAddRec(){','function mtgCollectRecs(){');
   const open=section('async function mtgOpenMom(id){','async function mtgDeleteMomFromList(');
-  assert.match(add,/mtgRecordedStatusOptions\('open'\)/);
-  assert.match(open,/mtgRecordedStatusOptions\(r\.status\)/);
-  assert.match(core,/\['Recorded status','status'\]/);
+  assert.match(add,/mtgActionStatusCell\(recommendation,true\)/);
+  assert.match(open,/mtgActionStatusCell\(r,true\)/);
+  const html=runtime().c.mtgActionStatusCell({status:'closed',action_id:'action-a'},true);
+  assert.match(html,/type="hidden" class="mom3rec-status" value="closed"/);assert.match(html,/Current MAP status/);assert.match(html,/Recorded in minutes: Closed/);assert.doesNotMatch(html,/<select/);
   const index=fs.readFileSync('index.html','utf8');
   const recommendations=index.slice(index.indexOf('<!-- Recommendations / Action plan -->'),index.indexOf('<!-- -- TRAINING MATRIX -- -->'));
-  assert.match(recommendations,/>Recorded status<\/th>/);
-  assert.match(recommendations,/Approve closure or reopen actions in Master Action Plan/);
+  assert.match(recommendations,/>Current MAP status<\/th>/);
+  assert.match(recommendations,/Manage linked action/);
 });

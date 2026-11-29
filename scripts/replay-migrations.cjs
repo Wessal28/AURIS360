@@ -207,6 +207,8 @@ run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'noise_assur
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meetings_reliability.sql')], {label: 'meeting timezone, stable action identity, atomic saves and awareness access'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meetings_rpc_installation.sql')], {label: 'HSE minutes RPC named arguments, invoker policy and execution grants'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meeting_minutes_action_status.sql')], {label: 'minutes edit saves without approving or reopening linked Master Actions'});
+run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261129010000_meeting_action_link_identity.sql')], {label: 'idempotent exact meeting-action identity repair', quiet: true});
+run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meeting_action_link_identity.sql')], {label: 'retained exact meeting action IDs across edits, conflicting links and tenant access'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'training_workflow.sql')], {label: 'linked training attendance, evidence review and explicit competency decisions'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'training_matrix_reset.sql')], {label: 'company-scoped training matrix resets and retained competency history'});
