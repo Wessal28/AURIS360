@@ -180,7 +180,8 @@ async function main() {
   assetSources.set('auris-training-plan-list-workspace.js', trainingPlanSource);
   for (const [fileName, markers] of [
     ['auris-navigation-trail.js', ['AurisNavigationTrail', 'handlePopState:handlePopState', 'back:back']],
-    ['auris-source-action-sync.js', ['AurisSourceActions', 'create:create', 'synchronize:synchronize']]
+    ['auris-source-action-sync.js', ['AurisSourceActions', 'create:create', 'synchronize:synchronize']],
+    ['meeting-action-status.js', ['AurisMeetingActions', "version:'1.0.0'", 'load:load', 'project:project']]
   ]) {
     const source = await responseText(deployedAssetUrl(appHtml, preview, fileName), { headers: previewHeaders });
     requireMarkers(source, fileName, markers);

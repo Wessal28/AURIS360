@@ -446,6 +446,11 @@
       "order": 89,
       "file": "20261128010000_investigation_action_identity.sql",
       "sha256": "7bac9e4d7438ca6740d070cef8890941d5500d4904bf763f59aafcdf994efa63"
+    },
+    {
+      "order": 90,
+      "file": "20261129010000_meeting_action_link_identity.sql",
+      "sha256": "6c56e65502a192938b5b99607efdcc998c47094fde6e27988c349d17df79bab8"
     }
   ]
 }

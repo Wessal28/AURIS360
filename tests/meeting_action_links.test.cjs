@@ -1,63 +1,39 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('meeting-reliability.js','utf8');
-class Element{
-  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.events={};this.attributes={};this.textContent='';this.classList={add:name=>{this.className=[this.className||'',name].join(' ').trim();}};}
-  appendChild(child){child.parentNode=this;this.children.push(child);return child;}
-  setAttribute(name,value){this.attributes[name]=value;}
-  addEventListener(name,handler){this.events[name]=handler;}
-  replaceWith(child){const index=this.parentNode.children.indexOf(this);child.parentNode=this.parentNode;this.parentNode.children.splice(index,1,child);}
-  closest(){return null;}
-}
-function harness(recommendations,actions,request){
-  let company='company-a',user='user-a';const calls=[],requests=[];
-  const rows=recommendations.map(rec=>{const row=new Element('tr'),cell=new Element('td');cell.textContent=rec.desc;row.appendChild(cell);row.querySelector=selector=>selector==='td'?cell:null;return row;});
-  const table=new Element('table');table.querySelectorAll=selector=>selector==='tbody tr'?rows:[];
-  const heading=new Element('h3');heading.textContent='Actions and recommendations';heading.nextElementSibling={querySelector:selector=>selector==='table'?table:null};
-  const modal={isConnected:true,querySelectorAll:selector=>selector==='h3'?[heading]:[]};
-  const c={Intl,Date,Map,Set,document:{addEventListener(){},createElement:tag=>new Element(tag)},prof:{id:user},ccid:()=>company,mtgSplitRecommendationPayload:payload=>({recs:payload}),deepLinkRecordUrl:record=>'https://auris.test/?goto=actions&record='+record.id+'&company='+record.company_id,open:(...args)=>{calls.push(args);return {};},api:async url=>{requests.push(url);return request?request(url):actions;},toast(){}};c.window=c;vm.createContext(c);vm.runInContext(source,c);
-  const minutes={id:'minutes-a',company_id:company,recommendations};
-  return {c,rows,modal,requests,calls,minutes,attach:()=>c.mtgAttachActions(minutes,modal,'company-a','user-a'),changeCompany:value=>company=value,changeUser:value=>{user=value;c.prof.id=value;},link:index=>rows[index].children[0].children.find(child=>child.tagName==='A')};
-}
-const action=(id,extra={})=>({id,company_id:'company-a',source_module:'meeting',source_id:'minutes-a',action_ref:'MAP-'+id,description:'Recorded action',responsible:'Owner',target_date:'2026-11-01',status:'in_progress',...extra});
-function event(target){return {target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};}
+const test=require('node:test'),assert=require('node:assert/strict');
+const {harness,action,flush}=require('./helpers/meeting_action_ui_fixture.cjs');
+const recommendation=(extra={})=>({desc:'Recorded follow-up',resp:'Owner',date:'2026-12-01',status:'closed',...extra});
 
-test('action references are integrated into the matching minutes rows and double-click opens exact MAP records',async()=>{
-  const recs=[{desc:'Recorded action',resp:'Owner',date:'2026-11-01',key:'key-first',action_id:'first',status:'open'},{desc:'Recorded action',resp:'Owner',date:'2026-11-01',key:'key-second',status:'open'}];
-  const h=harness(recs,[action('foreign',{company_id:'company-b',meeting_recommendation_key:'key-first'}),action('wrong-source',{source_id:'minutes-b',meeting_recommendation_key:'key-first'}),action('second',{meeting_recommendation_key:'key-second'}),action('first',{meeting_recommendation_key:'key-first'})]);
-  await h.attach();
-  assert.match(h.requests[0],/\?select=\*&/);assert.match(h.requests[0],/company_id=eq\.company-a/);assert.match(h.requests[0],/source_id=eq\.minutes-a/);
-  for(const [i,id] of [[0,'first'],[1,'second']]){
-    const link=h.link(i);assert.ok(link);assert.equal(link.href,'https://auris.test/?goto=actions&record='+id+'&company=company-a');assert.equal(link.attributes['aria-label'],'Open Master Action Plan record MAP-'+id);assert.equal(link.target,'_blank');
-    assert.equal(h.rows[i].children[0].textContent,'Recorded action');assert.equal(recs[i].status,'open','The recorded minutes status must remain unchanged');
-    const click=event(link);link.events.click(click);assert.equal(click.defaultPrevented,false);
-    h.rows[i].events.dblclick(event(h.rows[i]));assert.equal(h.calls.at(-1)[0],link.href);
-    const count=h.calls.length;h.rows[i].events.dblclick(event({closest:()=>link}));assert.equal(h.calls.length,count,'Double-clicking the link must not also trigger the row action');
-  }
+test('each same-description minutes row displays its own exact MAP status and manages the matching record',async()=>{
+ const recs=[recommendation({key:'key-first',action_id:'first'}),recommendation({key:'key-second',action_id:'second'})];
+ const h=harness(recs,[action('second',{meeting_recommendation_key:'key-second',status:'pending_closure'}),action('first',{meeting_recommendation_key:'key-first',status:'open'})]);await h.attach();
+ assert.match(h.requests[0].url,/company_id=eq\.company-a/);assert.match(h.requests[0].url,/source_id=eq\.minutes-a/);
+ assert.equal(h.rows[0].fields['.meeting-map-state'].textContent,'Open');assert.equal(h.rows[1].fields['.meeting-map-state'].textContent,'Pending closure');
+ await h.manageViewer(h.rows[0]);assert.equal(h.calls.at(-1)[1],'first');h.restore();await flush();await h.manageViewer(h.rows[1]);assert.equal(h.calls.at(-1)[1],'second');assert.equal(recs[0].status,'closed');assert.equal(recs[1].status,'closed');
 });
 
 test('legacy links require a unique full match and never fall back from missing or conflicting persisted identities',async()=>{
-  const recs=[{desc:'Unique legacy',resp:'Owner',date:'2026-11-01'},{desc:'Duplicate',resp:'Owner',date:'2026-11-01'},{desc:'Duplicate',resp:'Owner',date:'2026-11-02'},{desc:'Missing action',action_id:'missing',resp:'Owner',date:'2026-11-01'},{desc:'Conflicting key',action_id:'conflict',key:'correct-key'},{desc:'Ambiguous',resp:'Owner',date:'2026-11-01'}];
-  const h=harness(recs,[action('legacy',{description:'Unique legacy'}),action('wrong-owner',{description:'Unique legacy',responsible:'Other'}),action('duplicate',{description:'Duplicate'}),action('unrelated',{description:'Missing action'}),action('conflict',{description:'Conflicting key',meeting_recommendation_key:'different-key'}),action('amb-1',{description:'Ambiguous'}),action('amb-2',{description:'Ambiguous'})]);
-  await h.attach();assert.equal(h.link(0).textContent,'MAP-legacy');
-  for(let i=1;i<recs.length;i++){assert.equal(h.link(i),undefined);assert.match(h.rows[i].children[0].children[0].textContent,/No verified Master Action Plan link/);assert.equal(h.rows[i].events.dblclick,undefined);}
+ const recs=[recommendation({desc:'Unique legacy'}),recommendation({desc:'Missing action',action_id:'missing'}),recommendation({desc:'Keyed missing',key:'missing-key'}),recommendation({desc:'Conflicting key',action_id:'conflict',key:'correct-key'}),recommendation({desc:'Ambiguous'})];
+ const h=harness(recs,[action('legacy',{description:'Unique legacy',meeting_recommendation_key:null,status:'closed'}),action('other-owner',{description:'Unique legacy',meeting_recommendation_key:null,responsible:'Other',assigned_to_name:'Other'}),action('unrelated',{description:'Missing action',meeting_recommendation_key:null}),action('keyed-unrelated',{description:'Keyed missing',meeting_recommendation_key:'another-key'}),action('conflict',{description:'Conflicting key',meeting_recommendation_key:'different-key'}),action('amb-1',{description:'Ambiguous',meeting_recommendation_key:null}),action('amb-2',{description:'Ambiguous',meeting_recommendation_key:null})]);
+ await h.attach();assert.equal(h.rows[0].dataset.linkedActionId,'legacy');assert.equal(h.rows[0].fields['.meeting-map-state'].textContent,'Closed');
+ for(let i=1;i<h.rows.length;i++){assert.equal(h.rows[i].dataset.linkedActionId,'');assert.equal(h.rows[i].fields['.meeting-manage-action'].disabled,true);assert.equal(h.rows[i].fields['.meeting-map-state'].textContent,'No verified link');}
 });
 
-test('older action rows without the optional recommendation-key column still support verified links',async()=>{
-  const h=harness([{desc:'Legacy action',resp:'Owner',date:'2026-11-01'},{desc:'Persisted action',action_id:'stored',key:'persisted-key'}],[action('legacy',{description:'Legacy action'}),action('stored',{description:'Persisted action'})],url=>{
-    assert.match(url,/\?select=\*&/);assert.doesNotMatch(url,/select=[^&]*meeting_recommendation_key/);
-    return [action('legacy',{description:'Legacy action'}),action('stored',{description:'Persisted action'})];
-  });
-  await h.attach();assert.equal(h.link(0).textContent,'MAP-legacy');assert.equal(h.link(1).textContent,'MAP-stored');
+test('older action rows without the optional recommendation key still support exact saved IDs and unique legacy matches',async()=>{
+ const h=harness([recommendation({desc:'Legacy'}),recommendation({desc:'Saved ID',key:'saved-key',action_id:'stored'})],[action('legacy',{description:'Legacy',meeting_recommendation_key:undefined}),action('stored',{description:'Saved ID',meeting_recommendation_key:undefined,status:'closed'})]);await h.attach();assert.equal(h.rows[0].dataset.linkedActionId,'legacy');assert.equal(h.rows[1].dataset.linkedActionId,'stored');assert.equal(h.rows[1].fields['.meeting-map-state'].textContent,'Closed');
 });
 
-test('company, account and disconnected-modal changes prevent stale response rendering and navigation',async()=>{
-  const recs=[{desc:'Recorded action',key:'key-first'}];
-  for(const change of [h=>h.changeCompany('company-b'),h=>h.changeUser('user-b'),h=>{h.modal.isConnected=false;}]){
-    let resolve;const pending=new Promise(done=>{resolve=done;}),h=harness(recs,[],()=>pending),ready=h.attach();change(h);resolve([action('first',{meeting_recommendation_key:'key-first'})]);await ready;assert.equal(h.link(0),undefined);
-    const opened=harness(recs,[action('first',{meeting_recommendation_key:'key-first'})]);await opened.attach();change(opened);const click=event(opened.link(0));opened.link(0).events.click(click);assert.equal(click.defaultPrevented,true);opened.rows[0].events.dblclick(event(opened.rows[0]));assert.equal(opened.calls.length,0);
-  }
+test('foreign-company and wrong-source responses never publish a linked status or management target',async()=>{
+ for(const invalid of [{company_id:'company-b'},{source_id:'other-minutes'},{source_module:'investigation'}]){
+  const h=harness([recommendation({action_id:'action-a',key:'key-a'})],[action('action-a',invalid)]);await h.attach();assert.equal(h.rows[0].dataset.linkedActionId,'');assert.equal(h.rows[0].fields['.meeting-manage-action'].disabled,true);assert.equal(h.rows[0].fields['.meeting-map-state'].textContent,'Status unavailable');
+ }
 });
 
-test('failed action lookup retains the recorded action and provides a recoverable availability message',async()=>{
-  const h=harness([{desc:'Retain this action',status:'closed'}],[],()=>{throw Error('offline');});await h.attach();assert.equal(h.rows[0].children[0].textContent,'Retain this action');assert.match(h.rows[0].children[0].children[0].textContent,/currently unavailable.*unchanged/);assert.equal(h.link(0),undefined);
+test('company, account, role and disconnected-modal changes prevent stale rendering and action navigation',async()=>{
+ for(const change of [h=>h.changeCompany('company-b'),h=>h.changeUser('user-b'),h=>h.changeRole('employee'),h=>h.modal.isConnected=false]){
+  let release;const h=harness([recommendation({action_id:'action-a',key:'key-a'})],[action()],{request:()=>new Promise(resolve=>release=resolve)}),pending=h.attach();change(h);release([action('action-a',{status:'closed'})]);await pending;assert.notEqual(h.rows[0].fields['.meeting-map-state'].textContent,'Closed');
+  const opened=harness([recommendation({action_id:'action-a',key:'key-a'})],[action()]);await opened.attach();change(opened);await opened.manageViewer();assert.deepEqual(opened.calls,[]);
+ }
+});
+
+test('failed lookups preserve recorded minutes and expose unavailable status without a misleading Open fallback',async()=>{
+ const h=harness([recommendation({action_id:'action-a'})],[],{request:()=>{throw Error('offline');}});await h.attach();assert.equal(h.rows[0].fields['.mom3rec-status'].value,'closed');assert.equal(h.rows[0].fields['.meeting-map-state'].textContent,'Status unavailable');assert.match(h.rows[0].fields['.meeting-action-issue'].textContent,/offline/);assert.equal(h.rows[0].fields['.meeting-manage-action'].disabled,true);
 });

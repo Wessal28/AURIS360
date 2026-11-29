@@ -51,8 +51,8 @@ test('staging deployment verification fetches and checks the real lazy and stati
     responseText: async (url, request) => { requests.push({ url, request }); return fs.readFileSync(new URL(url).pathname.slice(1), 'utf8'); }
   });
   await vm.runInContext(`(async function(){${source.slice(start, end)}})()`, context);
-  assert.equal(requests.length, 5);
-  for (const name of ['auris-navigation-trail.js', 'auris-source-action-sync.js', 'incident-management-upgrade.js', 'incident-record-reports.js', 'inspection-print-reports.js']) assert.ok(assetSources.has(name));
+  assert.equal(requests.length, 6);
+  for (const name of ['auris-navigation-trail.js', 'auris-source-action-sync.js', 'meeting-action-status.js', 'incident-management-upgrade.js', 'incident-record-reports.js', 'inspection-print-reports.js']) assert.ok(assetSources.has(name));
   assert.ok(requests.every(request => new URL(request.url).origin === preview.origin && request.request.headers === previewHeaders));
   assert.ok(requests.filter(request => /incident-|inspection-print/.test(request.url)).every(request => new URL(request.url).searchParams.has(request.url.includes('incident-management-upgrade') ? 'incident-ui-20261128-1' : 'record-views-20261128-1')));
 });

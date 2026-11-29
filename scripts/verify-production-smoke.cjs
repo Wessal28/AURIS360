@@ -218,6 +218,7 @@ async function verifyProduction(options, evidence) {
     ['auris-core.js', ['AURIS_RUNTIME_CONFIG_READY', 'async function loadDash']],
     ['auris-navigation-trail.js', ['AurisNavigationTrail', 'handlePopState:handlePopState', 'back:back']],
     ['auris-source-action-sync.js', ['AurisSourceActions', 'create:create', 'synchronize:synchronize']],
+    ['meeting-action-status.js', ['AurisMeetingActions', "version:'1.0.0'", 'load:load', 'project:project']],
     ['kpi-definition-editor.js', ['function openObjModal(', 'async function kpiSaveObjective(', 'function openKpiAddModal(', 'async function kpiSaveKPI(', 'function kpiDefinitionCheckContext(']],
     ['incident-management-upgrade.js', ['async function loadAll', 'window.imv2SaveForm']],
     ['incident-record-reports.js', ['AurisIncidentReports', 'load:load', 'print:print']],
