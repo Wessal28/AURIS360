@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nonproduction Site Map prototype</title>
+<link rel="stylesheet" href="../../auris-base.css"><link rel="stylesheet" href="../../auris-site-map-static.css">
+<style>body{display:block;margin:0;padding:1rem;background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}.fixture{max-width:1440px;margin:auto}.fixture-note{padding:.75rem;border:1px solid #94a3b8;background:#fff;margin-bottom:1rem}.page{display:block}button,input,select{font:inherit}#preview-feedback{min-height:1.5rem;color:#065f46}.preview-marker{position:absolute;left:35%;top:62%;transform:translate(-50%,-50%);padding:.4rem;background:#065f46;color:white;border:2px solid white;border-radius:.5rem}.preview-plan{width:100%;display:block}.card{padding:1rem}.page-header{display:flex;gap:1rem;justify-content:space-between;flex-wrap:wrap}#sitemap-details p{overflow-wrap:anywhere}@media(max-width:900px){.auris-site-map-s-2b25fa4835{grid-template-columns:minmax(0,1fr)}}</style>
+</head><body><main class="fixture"><div class="fixture-note"><strong>Nonproduction preview.</strong> Fictional plans and locations; all changes remain in memory. This exercises the actual Site Map workspace extension with a small mock host renderer. It does not connect to AURIS360 or storage.</div>
+<div id="page-sitemap" class="page active">
+<div class="page-header"><div><h1>Site Map</h1><p>Fictional test company · interim map-first prototype</p></div><div><button id="preview-good" class="btn">Load available plan</button><button id="preview-bad" class="btn">Load unavailable plan</button></div></div>
+<div id="preview-feedback" role="status"></div>
+<div id="sitemap-summary" class="auris-site-map-s-a8fbf68576"><div class="card">2 locations · 1 unpositioned</div><div class="card">1 high initial risk</div></div>
+<div class="auris-site-map-s-2b25fa4835">
+<div class="card auris-site-map-s-9a6e98845f"><h2>Sites / Areas</h2><input id="sitemap-search" class="auris-site-map-s-61e156f343" placeholder="Search site, area, code..."><div id="sitemap-site-list"></div></div>
+<div><div class="card auris-site-map-s-42a6ced8b6"><h2>Site map plans</h2><p>Administration stays separate in the optional preview.</p><label for="sitemap-plan-title">Plan title</label><input id="sitemap-plan-title"><div id="sitemap-plan-status" class="auris-site-map-s-36b6241ef5">Embedded test plan; no storage request.</div><div id="sitemap-plan-list"></div></div>
+<div class="card auris-site-map-s-42a6ced8b6"><div class="auris-site-map-s-116ec43738"><div><h2>Operational Location Map</h2><p>Unpositioned locations remain in the list.</p></div><div class="auris-site-map-s-c146410e3a"><button class="btn btn-sm" data-auris-onclick="h1231">Position selected location</button><button class="btn btn-sm" id="sitemap-cancel-placement" hidden>Cancel placement</button><button class="btn btn-sm" id="sitemap-event-toggle">Hide incidents</button><button class="btn btn-sm" id="sitemap-risk-toggle">Hide high initial risks</button><button class="btn btn-sm" id="sitemap-atex-toggle">Hide controlled ATEX zones</button><button class="btn btn-sm" id="sitemap-overdue-toggle">Show overdue actions</button><button class="btn btn-sm" id="sitemap-failed-toggle">Show failed inspections</button><div class="auris-site-map-s-a8697912d2">Pin = positioned location · Initial risk square · ATEX label</div></div></div><div id="sitemap-canvas"></div></div>
+<div class="card" id="sitemap-selected-card"><h2 id="sitemap-selected-title">Selected location</h2><div id="sitemap-details">Select a location.</div></div>
+</div></div></div></main>
+<script>
+var siteMapState={showEvents:true,showRisks:true,showAtex:true,showOverdue:false,showFailed:false,placing:null,selected:'yard',plans:[]};
+var fixtureSites=[{id:'yard',name:'Demonstration yard',positioned:true},{id:'workshop',name:'Workshop — unpositioned',positioned:false}];
+var planSvg='<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600"><rect width="1000" height="600" fill="#e2e8f0"/><rect x="35" y="35" width="930" height="530" rx="8" fill="#fff" stroke="#334155" stroke-width="6"/><path d="M500 35V565M35 300H965" stroke="#64748b" stroke-width="4"/><text x="80" y="120" font-family="Arial" font-size="32" fill="#0f172a">Fictional warehouse</text><text x="560" y="400" font-family="Arial" font-size="32" fill="#0f172a">Yard</text></svg>';
+siteMapState.plans=[{id:'available',title:'Accessible embedded plan',image_url:'data:image/svg+xml,'+encodeURIComponent(planSvg),markers:[{site_id:'yard',x:35,y:62,linked_plan_id:'child'}]},{id:'unavailable',title:'Deliberately unavailable test image',image_url:'./deliberately-unavailable-site-plan.png',markers:[{site_id:'yard',x:35,y:62,linked_plan_id:'child'}]}];
+siteMapState.layout=siteMapState.plans[0];
+function toast(message){document.getElementById('preview-feedback').textContent=message;}
+function smRenderCanvas(){
+  var host=document.getElementById('sitemap-canvas'),layout=siteMapState.layout;
+  host.replaceChildren();var canvas=document.createElement('div');canvas.dataset.sitemapCanvas='true';canvas.style.position='relative';
+  var image=document.createElement('img');image.className='preview-plan';image.src=layout.image_url;image.alt=layout.title;image.addEventListener('error',smPlanImageFailed);canvas.appendChild(image);
+  var marker=document.createElement('button');marker.className='preview-marker';marker.textContent='Yard · linked child map';marker.addEventListener('click',function(event){event.stopPropagation();smSelectSite('yard');});canvas.appendChild(marker);
+  canvas.addEventListener('click',smCanvasClick);host.appendChild(canvas);
+  document.getElementById('sitemap-cancel-placement').hidden=!siteMapState.placing;
+}
+function smPlanImageFailed(){toast('Legacy image error');}
+function smSelectSite(id){siteMapState.selected=id;var site=fixtureSites.find(function(row){return row.id===id;});document.getElementById('sitemap-selected-title').textContent=site.name;document.getElementById('sitemap-details').innerHTML='<p>Position: '+(site.positioned?'35%, 62% (saved mock coordinates)':'Not positioned; remains accessible in this list')+'</p><p>Linked records: 1 high initial risk · 1 open incident</p><p>Linked child plan association is retained in memory.</p>';}
+function smOpenPlan(id){siteMapState.layout=siteMapState.plans.find(function(plan){return plan.id===id;});document.getElementById('sitemap-plan-title').value=siteMapState.layout.title;smRenderCanvas();}
+function smPositionSelectedSite(){siteMapState.placing=siteMapState.selected;toast('Click the loaded plan to simulate positioning. No record will be saved.');smRenderCanvas();}
+function smPositionRecord(){smPositionSelectedSite();}
+function smCanvasClick(){if(!siteMapState.placing)return;siteMapState.placing=null;toast('Mock positioning accepted on loaded plan. Existing saved coordinates remain unchanged.');smRenderCanvas();}
+function drawList(){var host=document.getElementById('sitemap-site-list'),query=document.getElementById('sitemap-search').value.toLowerCase();host.replaceChildren();fixtureSites.filter(function(site){return site.name.toLowerCase().includes(query);}).forEach(function(site){var button=document.createElement('button');button.type='button';button.className='btn';button.textContent=site.name;button.addEventListener('click',function(){smSelectSite(site.id);});host.appendChild(button);});}
+document.getElementById('sitemap-search').addEventListener('input',drawList);
+document.getElementById('preview-good').addEventListener('click',function(){smOpenPlan('available');});document.getElementById('preview-bad').addEventListener('click',function(){smOpenPlan('unavailable');});
+document.querySelector('[data-auris-onclick="h1231"]').addEventListener('click',function(){smPositionSelectedSite();});
+document.getElementById('sitemap-cancel-placement').addEventListener('click',function(){siteMapState.placing=null;smRenderCanvas();});
+[['sitemap-event-toggle','showEvents','incidents'],['sitemap-risk-toggle','showRisks','high initial risks'],['sitemap-atex-toggle','showAtex','controlled ATEX zones'],['sitemap-overdue-toggle','showOverdue','overdue actions'],['sitemap-failed-toggle','showFailed','failed inspections']].forEach(function(pair){document.getElementById(pair[0]).addEventListener('click',function(){siteMapState[pair[1]]=!siteMapState[pair[1]];this.textContent=(siteMapState[pair[1]]?'Hide ':'Show ')+pair[2];smRenderCanvas();});});
+drawList();document.getElementById('sitemap-plan-title').value=siteMapState.layout.title;
+</script><script src="../../site-map-workspace.js"></script><script>smRenderCanvas();</script></body></html>

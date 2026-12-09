@@ -33,3 +33,28 @@
 .sm-map-legend{margin-top:8px;color:#475569;font-size:11px;line-height:1.5}
 .sm-create-shortcuts{margin-top:12px;padding:12px}
 .sm-create-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+/* Image state is transient; hidden markers retain their saved coordinates. */
+#sitemap-canvas [data-sitemap-canvas][data-image-state]:not([data-image-state="ready"]){display:none}
+.sm-image-state{padding:1rem;border:1px solid #cbd5e1;border-radius:.5rem;background:#f8fafc;color:#334155}
+.sm-image-state[hidden],.sm-workspace-tools[hidden],.sm-workspace-grid[hidden]{display:none}
+.sm-image-state p{margin:0 0 .5rem;max-width:65ch}
+.sm-preview-toggle{margin:0 0 .75rem}
+.sm-workspace-tools{display:flex;gap:.75rem;align-items:start;flex-wrap:wrap;margin-bottom:.75rem;min-width:0}
+.sm-workspace-tools label{display:grid;gap:.25rem;font-size:.875rem;flex:1 1 15rem}
+.sm-workspace-tools select{width:100%;min-width:0}
+.sm-workspace-tools details{border:1px solid var(--border);border-radius:.5rem;padding:.5rem;background:#fff;min-width:0}
+.sm-workspace-tools summary{cursor:pointer;font-weight:700;padding:.25rem}
+.sm-workspace-tools details[open]{flex:1 1 100%}
+.sm-workspace-layers button{margin:.5rem .5rem 0 0}
+.sm-workspace-layers button[aria-pressed="true"]{border-color:#0f766e;background:#ecfdf5}
+.sm-workspace-manage>.card{margin:.75rem 0 0}
+.sm-workspace-grid{display:grid;grid-template-columns:minmax(13rem,18rem) minmax(0,1fr) minmax(16rem,22rem);gap:.75rem;align-items:start;min-width:0}
+.sm-workspace-grid>.card{min-width:0;margin:0;position:static}
+.sm-workspace-grid>#sitemap-selected-card[hidden],.sm-workspace-close[hidden],#sitemap-cancel-placement[hidden]{display:none}
+.sm-workspace-grid #sitemap-site-list{max-height:65vh;overflow:auto}
+.sm-workspace-preview>.auris-site-map-s-2b25fa4835{display:none}
+.sm-workspace-preview #sitemap-selected-card>button{margin-bottom:.75rem}
+.sm-workspace-preview .auris-site-map-s-116ec43738{flex-wrap:wrap}
+.sm-workspace-tools :focus-visible,.sm-workspace-grid :focus-visible,.sm-preview-toggle:focus-visible{outline:3px solid #185fa5;outline-offset:3px}
+@media(max-width:1400px){.sm-workspace-grid{grid-template-columns:minmax(13rem,16rem) minmax(0,1fr)}.sm-workspace-grid>#sitemap-selected-card{grid-column:1/-1}}
+@media(max-width:900px){.sm-workspace-grid{grid-template-columns:minmax(0,1fr)}.sm-workspace-grid #sitemap-site-list{max-height:18rem}.sm-workspace-tools{display:grid;grid-template-columns:minmax(0,1fr)}.sm-workspace-tools details{width:auto}}

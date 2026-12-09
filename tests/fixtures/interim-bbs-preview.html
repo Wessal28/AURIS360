@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BBS guided observation — local audit preview</title>
+  <link rel="stylesheet" href="../../auris-design-tokens.css">
+  <link rel="stylesheet" href="../../bbs-observations.css">
+  <style>
+    *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--auris-color-subtle);color:var(--auris-color-text)}
+    .preview-shell{max-width:1680px;margin:auto;padding:16px 28px 0}.preview-shell h1{font-size:1.5rem}.preview-shell p{max-width:900px;line-height:1.5}
+    .preview-shell button{min-height:44px;padding:8px 14px;border:1px solid var(--auris-color-line);border-radius:8px;background:#fff;color:var(--auris-color-navy);font-weight:700;cursor:pointer}
+    .preview-notice{font-size:.875rem;color:var(--auris-color-muted)}.bbs-page .ti{display:none}.bbs-mobile-footer{display:none!important}
+    @media(max-width:768px){.preview-shell{padding:12px}.preview-shell h1{font-size:1.25rem}}
+  </style>
+</head>
+<body>
+  <header class="preview-shell">
+    <section class="auris-surface auris-context-header">
+      <div><h1>BBS observation: full form and guided preview</h1><p>Synthetic, non-production training record. This fixture uses the real BBS renderer and styles. Saving, submitting and other workspace actions are disabled; no database is contacted.</p></div>
+      <div class="auris-action-group"><button type="button" id="preview-full">Show full form</button><button type="button" id="preview-guided">Show guided preview</button></div>
+    </section>
+    <p class="preview-notice">Compare both views with the same entered values. In guided preview, use Context, Observe, Discuss and respond, then Review. Icons are suppressed here so this local fixture makes no CDN requests.</p>
+    <p id="preview-status" role="status">Preparing local observation…</p>
+  </header>
+  <div class="main"><div id="page-observation" class="page active"></div></div>
+  <script src="interim-bbs-preview.js"></script>
+  <script src="../../bbs-observations.js"></script>
+  <script src="../../bbs-guided-workspace.js"></script>
+</body>
+</html>

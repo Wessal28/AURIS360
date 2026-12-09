@@ -1,0 +1,49 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function runtime(){
+  let focused;
+  class Node{
+    constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.dataset={};this.hidden=false;this.events={};this._text='';this.value='';this.type='';this.checked=false;this.className='';this.selectedOptions=[];this.classList={toggle:(name,on)=>{const names=new Set(this.className.split(' ').filter(Boolean));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+    get firstElementChild(){return this.children[0];}get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}set textContent(value){this._text=String(value);this.children=[];}
+    appendChild(node){this.children.push(node);node.parentElement=this;return node;}replaceChildren(...nodes){this.children=[];this._text='';nodes.forEach(n=>this.appendChild(n));}insertBefore(node,before){this.children.splice(this.children.indexOf(before),0,node);node.parentElement=this;}
+    setAttribute(key,value){this.attrs[key]=String(value);}removeAttribute(key){delete this.attrs[key];}addEventListener(key,fn){this.events[key]=fn;}focus(){focused=this;}click(){if(!this.disabled)this.events.click?.({target:this});}
+    matches(selector){if(selector.endsWith(':checked')){if(!this.checked)return false;selector=selector.slice(0,-8);}const attr=selector.match(/\[([^=]+)="([^"]+)"\]/);if(attr){if(String(this[attr[1]]??this.attrs[attr[1]])!==attr[2])return false;selector=selector.replace(attr[0],'');}if(selector.startsWith('.'))return this.className.split(' ').includes(selector.slice(1));return this.tagName===selector.toUpperCase();}
+    closest(selector){for(let node=this;node;node=node.parentElement)if(node.matches(selector))return node;return null;}contains(target){return this===target||this.children.some(node=>node.contains(target));}
+    querySelectorAll(selector){const result=[];const selectors=selector.split(',');function walk(node){for(const child of node.children){if(selectors.some(s=>{const tokens=s.trim().split(' ');if(!child.matches(tokens.pop()))return false;let ancestor=child.parentElement;while(tokens.length){const token=tokens.pop();while(ancestor&&!ancestor.matches(token))ancestor=ancestor.parentElement;if(!ancestor)return false;ancestor=ancestor.parentElement;}return true;}))result.push(child);walk(child);}}walk(this);return result;}querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+  }
+  const document={createElement:tag=>new Node(tag)},c={document};c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('bbs-guided-workspace.js','utf8'),c);
+  const make=(tag,cls,parent)=>{const n=new Node(tag);n.className=cls||'';parent?.appendChild(n);return n;};
+  const scope=make('main'),layout=make('div','bbs-observe-layout',scope),content=make('div','',layout),sections=[0,1,2,3].map(()=>{const n=make('section','bbs-card',content);make('div','bbs-card-title',n).textContent='Section';return n;}),privacy=make('aside','',layout);
+  function field(label,value,parent=sections[0],tag='input'){const wrapper=make('div','bbs-field',parent);make('label','',wrapper).textContent=label;const input=make(tag,'',wrapper);input.value=value;input.id='field-'+label;return input;}
+  const location=field('Location','Workshop'),risk=field('At risk','Trailing cable',sections[2],'textarea'),mode=field('Observer mode','confidential',privacy,'select');mode.selectedOptions=[{textContent:'Confidential'}];
+  const row=make('div','bbs-check-row',sections[1]);row.dataset={statement:'Clear access routes',code:'BBS-HK'};
+  const radios=['safe','at_risk','not_observed','not_applicable'].map((value,i)=>{const label=make('label','',row),radio=make('input','',label);radio.type='radio';radio.value=value;radio.checked=i===2;return radio;});const comment=make('textarea','',row);comment.value='Access route not visited';
+  const barrier=make('input','',make('label','',make('div','bbs-choice',sections[2])));barrier.type='checkbox';barrier.parentElement._text='Design / layout';barrier.checked=true;
+  return {c,scope,layout,sections,privacy,location,risk,mode,radios,comment,barrier,focused:()=>focused};
+}
+test('guided view is optional, keeps input nodes and values, and full form restores every section',()=>{
+  const h=runtime();assert.equal(h.c.AurisBbsGuide.enhance(h.scope),true);assert.equal(h.c.AurisBbsGuide.enhance(h.scope),false);
+  const control=h.scope.querySelector('.bbs-guide-controls'),buttons=control.querySelectorAll('button'),full=buttons[0],guided=buttons[1],steps=control.querySelector('nav').children;
+  assert.equal(guided.attrs['aria-pressed'],'false');assert.ok(h.sections.every(s=>!s.hidden));assert.equal(h.privacy.hidden,false);
+  h.location.value='Electrical workshop';guided.click();assert.equal(h.sections[0].hidden,false);assert.equal(h.sections[1].hidden,true);assert.equal(h.privacy.hidden,true);assert.equal(steps[0].attrs['aria-current'],'step');
+  for(let i=0;i<10;i++)for(const step of steps)step.click();assert.equal(h.location.value,'Electrical workshop');assert.strictEqual(h.sections[0].querySelector('input'),h.location);assert.equal(h.comment.value,'Access route not visited');assert.equal(h.radios[2].checked,true);assert.equal(h.barrier.checked,true);
+  steps[2].click();assert.equal(h.sections[2].hidden,false);assert.equal(h.sections[3].hidden,false);assert.equal(h.sections[1].hidden,true);assert.strictEqual(h.focused(),h.sections[2].querySelector('.bbs-card-title'));
+  full.click();assert.ok(h.sections.every(s=>!s.hidden));assert.equal(h.privacy.hidden,false);assert.equal(h.scope.querySelector('.bbs-guide-review').hidden,true);assert.equal(full.attrs['aria-pressed'],'true');
+});
+test('review distinguishes Not Observed from Not Applicable and includes context, barriers and privacy without interpreting markup',()=>{
+  const h=runtime();h.location.value='<img src=x onerror=alert(1)>';h.c.AurisBbsGuide.enhance(h.scope);const control=h.scope.querySelector('.bbs-guide-controls');control.querySelectorAll('button')[1].click();control.querySelector('nav').children[3].click();const review=h.scope.querySelector('.bbs-guide-review');
+  assert.match(review.textContent,/Not Observed/);assert.match(review.textContent,/Confidential/);assert.match(review.textContent,/Design \/ layoutYes/);assert.match(review.textContent,/<img src=x onerror=alert\(1\)>/);assert.equal(review.querySelector('img'),null);assert.equal(h.privacy.hidden,false);
+  h.radios[2].checked=false;h.radios[3].checked=true;h.layout.events.change();assert.match(review.textContent,/Not Applicable/);assert.doesNotMatch(review.textContent,/Not Observed/);
+  assert.match(h.radios[3].attrs['aria-label'],/Clear access routes — Not Applicable/);assert.match(h.comment.attrs['aria-label'],/Objective comment — Clear access routes/);
+});
+test('validation reveals the original field in its guided step and retains every entered value',()=>{
+  const h=runtime();h.c.AurisBbsGuide.enhance(h.scope);const control=h.scope.querySelector('.bbs-guide-controls');control.querySelectorAll('button')[1].click();control.querySelector('nav').children[3].click();
+  assert.equal(h.sections[0].hidden,true);assert.equal(h.c.AurisBbsGuide.revealField(h.scope,h.location.id),true);assert.equal(h.sections[0].hidden,false);assert.strictEqual(h.focused(),h.location);assert.equal(h.location.value,'Workshop');assert.equal(h.risk.value,'Trailing cable');
+  assert.equal(h.c.AurisBbsGuide.revealField(h.scope,h.risk.id),true);assert.equal(h.sections[2].hidden,false);assert.strictEqual(h.focused(),h.risk);assert.equal(h.c.AurisBbsGuide.revealField(h.scope,h.mode.id),true);assert.equal(h.privacy.hidden,false);assert.strictEqual(h.focused(),h.mode);assert.equal(h.c.AurisBbsGuide.revealField(h.scope,'unrelated-field'),false);
+});
+test('guided enhancement never calls save or changes the existing draft, facts, feedback or critical routing checks',()=>{
+  const source=fs.readFileSync('bbs-observations.js','utf8'),start=source.indexOf('function validateObservation('),end=source.indexOf('\nfunction observationCategory(',start),values={'bbs-o-location':'Site','bbs-o-task':'Task','bbs-o-risk':'Consequence','bbs-o-feedback-status':'given','bbs-o-feedback':'Discussed','bbs-o-work-status':'continued_safely','bbs-o-referral':'none'},checks={'bbs-o-facts':true,'bbs-barrier-0':true};
+  const context={BARRIER_OPTIONS:['Barrier'],value:id=>values[id]||'',checked:id=>!!checks[id]};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+  const critical=[{result:'at_risk',critical_flag:true}];assert.doesNotThrow(()=>context.validateObservation(critical,false));assert.throws(()=>context.validateObservation(critical,true),error=>/immediate response and routing/.test(error.message)&&error.fieldId==='bbs-o-work-status');values['bbs-o-referral']='hazard';assert.doesNotThrow(()=>context.validateObservation(critical,true));checks['bbs-o-facts']=false;assert.throws(()=>context.validateObservation(critical,true),error=>/objective facts/.test(error.message)&&error.fieldId==='bbs-o-facts');checks['bbs-o-facts']=true;values['bbs-o-feedback']='';assert.throws(()=>context.validateObservation(critical,true),error=>/feedback discussion/.test(error.message)&&error.fieldId==='bbs-o-feedback');values['bbs-o-location']='';assert.throws(()=>context.validateObservation(critical,true),error=>error.message==='Site/location and task/activity are required'&&error.fieldId==='bbs-o-location');
+  assert.match(source,/BBS\.tab==='observe'\?'':button\('Observe now'/);assert.match(source,/if\(BBS\.tab==='observe'\)window\.AurisBbsGuide\?\.enhance\(root\)/);
+  assert.doesNotMatch(fs.readFileSync('bbs-guided-workspace.js','utf8'),/\b(api|fetch|bbsSaveObservation)\(/);
+});
