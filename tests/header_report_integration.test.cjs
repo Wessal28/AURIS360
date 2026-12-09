@@ -81,6 +81,25 @@ function chooseSection(h,label){
  assert.ok(h.doc.getElementById('auris-module-crumb').textContent.endsWith(' / '+label));
 }
 
+test('risk form route and page selector follow all six sections without showing Dashboard',()=>{
+ const h=runtime(),page=new Node('section');page.id='page-risk';page.className='page active';
+ h.doc.getElementById('page-actions').classList.remove('active');h.doc.getElementById('app').appendChild(page);
+ page.innerHTML='<div class="page-title">Risk Assessment</div><div class="auris-section-picker"><select><option value="dashboard">Dashboard</option></select></div><div id="ra-form3view"><div id="ra-ftab-info" class="active">Info</div></div>';
+ h.c.raEditingId=null;
+ const tab=h.doc.getElementById('ra-ftab-info'),mirror=h.doc.getElementById('auris-module-section');
+ const labels={info:'Scope',hazards:'Hazards & controls',approval:'Review & approval',rams:'RAMS',revisions:'Revisions',assurance:'Assurance & links'};
+ for(let i=0;i<10;i++)for(const [key,label] of Object.entries(labels)){tab.id='ra-ftab-'+key;h.refresh();assert.equal(mirror.options.length,1);assert.equal(mirror.options[0].textContent,'New assessment');assert.equal(mirror.disabled,true);assert.ok(h.doc.getElementById('auris-module-crumb').textContent.endsWith(' / New assessment / '+label));}
+ h.c.raEditingId='saved-id';h.refresh();assert.equal(mirror.options[0].textContent,'Assessment record');
+ h.doc.getElementById('ra-form3view').style.display='none';h.refresh();assert.equal(mirror.disabled,false);assert.equal(mirror.options[0].textContent,'Dashboard');
+});
+
+test('inspection shared report entry replaces the toolbar alias of the same chooser',()=>{
+ const h=runtime(),page=new Node('section');page.id='page-inspection';page.className='page active';page.innerHTML='<div class="page-title">Audits & Inspections</div><button id="audit-print-current-btn">Print preview / reports</button>';
+ h.doc.getElementById('page-actions').classList.remove('active');h.doc.getElementById('app').appendChild(page);h.refresh();
+ assert.equal(h.doc.getElementById('audit-print-current-btn').hidden,true);assert.equal(h.doc.getElementById('auris-module-print').hidden,false);
+ assert.match(read('module-print-catalogue.js'),/inspection:\['auditPrintCurrentView'\]/);
+});
+
 test('Master Action Plan routes filter the same register by assignee, due date and workflow stage',()=>{
  const h=runtime(),page=h.doc.getElementById('page-actions'),list=new Node('div');
  list.id='actions-list';page.appendChild(list);

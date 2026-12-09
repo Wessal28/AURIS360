@@ -1,0 +1,7 @@
+/* Incremental shared surfaces. Existing workflow and semantic colours stay scoped. */
+:root{--auris-space-1:.25rem;--auris-space-2:.5rem;--auris-space-3:.75rem;--auris-space-4:1rem;--auris-space-6:1.5rem;--auris-space-8:2rem;--auris-color-navy:#19384d;--auris-color-green:#087b64;--auris-color-text:#193042;--auris-color-muted:#526878;--auris-color-line:#d5e0e5;--auris-color-surface:#fff;--auris-color-subtle:#f5f8fa;--auris-color-critical:#b42318;--auris-color-warning:#875000;--auris-color-info:#175f98;--auris-focus-ring:3px solid #2563eb;--auris-radius:.75rem}
+.auris-surface{background:var(--auris-color-surface);border:1px solid var(--auris-color-line);border-radius:var(--auris-radius);padding:var(--auris-space-4);color:var(--auris-color-text)}
+.auris-context-header{display:flex;align-items:center;justify-content:space-between;gap:var(--auris-space-4);flex-wrap:wrap}
+.auris-context-header h2{font-size:1.5rem;line-height:1.25;margin:0}.auris-context-header p{font-size:.875rem;color:var(--auris-color-muted);margin:.25rem 0 0}
+.auris-action-group{display:flex;align-items:center;gap:var(--auris-space-2);flex-wrap:wrap}
+.auris-surface :is(button,input,select,textarea,summary,a):focus-visible,.auris-context-header :is(button,summary,a):focus-visible{outline:var(--auris-focus-ring);outline-offset:3px}

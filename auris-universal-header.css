@@ -66,3 +66,10 @@
 @media(max-width:370px){.auris-module-section{max-width:none;width:100%;margin-left:0}}
 @media print{#app .page .page-title.auris-title-mirrored,#page-kpi .kpi-x-title.auris-title-mirrored{display:block!important}.auris-module-bar{display:none!important}}
 .auris-module-bar:has(.auris-module-print){flex-wrap:wrap}.auris-module-print{margin-left:auto;flex-shrink:0;white-space:nowrap;min-height:40px;font-size:13px}.auris-module-print~.auris-module-quick-actions,.auris-module-print~.auris-module-section{margin-left:0}.auris-module-print:disabled{opacity:.6;cursor:wait}@media(max-width:768px){.auris-module-print{font-size:12px;padding:8px 10px}.auris-module-print~.auris-module-section{max-width:100%}}
+/* A breadcrumb is a route; Back is a separate control, never part of its label. */
+.auris-module-crumb{display:flex;align-items:center;gap:var(--auris-space-2,.5rem);min-width:0;white-space:normal;line-height:1.5}
+#auris-module-crumb{min-width:0;overflow-wrap:anywhere}.auris-module-crumb>#auris-home-link{flex:none}
+.auris-module-crumb .auris-navigation-back{flex:none;border:1px solid var(--auris-color-line,#d5e0e5);padding:.25rem .5rem;margin:0}
+.auris-module-crumb button:focus-visible,.auris-module-section select:focus-visible{outline:var(--auris-focus-ring,3px solid #2563eb);outline-offset:3px}
+#auris-module-bar>.auris-module-identity{flex:1 1 18rem}#auris-module-bar>.auris-module-section{flex:0 1 15rem;min-width:min(12rem,100%)}
+@media(max-width:768px){.auris-module-crumb{display:none}#auris-module-bar>.auris-module-identity{flex:1 1 12rem}#auris-module-bar>.auris-module-section{max-width:100%;flex:1 1 12rem}}

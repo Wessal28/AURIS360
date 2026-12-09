@@ -18,6 +18,14 @@
   window.AurisPrintLauncher=Object.freeze({open:openReports});
   function visible(element){return !!element&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden';}
   function clean(value){return String(value||'').replace(/\s+/g,' ').trim();}
+  function workspaceContext(page){
+    if(page.id!=='page-risk')return null;
+    var form=page.querySelector('#ra-form3view');
+    if(!form||form.hidden||form.style.display==='none')return null;
+    var selected=page.querySelector('[id^="ra-ftab-"].active'),labels={info:'Scope',hazards:'Hazards & controls',approval:'Review & approval',rams:'RAMS',revisions:'Revisions',assurance:'Assurance & links'};
+    var tab=selected?.id.replace('ra-ftab-','')||'info';
+    return {label:typeof raEditingId!=='undefined'&&raEditingId?'Assessment record':'New assessment',section:labels[tab]||clean(selected?.textContent)||'Scope'};
+  }
   function sectionReady(source,page){
     var picker=source?.parentElement;
     return !!(source?.isConnected&&!source.disabled&&source.options.length&&source.closest('.page')===page&&!picker.hidden&&picker.parentElement?.getClientRects().length);
@@ -30,6 +38,7 @@
   }
   function resetSection(mirror,wrap){
     sectionSource=null;
+    if(mirror.dataset.workspaceLabel)delete mirror.dataset.workspaceLabel;
     if(!mirror.disabled)mirror.disabled=true;
     mirror.dataset.sourcePage='';
     if(mirror.options.length)mirror.replaceChildren();
@@ -50,9 +59,12 @@
     if(!page||!title||!crumb){resetSection(mirror,wrap);return;}
     var key=page.id.replace(/^page-/,''),heading=page.querySelector('.page-title'),module=typeof MODULES_DIR!=='undefined'&&MODULES_DIR.find(function(item){return item.k===key;}),name=key==='dashboard'?'Home':key==='kpi'?'Objectives & KPIs':clean(module&&module.l)||clean(heading&&heading.textContent)||clean(document.getElementById('mobile-page-title')?.textContent)||'Dashboard';
     var reportButton=document.getElementById('auris-module-print');if(reportButton){reportButton.dataset.module=key;var hidePrint=!window.AurisModuleRegistry?.get(key);if(reportButton.hidden!==hidePrint)reportButton.hidden=hidePrint;reportButton.title='Print preview and reports · '+name;}
-    var quick=document.getElementById('auris-module-quick-actions');
+    // The catalogue installs auditPrintCurrentView as the same inspection chooser.
+    var auditPrint=key==='inspection'&&page.querySelector('#audit-print-current-btn');
+    if(auditPrint){var duplicate=!!reportButton&&!reportButton.hidden;if(auditPrint.hidden!==duplicate)auditPrint.hidden=duplicate;}
+    var context=workspaceContext(page),quick=document.getElementById('auris-module-quick-actions');
     if(quick){
-      var hideQuick=key!=='risk';if(quick.hidden!==hideQuick)quick.hidden=hideQuick;
+      var hideQuick=key!=='risk'||!!context;if(quick.hidden!==hideQuick)quick.hidden=hideQuick;
       if(key==='risk'){
         var newButton=quick.querySelector('[data-risk-action="new"]');
         if(newButton){var hideNew=typeof isMgr==='function'&&!isMgr();if(newButton.hidden!==hideNew)newButton.hidden=hideNew;var importButton=quick.querySelector('[data-risk-action="import"]');if(importButton&&importButton.hidden!==hideNew)importButton.hidden=hideNew;}
@@ -62,7 +74,14 @@
     if(heading&&!heading.classList.contains('auris-title-mirrored'))heading.classList.add('auris-title-mirrored');
     var kpiTitle=key==='kpi'&&page.querySelector('.kpi-x-title');if(kpiTitle&&!kpiTitle.classList.contains('auris-title-mirrored'))kpiTitle.classList.add('auris-title-mirrored');
     var source=Array.from(page.querySelectorAll('.auris-section-picker')).map(function(picker){return picker.querySelector('select');}).find(function(select){return sectionReady(select,page);});
-    if(source){
+    if(context){
+      sectionSource=null;
+      if(mirror.dataset.workspaceLabel!==context.label||mirror.options.length!==1||mirror.options[0].value!=='workspace'){var option=document.createElement('option');option.value='workspace';option.textContent=context.label;mirror.replaceChildren(option);mirror.dataset.workspaceLabel=context.label;}
+      if(!mirror.disabled)mirror.disabled=true;
+      mirror.dataset.sourcePage=page.id;
+      if(wrap.hidden)wrap.hidden=false;
+    }else if(source){
+      if(mirror.dataset.workspaceLabel)delete mirror.dataset.workspaceLabel;
       sectionSource=source;
       var picker=source.parentElement;
       if(!picker.classList.contains('auris-section-mirrored'))picker.classList.add('auris-section-mirrored');
@@ -76,9 +95,9 @@
       mirror.dataset.sourcePage=page.id;
       if(wrap.hidden)wrap.hidden=false;
       if(mirror.disabled)mirror.disabled=false;
-    }else{resetSection(mirror,wrap);}
-    var section=page.dataset.swmsEditorLabel||clean(source?.selectedOptions[0]?.textContent);
-    var path=name==='Home'?'':' / '+name+(section?' / '+section:'');if(!window.AurisNavigationTrail?.render(crumb,{key:key,name:name,section:section})&&crumb.textContent!==path)crumb.textContent=path;
+    }else{if(mirror.dataset.workspaceLabel)delete mirror.dataset.workspaceLabel;resetSection(mirror,wrap);}
+    var section=context?.section||page.dataset.swmsEditorLabel||clean(source?.selectedOptions[0]?.textContent);
+    var path=name==='Home'?'':' / '+name+(context?' / '+context.label:'')+(section?' / '+section:'');if(!window.AurisNavigationTrail?.render(crumb,{key:key,name:name,section:section,workspace:context?.label})&&crumb.textContent!==path)crumb.textContent=path;
     var company=document.getElementById('auris-global-company'),sidebarCompany=document.getElementById('sb-company');
     if(company&&sidebarCompany){var companyName=clean(sidebarCompany.textContent);if(company.textContent!==companyName)company.textContent=companyName;var hideCompany=visible(document.getElementById('sa-company-switcher'))||!companyName;if(company.hidden!==hideCompany)company.hidden=hideCompany;}
     var icon=page.querySelector('.page-title i'),symbol=document.querySelector('.auris-module-symbol i');

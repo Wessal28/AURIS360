@@ -65,6 +65,28 @@ window.imv2PrintIncident=function(id){return printRecordReport('incident',id);};
 window.imv2PrintInvestigation=function(id){return printRecordReport('investigation',id);};
 window.imv2PrintRecord=function(id){return printRecordReport('record',id);};
 
+function enhanceRegisterFilters(){
+  var toolbar=document.querySelector('#ims-view-register .ims-dash-toolbar');
+  if(!toolbar||toolbar.dataset.responsiveFilters)return;
+  toolbar.dataset.responsiveFilters='true';
+  var definitions=[['ev-search','Search incidents',false],['ev-filter-type','Incident type',false],['ev-filter-severity','Severity',false],['ev-filter-status','Status',false],['ev-filter-site','Site',true],['ev-filter-department','Business unit',true],['ev-filter-range','Date range',true]];
+  var more=document.createElement('details'),summary=document.createElement('summary'),extra=document.createElement('div'),active=document.createElement('p'),reset=document.createElement('button');
+  more.className='imx-more-filters';summary.textContent='More filters';extra.className='imx-filter-grid';more.appendChild(summary);more.appendChild(extra);
+  active.className='imx-active-filters';active.setAttribute('aria-live','polite');
+  reset.type='button';reset.className='btn';reset.textContent='Reset filters';
+  function update(){
+    var selected=[],secondary=0;
+    definitions.forEach(function(def){var control=document.getElementById(def[0]);if(!control)return;var value=control.value;if(!value||def[0]==='ev-filter-range'&&value==='all')return;var text=control.tagName==='SELECT'?control.selectedOptions[0]?.textContent:value;selected.push(def[1]+': '+text);if(def[2])secondary++;});
+    summary.textContent='More filters'+(secondary?' ('+secondary+' active)':'');
+    active.textContent=selected.length?'Active filters · '+selected.join(' · '):'No filters applied';
+  }
+  definitions.forEach(function(def){var control=document.getElementById(def[0]);if(!control||!toolbar.contains(control))return;var group=document.createElement('div'),label=document.createElement('label');group.className='imx-field';label.htmlFor=control.id;label.textContent=def[1];group.appendChild(label);group.appendChild(control);(def[2]?extra:toolbar).appendChild(group);control.addEventListener('input',update);control.addEventListener('change',update);});
+  toolbar.appendChild(more);toolbar.appendChild(reset);toolbar.appendChild(active);
+  // Site/business-unit options are rebuilt after register loads and company changes.
+  if(typeof MutationObserver!=='undefined'){var observer=new MutationObserver(update);definitions.forEach(function(def){var control=document.getElementById(def[0]);if(control?.tagName==='SELECT')observer.observe(control,{childList:true,subtree:true});});}
+  reset.addEventListener('click',function(){definitions.forEach(function(def){var control=document.getElementById(def[0]);if(control)control.value=def[0]==='ev-filter-range'?'all':'';});update();if(typeof imsLoadRegister==='function')imsLoadRegister();});
+  update();
+}
 function ensureShell(){
   var page=document.getElementById('page-events');if(!page)return false;
   page.classList.add('imx-page');
@@ -79,7 +101,7 @@ function ensureShell(){
   CUSTOM_TABS.forEach(function(tab){if(!document.getElementById('ims-view-'+tab)){var view=document.createElement('div');view.id='ims-view-'+tab;view.className='imx-view';tabbar.parentNode.insertBefore(view,tabbar.nextSibling);}});
   var actionTitle=page.querySelector('#ims-view-actions > .card:first-child div:first-child');if(actionTitle)actionTitle.innerHTML='<i class="ti ti-list-check"></i> Action Register';
   if(!document.getElementById('imx-drawer')){var drawer=document.createElement('div');drawer.id='imx-drawer';drawer.className='imx-drawer-bg';drawer.innerHTML='<aside class="imx-drawer" role="dialog" aria-modal="true" aria-labelledby="imx-drawer-title"><div class="imx-drawer-head"><div><span>Governed incident record</span><h2 id="imx-drawer-title">Incident record</h2></div><button type="button" class="imx-btn" aria-label="Close incident record" data-auris-module-onclick="b0018"><i class="ti ti-x"></i></button></div><div class="imx-drawer-body" id="imx-drawer-body"></div><div class="imx-drawer-foot" id="imx-drawer-foot"></div></aside>';drawer.onclick=function(e){if(e.target===drawer)window.imv2CloseDrawer();};drawer.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();window.imv2CloseDrawer();}if(e.key==='Tab'){var nodes=Array.from(drawer.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]')).filter(function(el){return el.getClientRects().length;}),first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});document.body.appendChild(drawer);}
-  enhanceReportForm();enhanceInvestigationTabs();return true;
+  enhanceRegisterFilters();enhanceReportForm();enhanceInvestigationTabs();return true;
 }
 
 function enhanceReportForm(){

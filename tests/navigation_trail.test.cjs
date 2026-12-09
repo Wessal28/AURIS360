@@ -41,7 +41,7 @@ function runtime(){
   c.moduleLoaderFor=key=>c[c.AurisModuleRegistry.get(key)?.loader];
   vm.runInContext(core.slice(core.indexOf('function showPage('),core.indexOf('\nfunction toggleForm(',core.indexOf('function showPage('))),c);
   c.AurisModuleHeader={preparePage(){},refresh(){render();}};
-  function render(){const p=document.querySelector('#app .page.active');c.AurisNavigationTrail.render(crumb,{key:p.id.slice(5),name:c.AurisModuleRegistry.get(p.id.slice(5)).name,section:p.section});}
+  function render(context={}){const p=document.querySelector('#app .page.active');c.AurisNavigationTrail.render(crumb,{key:p.id.slice(5),name:c.AurisModuleRegistry.get(p.id.slice(5)).name,section:p.section,...context});}
   function gesture(direct=false){listeners.click({target:{closest:selector=>direct&&selector.includes('.sidebar')?{}:null}});}
   function visit(key,direct=false){gesture(direct);const result=c.showPage(key);render();return result;}
   return {c,pages,main,crumb,calls,timers,history,render,gesture,visit,active:()=>document.querySelector('#app .page.active').id.slice(5),company:v=>company=v,role:v=>role=v,allowed:v=>allowed=v,holdHistory:v=>holdHistory=v,onFrame:fn=>onFrame=fn};
@@ -55,6 +55,18 @@ test('real router records cross-module origin and Back retains training section,
 test('same-module record links retain the original section and return through the source tab',async()=>{
   const h=runtime();h.visit('training',true);h.gesture();h.pages.training.setSection('Training Records','records');h.render();
   assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,1);assert.match(h.crumb.textContent,/Training Plan \/ Training Records/);assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.pages.training.section,'Training Plan');
+});
+test('six workspace sections switched ten times keep a stable route and the existing cross-module Back',async()=>{
+  const h=runtime();h.visit('training',true);h.pages.training.filter.value='Retained origin';h.visit('people');
+  const originalDepth=h.c.AurisNavigationTrail.diagnostics().depth;
+  const sections=['Scope','Hazards & controls','Review & approval','RAMS','Revisions','Assurance & links'];
+  for(let repeat=0;repeat<10;repeat++)for(const section of sections){
+    h.gesture();h.pages.people.setSection(section);h.render({workspace:'New assessment'});
+    assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,originalDepth);
+    assert.equal(h.crumb.textContent.split('New assessment').length-1,1);
+    assert.ok(h.crumb.textContent.endsWith(' / New assessment / '+section));
+  }
+  assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.active(),'training');assert.equal(h.pages.training.filter.value,'Retained origin');
 });
 test('nested links and native browser history return to each exact originating module',async()=>{
   const h=runtime();h.visit('training',true);h.visit('people');h.visit('actions');assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,2);
