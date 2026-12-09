@@ -211,10 +211,10 @@ if(r.status===204||r.status===205){auditApiMutation(path,method,o,null);return n
 const txt=await r.text();
 if(!txt||txt.trim()===''){
   if(r.ok){auditApiMutation(path,method,o,null);return null;}
-  throw new Error(r.statusText||'Request failed');
+  throw Object.assign(new Error(r.statusText||'Request failed'),{status:r.status});
 }
 let d;
-try{d=JSON.parse(txt);}catch(e){console.error('JSON parse error:',txt.slice(0,200));throw new Error('Invalid server response');}
+try{d=JSON.parse(txt);}catch(e){console.error('JSON parse error:',txt.slice(0,200));throw Object.assign(new Error('Invalid server response'),{status:r.status});}
 if(!r.ok){
   const msg=(Array.isArray(d)?d[0]?.message:d.message)||d.error_description||d.hint||r.statusText;
   var missingDocCol='';
@@ -232,7 +232,7 @@ if(!r.ok){
       return api(path,retryOpts);
     }
   }
-  console.error('API error '+r.status+':',msg,path);throw new Error(msg);
+  console.error('API error '+r.status+':',msg,path);throw Object.assign(new Error(msg),{status:r.status,code:(Array.isArray(d)?d[0]?.code:d.code)||''});
 }
 auditApiMutation(path,method,o,d);
 return d;
@@ -5452,6 +5452,7 @@ function hseIsRecordableEvent(event){
   var type=String(event?.event_type||'').toLowerCase(),injury=String(event?.injury_type||'').toLowerCase();
   return ['injury','lti','medical_treatment','restricted_work'].includes(type)||['lti','medical_treatment','restricted_work','fatality','recordable'].includes(injury);
 }
+function hseZeroHoursPeriod(rows,year,lastMonth){return lastMonth>0&&Array.from({length:lastMonth},function(_,i){return i+1;}).every(function(month){return (rows||[]).some(function(row){return Number(row.reporting_year)===Number(year)&&Number(row.reporting_month)===month&&String(row.source_reference||'').trim().length>=3&&row.exposure_hours!==null&&row.exposure_hours!==''&&Number(row.exposure_hours)===0;});});}
 var execData = {};
 var _execLoadGeneration=0;
 function hseEvidenceMayWrite(){return ['sephs_admin','admin','company_admin','hse_manager'].includes(activeRole())&&!!ccid()&&!(isSA()&&!sephsCompanyContext);}
@@ -5470,7 +5471,7 @@ function hseShowEvidenceInputs(){
   set('hse-target-ltifr',target?.ltifr_target);set('hse-target-trir',target?.trir_target);set('hse-target-reference',target?.approval_reference);
   var recorded=(d.exposure||[]).filter(function(x){return Number(x.reporting_year)===Number(d.yr);}).length;
   var required=d.yr===new Date().getFullYear()?new Date().getMonth()+1:12;
-  var status=document.getElementById('hse-evidence-status');if(status)status.textContent=d.failures?.exposure?'Exposure-hour records could not be loaded. Check database setup and refresh.':recorded+'/'+required+' reporting months have sourced hours. '+(hseVerifiedHours(d.exposure,d.yr,required)?'Rates use complete verified hours.':'Rates remain unavailable until every month has a sourced value.')+' '+(target?'Approved targets recorded.':'No approved rate targets recorded.');
+  var status=document.getElementById('hse-evidence-status');if(status)status.textContent=d.failures?.exposure?(window.AurisSourceRecovery?.message(d.sourceErrors?.exposure,'Exposure-hour records')||'Exposure-hour records could not be loaded. Refresh to retry.'):recorded+'/'+required+' reporting months have sourced hours. '+(hseVerifiedHours(d.exposure,d.yr,required)?'Rates use complete verified hours.':hseZeroHoursPeriod(d.exposure,d.yr,required)?'Sourced exposure hours total zero. Rates are unavailable because the denominator is zero.':'Rates remain unavailable until every month has a sourced value.')+' '+(d.failures?.targets?(window.AurisSourceRecovery?.message(d.sourceErrors?.targets,'Approved targets')||'Approved targets could not be loaded.'):(target?'Approved targets recorded.':'No approved rate targets recorded.'));
 }
 async function hseSaveHours(){
   if(!hseEvidenceMayWrite())return toast('Manager access is required',false);
@@ -5493,10 +5494,10 @@ async function loadExecutive() {
     execGeneratedReport=null;
     execLastAIReportText='';
     hseBindEvidenceControls();
-    var generation=++_execLoadGeneration,failures={};
+    var generation=++_execLoadGeneration,loadScope=dashLoadScope(),failures={},sourceErrors={};
     var summary=document.getElementById('exec-evidence-summary');
     if(summary)summary.textContent='Loading management decisions and data completeness…';
-    var safe = async function(p,key){try{return await p;}catch(e){failures[key]=true;console.warn('Exec:',e.message);return [];}};
+    var safe = async function(p,key){try{return await p;}catch(e){failures[key]=true;sourceErrors[key]=window.AurisSourceRecovery?.detail(e);console.warn('Exec:',e.message);return [];}};
     var yr = new Date().getFullYear();
     var yrFilter = document.getElementById('exec-year-filter')?.value || '';
     var useYr = yrFilter ? parseInt(yrFilter) : yr;
@@ -5526,13 +5527,13 @@ async function loadExecutive() {
       safe(apiAllRows('/events?select=id,event_date'+cf()+'&event_date=gte.'+(useYr-1)+'-01-01&event_date=lte.'+(useYr-1)+'-12-31'),'previousEvents'),
     ]);
 
-    if(generation!==_execLoadGeneration)return;
+    if(generation!==_execLoadGeneration||loadScope!==dashLoadScope())return;
     var [events,actions,people,exposure,targets,insps,legal,certs,spills,waste,fuel,previousEvents] = results;
     events=events||[]; actions=actions||[]; people=people||[];
     insps=insps||[]; legal=legal||[]; certs=certs||[];
     spills=spills||[]; waste=waste||[]; fuel=fuel||[];
 
-    execData = {events,actions,people,exposure,targets,insps,legal,certs,spills,waste,fuel,yr:useYr,failures};
+    execData = {events,actions,people,exposure,targets,insps,legal,certs,spills,waste,fuel,yr:useYr,failures,sourceErrors};
     hseShowEvidenceInputs();
 
     var now = new Date();
@@ -29269,6 +29270,7 @@ function dcOpenViewer(doc){
   var mime = (doc.file_mime || dcMimeFromName(name)).toLowerCase();
   var url  = aurisSafeMediaUrl(doc.file_url,'document');
   if(!url){ toast('This file URL is not permitted. Use HTTPS or an approved uploaded file.',false); return; }
+  dcRecordLoad++;
   var isVideo = dcLooksLikeVideo(url, mime, name);
   if(!inlinePdf)dcStopPdfPreview();
   var generation=dcViewerGeneration;
@@ -29304,9 +29306,11 @@ function dcOpenViewer(doc){
     }
     else if(/^text\/|json|csv|markdown|xml/i.test(mime)){
       fetch(url).then(function(r){ return r.text(); }).then(function(txt){
+        if(generation!==dcViewerGeneration)return;
         var safe = (txt||'').replace(/[<>&]/g,function(c){return c==='<'?'&lt;':c==='>'?'&gt;':'&amp;';});
         body.innerHTML = '<pre style="margin:0;padding:20px;height:100%;overflow:auto;background:#0f172a;color:#e2e8f0;font-family:Menlo,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+safe+'</pre>';
       }).catch(function(){
+        if(generation!==dcViewerGeneration)return;
         body.innerHTML = dcViewerFallbackHTML(url, name, mime);
       });
     }
@@ -29328,17 +29332,23 @@ function dcViewerFallbackHTML(url, name, mime){
 }
 
 function dcCloseViewer(){
+  dcRecordLoad++;
   dcStopPdfPreview();
   document.getElementById('dc-viewer-modal').style.display = 'none';
   document.getElementById('dc-viewer-body').innerHTML = '';
 }
 
 // Open viewer from a document row click - wired into the list renderer
+var dcRecordLoad=0;
 function dcViewDocById(id){
-  api('/documents?id=eq.'+id+'&select=*').then(function(rows){
-    if(rows && rows[0]) dcOpenViewer(rows[0]);
-    else toast('Document not found',false);
-  }).catch(function(e){ toast(actionErrorMessage('Load document','Document Control',e), false); });
+  var company=String(ccid()||''),scope=dashLoadScope(),request=++dcRecordLoad;
+  if(!company||!id)return toast('Select a company and document first.',false);
+  return api('/documents?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(company)+'&select=*').then(function(rows){
+    if(scope!==dashLoadScope()||request!==dcRecordLoad)return;
+    var row=rows?.length===1&&rows[0];
+    if(row&&String(row.id)===String(id)&&String(row.company_id)===company)dcOpenViewer(row);
+    else toast('Document unavailable in this company.',false);
+  }).catch(function(e){if(scope===dashLoadScope()&&request===dcRecordLoad)toast(actionErrorMessage('Load document','Document Control',e),false);});
 }
 
 // Supabase Storage setup helper for the admin
@@ -42077,7 +42087,7 @@ var fireLayoutSymbolsSharedReady = false;
 // -- Load ---------------------------------------------------------
 var fireRecordsPromise;
 function fireEnsureRecords(){
-  if(!fireRecordsPromise)fireRecordsPromise=['auris-fire-records.js?v=20261014-1','auris-fire-workflow.js?v=20261014-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
+  if(!fireRecordsPromise)fireRecordsPromise=['auris-fire-records.js?v=20261014-1&expanded-audit-20261209-1','auris-fire-workflow.js?v=20261014-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
   return fireRecordsPromise;
 }
 async function loadFire() {

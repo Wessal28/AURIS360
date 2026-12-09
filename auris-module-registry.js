@@ -86,6 +86,8 @@ reportCatalogues.forEach(function(catalogue){catalogue.keys.forEach(function(key
   extractionMap[key]=extraction;
 });});
 extractionMap.inspection.assets.push('inspection-print-reports.js');
+['permit','workschedule','training','inspection'].forEach(function(key){extractionMap[key].assets.push('auris-people-multiselect.js');});
+extractionMap.meetings.assets.push('meeting-agenda-focus.js');
 // KPI already loads its specialised print tools on demand. Its extraction
 // boundary adds service readiness without changing that independent loader.
 extractionMap.kpi={group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]};
