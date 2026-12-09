@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>AURIS expanded audit · fictional agenda and document viewer</title>
+ <link rel="stylesheet" href="../../auris-base.css"><link rel="stylesheet" href="../../auris-design-tokens.css"><link rel="stylesheet" href="../../auris-audit-followup.css"><link rel="stylesheet" href="expanded-agenda-preview.css">
+</head>
+<body>
+ <header class="preview-header"><h1>AURIS 360 · agenda and document preview</h1><p>Fictional, local and read-only. The agenda uses the actual focused-agenda extension and styles with a mock annual host. Document pages are a two-page simulation; actual PDF rendering is not exercised here. No API, upload, save, approval or notification is available.</p></header>
+ <main>
+  <section id="page-meetings" class="page active">
+   <div class="preview-heading"><div><h2>Meeting Agenda 2026</h2><p>Company: Fictional Company A · same occurrence IDs in focused and annual views.</p></div><div class="preview-actions"><button type="button" class="btn" id="preview-today">Today</button><button type="button" class="btn" id="preview-stale">Test stale company guard</button><button type="button" class="btn" id="preview-open-document">Open fictional two-page document</button></div></div>
+   <div id="mtg-roadmap-container"></div>
+   <p id="preview-status" role="status">Choose an occurrence. Opening it only displays its local stable identity below.</p>
+   <details class="preview-explanation"><summary>About this preview</summary><p>Quarter and Month show dated occurrences. Previous and Next change the focused period; Annual overview retains all 53 week columns in a contained scroll region. The fictional schedules include completed, draft and overdue entries, an inactive series, an excluded removed occurrence, and a foreign-company series. Only authorised Company A occurrences are projected.</p></details>
+  </section>
+ </main>
+ <div id="dc-viewer-modal" style="display:none">
+  <article class="preview-document-window">
+   <header><div><p>Document preview · local simulation</p><h2 id="dc-viewer-title">Workshop safety procedure</h2></div><button type="button" class="btn" data-auris-onclick="h1040" id="preview-document-close">Close</button></header>
+   <p class="preview-draft-warning" role="note"><strong>Draft document.</strong> This fictional copy is unapproved and must not be used as an authorised work instruction.</p>
+   <nav aria-label="Document page navigation"><button type="button" class="btn" id="preview-page-previous">Previous page</button><span id="preview-page-number" aria-live="polite">Page 1 of 2</span><button type="button" class="btn" id="preview-page-next">Next page</button><button type="button" class="btn" disabled>Print / export disabled in mock</button></nav>
+   <div id="preview-document-page" class="preview-document-page" tabindex="0" aria-label="Fictional document page"></div>
+   <footer><p>Uses actual document-viewer-accessibility.js for focus trapping, Escape close and return to the opener.</p></footer>
+  </article>
+ </div>
+ <script src="expanded-agenda-preview.js"></script>
+ <script src="../../meeting-agenda-focus.js"></script>
+ <script src="../../document-viewer-accessibility.js"></script>
+ <script src="expanded-agenda-preview-start.js"></script>
+</body></html>

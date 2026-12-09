@@ -60,8 +60,11 @@
     var key=page.id.replace(/^page-/,''),heading=page.querySelector('.page-title'),module=typeof MODULES_DIR!=='undefined'&&MODULES_DIR.find(function(item){return item.k===key;}),name=key==='dashboard'?'Home':key==='kpi'?'Objectives & KPIs':clean(module&&module.l)||clean(heading&&heading.textContent)||clean(document.getElementById('mobile-page-title')?.textContent)||'Dashboard';
     var reportButton=document.getElementById('auris-module-print');if(reportButton){reportButton.dataset.module=key;var hidePrint=!window.AurisModuleRegistry?.get(key);if(reportButton.hidden!==hidePrint)reportButton.hidden=hidePrint;reportButton.title='Print preview and reports · '+name;}
     // The catalogue installs auditPrintCurrentView as the same inspection chooser.
-    var auditPrint=key==='inspection'&&page.querySelector('#audit-print-current-btn');
+    var reportAliases={inspection:'#audit-print-current-btn',fleet:'#fleet-print-btn',atex:'#atex-print-btn',people:'[data-auris-onclick="h1041"]'};
+    var auditPrint=reportAliases[key]&&page.querySelector(reportAliases[key]);
     if(auditPrint){var duplicate=!!reportButton&&!reportButton.hidden;if(auditPrint.hidden!==duplicate)auditPrint.hidden=duplicate;}
+    var addRequirement=key==='legal'&&page.querySelector('#lr-add-btn'),globalAdd=key==='legal'&&page.querySelector('#legal-new-btn');
+    if(addRequirement){var sameCreate=!!page.querySelector('#legal-tab-register.active')&&globalAdd&&globalAdd.style.display!=='none';if(addRequirement.hidden!==!!sameCreate)addRequirement.hidden=!!sameCreate;}
     var context=workspaceContext(page),quick=document.getElementById('auris-module-quick-actions');
     if(quick){
       var hideQuick=key!=='risk'||!!context;if(quick.hidden!==hideQuick)quick.hidden=hideQuick;
