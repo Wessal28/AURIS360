@@ -1,6 +1,6 @@
 # Expanded audit source recovery — 9 December 2026
 
-This source investigation, authorised read-only metadata evidence and local regression testing address CR-02, FIRE-01 and NOISE-01. On 9 December 2026 the staging and production metadata checks confirmed the same missing schema prerequisites. No DDL or customer-record changes were performed in either environment. The original failed HTTP response and end-to-end recovery remain unverified.
+This source investigation, authorised metadata evidence and local regression testing address CR-02, FIRE-01 and NOISE-01. On 9 December 2026 the staging and production metadata checks confirmed the same missing schema prerequisites. The user subsequently approved applying the tested repair to staging only, which committed successfully. Production and existing customer records remain unchanged. The original failed HTTP response and end-to-end recovery remain unverified.
 
 ## Exposure evidence
 
@@ -26,7 +26,7 @@ Focused Node tests cover API error metadata, friendly failure categories, exposu
 
 `outputs/AURIS360-expanded-source-check-20261209.sql` is a read-only metadata diagnostic. It returns relation/column availability, authenticated SELECT grants, row-security flags, policy definitions and prerequisite helper presence without reading customer records or changing schema/data. Run it in authorised staging and compare its receipt with the actual failed request's status/code. Metadata alone cannot establish tenant isolation or the original live cause. No new migration or production write was performed.
 
-## Prepared additive repair — not applied
+## Additive repair — applied to staging only
 
 `outputs/AURIS360-expanded-source-setup-repair-20261209.sql` installs only the missing eight relations from the three existing migrations, three Fire UUID relationship columns, the reviewed same-company/self-reference/site guard and two reference triggers. The Fire SQL alias `old` is renamed to `previous_certificate`: real PostgreSQL testing found that `old.id` conflicts with the trigger's `OLD` pseudo-record. The predicates and business rules are unchanged.
 
@@ -38,4 +38,12 @@ The SQL was exercised on fresh in-memory PostgreSQL 17.5 through PGlite 0.3.14, 
 node scripts/verify-expanded-source-setup-repair.cjs <local-@electric-sql/pglite-module-path>
 ```
 
-The verifier accepts a local test module and creates only fresh in-memory databases; it accepts no staging or production connection string. The temporary runtime was installed outside the repository and is not an application dependency. Apply the prepared SQL only after separate approval and staging verification. Backup/rollback planning, actual authenticated staging workflows, HTTP recovery and production rollout remain release gates.
+The verifier accepts a local test module and creates only fresh in-memory databases; it accepts no staging or production connection string. The temporary runtime was installed outside the repository and is not an application dependency.
+
+After explicit user approval, the unchanged tested installer was run completely in AURIS360-Staging on 9 December 2026 at approximately 22:30 +04:00. The committed receipt returned all seven verification flags true and requested a PostgREST schema reload. The SQL Editor's static RLS warning did not recognise security initialization inside the DO blocks; the unchanged transaction enables and verifies RLS before committing.
+
+Independent read-only verification (`outputs/AURIS360-expanded-source-staging-postcheck-20261209.sql`) confirms eight installed sources with RLS, authenticated SELECT and the expected policy counts, three validated UUID foreign keys, two exact enabled Fire guard definitions, an invoker helper matching the reviewed body, and retained parent security/privileges. The original diagnostic now reports all 13 sources present with no missing required columns.
+
+All seven pre-existing source policies retain their identities, commands, roles and predicates. The initial baseline comparison failed because the earlier UI snapshot flattened Noise expression indentation. Exact CSV readback and a corrected whitespace-independent comparison resolve that formatting difference, with zero policy mismatches; the initial evidence is retained rather than discarded. The transaction itself also checked exact policy/privilege/trigger preservation against its execution-time snapshot. Staging had zero module/section Fire access triggers before installation and still does; the repair does not copy production's four access guards into staging.
+
+Private receipts are retained under `release-evidence/live-diagnostics-20261209/`. This is staging setup verification, not authenticated browser, clinical-access, populated source-data or end-to-end workflow acceptance. No production SQL, PR merge or production promotion was performed. Actual authenticated staging workflows, HTTP recovery, backup/rollback planning and any separately approved production rollout remain release gates.
