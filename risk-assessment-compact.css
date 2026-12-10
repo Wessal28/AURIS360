@@ -1,4 +1,4 @@
-/* Reviewable presentation prototype; the full workspace is the default. */
+/* Focused hazard editing; overview tables and original controls remain available. */
 #ra-form3view .rax-workspace-mode,#ra-form3view .rax-row-view-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--auris-space-2,8px);margin-block:8px;font-size:.8rem;color:var(--text2,#526775)}
 #ra-form3view .rax-workspace-mode{justify-content:space-between}
 #ra-form3view .rax-row-view-tools[hidden]{display:none}
@@ -38,3 +38,13 @@
 .rax-row-group .rax-field label{font-size:.8rem}.rax-row-group .rax-field :is(input,select,textarea){font-size:.875rem}
 #ra-form3view :is(button,summary):focus-visible,.rax-drawer :is(button,input,textarea,select,summary):focus-visible{outline:var(--auris-focus-ring,3px solid #086fba);outline-offset:3px}
 @media(max-width:720px){#ra-form3view.rax-compact .auris-risk-s-cfe6631fc0{padding:12px}#ra-form3view.rax-compact .auris-risk-s-c9dc9b5648{width:100%;flex-wrap:wrap}#ra-form3view .rax-compact-rows{grid-template-columns:1fr}.rax-row-group .rax-form-grid{grid-template-columns:1fr}}
+.rax-drawer{min-width:0;max-width:100vw;height:100dvh;max-height:100dvh}
+.rax-drawer-head,.rax-drawer-foot{flex:0 0 auto}
+.rax-drawer-head .rax-btn{min-width:44px;min-height:44px;flex-shrink:0}
+.rax-drawer-body{min-height:0;overscroll-behavior:contain;overflow-wrap:anywhere}
+.rax-drawer-foot{flex-wrap:wrap;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.rax-drawer :is(input,select,textarea){max-width:100%;box-sizing:border-box}
+.rax-drawer [hidden],#ra-form3view [hidden]{display:none!important}
+#ra-form3view .rax-compact-hazard-help .auris-risk-s-5019965c36{background:#fff;border:1px solid var(--border)}
+#ra-form3view.rax-compact .rax-hazard-summary :is(button,.rax-btn){min-height:42px}
+@media(max-width:800px){.rax-drawer .rax-btn,#ra-form3view :is(.btn,.rax-btn,summary){min-height:44px}.rax-drawer-head{padding:12px}.rax-drawer-body{padding:12px}.rax-drawer-foot{padding-inline:12px}#ra-form3view .rax-workspace-mode{align-items:stretch}#ra-form3view .rax-workspace-mode>*{max-width:100%;white-space:normal}#ra-form3view .rax-row-view-tools{align-items:flex-start}.rax-row-group{padding:10px}}

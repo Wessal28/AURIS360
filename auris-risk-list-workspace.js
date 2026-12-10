@@ -23,8 +23,8 @@ function riskSummary(row){
   var initial=score(row&& (row.overall_risk_score||row.risk_score)),initialLevel=String(row&& (row.overall_risk_level||row.risk_level)||'');
   var residual=0,residualLevel='';
   rows.forEach(function(item){var i=score(item&&item.rr),r=score(item&&item.res_rr);if(i>initial){initial=i;initialLevel=item.rl||'';}if(r>residual){residual=r;residualLevel=item.res_rl||'';}});
-  if(!initialLevel&&initial)initialLevel=initial>=20?'Critical':initial>=12?'Very High':initial>=6?'High':initial>=3?'Medium':'Low';
-  if(!residualLevel&&residual)residualLevel=residual>=20?'Critical':residual>=12?'Very High':residual>=6?'High':residual>=3?'Medium':'Low';
+  if(!initialLevel&&initial)initialLevel=root.AurisRiskLibrary?root.AurisRiskLibrary.displaySummaryBand(row,initial,false):'Band not recorded';
+  if(!residualLevel&&residual)residualLevel=root.AurisRiskLibrary?root.AurisRiskLibrary.displaySummaryBand(row,residual,true):'Band not recorded';
   return {initial:initial,initialLevel:initialLevel||'Not recorded',residual:residual,residualLevel:residualLevel||'Not recorded',rows:rows.length};
 }
 function isOverdue(row,now){return !!(row&&row.review_date&&new Date(row.review_date)<now&&terminal.indexOf(String(row.status||'').toLowerCase())===-1);}

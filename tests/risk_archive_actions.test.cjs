@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const core=fs.readFileSync('auris-core.js','utf8');function part(a,b){const start=core.indexOf(a),end=core.indexOf(b,start);assert.ok(start>=0&&end>start);return core.slice(start,end);}
+function setup(status='active'){
+ const record={id:'risk-a',company_id:'company-a',status,updated_at:'saved-version',title:'Retained title',rows:[{hazard:'Retained hazard'}]},fields={'ra-status-sel':{value:status}},calls=[],events=[],messages=[];
+ let company='company-a',role=true,allowed=true,permission={edit:true,delete:true};
+ const c={raAllData:[record],raEditingId:record.id,prof:{id:'actor'},document:{getElementById:id=>fields[id]||null},ccid:()=>company,isMgr:()=>role,canAccessPage:()=>true,AurisUserAccess:{allowed:(_profile,_module,action)=>permission[action]},coreWorkflowTransitionAllowed:()=>allowed,coreWorkflowRequireTransition:(_module,from,to)=>{events.push(['guard',from,to,allowed]);return allowed;},workflowCanMutate:()=>true,appConfirmAction:async()=>{events.push(['confirm']);return true;},appConfirmDelete:async()=>{events.push(['confirm-delete']);return true;},api:async(url,options)=>{calls.push({url,options});return options.m==='DELETE'?[{id:record.id}]:null;},raAudit:action=>events.push([action]),raQueueStatusNotice:async()=>{},toast:message=>messages.push(message),controlledApplyFormLock(){},raRenderWorkflowBar(){},raShowList(){},actionErrorMessage:(_action,_module,error)=>error,console};c.window=c;vm.createContext(c);vm.runInContext(part('function raRemovalAllowed(','async function raRenderApprovalRoute(')+part('async function raDeleteCurrent(){','function raDelete(){'),c);
+ return {c,record,calls,events,messages,fields,policy:v=>allowed=v,role:v=>role=v,permission:(action,v)=>permission[action]=v,company:v=>company=v};
+}
+test('forbidden archive policy, role or edit permission performs no confirmation or transport',async()=>{
+ for(const deny of [h=>h.policy(false),h=>h.role(false),h=>h.permission('edit',false)]){const h=setup();deny(h);await h.c.raDeleteCurrent();assert.equal(h.calls.length,0);assert.equal(h.record.status,'active');assert.equal(h.events.length,0);}
+});
+test('allowed archive uses the existing transition guard before and after confirmation, retains content and identity',async()=>{
+ const h=setup(),before=JSON.stringify(h.record.rows);await h.c.raDeleteCurrent();assert.equal(h.calls.length,1);assert.match(h.calls[0].url,/id=eq.risk-a&company_id=eq.company-a/);assert.equal(h.calls[0].options.m,'PATCH');assert.equal(h.calls[0].options.b.status,'archived');assert.equal(h.record.id,'risk-a');assert.equal(h.record.title,'Retained title');assert.equal(JSON.stringify(h.record.rows),before);assert.equal(h.record.status,'archived');assert.deepEqual(h.events.slice(0,3),[['guard','active','archived',true],['confirm'],['guard','active','archived',true]]);
+});
+test('policy removal or context/status change during archive confirmation prevents transport',async()=>{
+ for(const change of [h=>h.policy(false),h=>h.company('company-b'),h=>h.c.raEditingId='other-record',h=>h.record.status='pending_review',h=>h.permission('edit',false)]){const h=setup();h.c.appConfirmAction=async()=>{change(h);return true;};await h.c.raDeleteCurrent();assert.equal(h.calls.length,0);}
+});
+test('physical deletion keeps its separate delete permission and confirmation instead of granting archive permissions',async()=>{
+ const denied=setup('draft');denied.permission('delete',false);await denied.c.raDeleteCurrent();assert.equal(denied.calls.length,0);const h=setup('draft');h.permission('edit',false);await h.c.raDeleteCurrent();assert.equal(h.calls.length,1);assert.equal(h.calls[0].options.m,'DELETE');assert.equal(h.c.raEditingId,null);assert.equal(h.c.raAllData.length,0);assert.deepEqual(h.events,[['confirm-delete'],['delete']]);
+});
+test('a status change during physical deletion confirmation cannot delete the now-active record',async()=>{const h=setup('draft');h.c.appConfirmDelete=async()=>{h.record.status='active';return true;};await h.c.raDeleteCurrent();assert.equal(h.calls.length,0);});
+test('the existing removal button names its actual action and hides a policy-forbidden archive',()=>{
+ const h=setup(),button={style:{},setAttribute(key,value){this[key]=value;}};h.fields['ra-delete-btn']=button;h.fields['ra-status-sel'].appendChild=()=>{};h.c.document.createElement=()=>({});h.c.RA_STATUS_CFG={};h.c.auditLabel=String;h.c.controlledRecordCanEdit=()=>true;h.c.coreWorkflowDirectEditAllowed=()=>false;
+ vm.runInContext(part('function raSyncStatusControls(','function raRemovalAllowed('),h.c);h.c.raSyncStatusControls(h.record);assert.match(button.innerHTML,/Archive/);assert.equal(button['aria-label'],'Archive risk assessment');assert.equal(button.hidden,false);h.policy(false);h.c.raSyncStatusControls(h.record);assert.equal(button.hidden,true);h.record.status='draft';h.c.raSyncStatusControls(h.record);assert.match(button.innerHTML,/Delete permanently/);assert.equal(button.hidden,false);
+});

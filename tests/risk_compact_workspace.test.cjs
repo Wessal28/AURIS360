@@ -3,7 +3,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const upgrade=fs.readFileSync('risk-assessment-upgrade.js','utf8');
-const editor=upgrade.slice(upgrade.indexOf('function raxOpenHazardRow('),upgrade.indexOf('window.raxOpenHazardRow=raxOpenHazardRow;'));
+const editorAsset=fs.readFileSync('risk-hazard-editor.js','utf8');
+function bindEditor(c){
+ c.window=c;c.confirm=c.confirm||(()=>true);vm.createContext(c);vm.runInContext(editorAsset,c);
+ const editor=c.AurisRiskHazardEditor.create({company:c.company,currentId:c.currentId,me:c.me,e:c.e,field:c.field,openDrawer:c.openDrawer,empty:c.empty,getVal:c.getVal,get closeCheck(){return c.drawerCloseCheck;},set closeCheck(value){c.drawerCloseCheck=value;}});
+ c.raxOpenHazardRow=editor.open;c.raxFindRowControls=editor.findControls;
+}
 function runtime(){
  let company='fictional-a',record='ra-a',html='',closed=0;
  const node=value=>({value:value||'',textContent:'',innerHTML:'<option value="4">4 · Matrix criterion</option>',disabled:false,handlers:{},addEventListener(type,fn){this.handlers[type]=fn;}});
@@ -15,7 +20,7 @@ function runtime(){
  field:(label,id,type,opts)=>'<label for="'+id+'">'+label+'</label><'+(type==='textarea'?'textarea':type==='select'?'select':'input')+' id="'+id+'">'+(opts||'')+'</'+(type==='textarea'?'textarea':type==='select'?'select':'input')+'>',
  openDrawer(title,body,footer){html=body+footer;for(const match of html.matchAll(/id="([^"]+)"/g))nodes[match[1]]=node();},
  raRiskLevelFromFactors(s,p){previews.push([s,p]);return 'Custom matrix band';},raCalcRL(source){calculations.push(source);},raUpdateQualityPanel(){},raxCloseDrawer(){closed++;},raxFindRowControls(){},Event:class{constructor(type){this.type=type;}}};
- vm.createContext(c);vm.runInContext(editor,c);return {c,row,sources,nodes,calculations,previews,messages,html:()=>html,closed:()=>closed,company:v=>company=v,record:v=>record=v};
+ bindEditor(c);return {c,row,sources,nodes,calculations,previews,messages,html:()=>html,closed:()=>closed,company:v=>company=v,record:v=>record=v};
 }
 test('expanded row keeps matrix criteria and independently previews initial and residual risk',()=>{
  const r=runtime();r.c.raxOpenHazardRow(r.row);
@@ -46,7 +51,7 @@ test('compact summaries use source values and risk badges without mutating the s
  const before=JSON.stringify(r.sources),summary=context.window.AurisRiskCompact.rowSummary(r.row);
  assert.equal(summary.hazard,'Moving parts');assert.equal(summary.initial,'16 Custom initial band');assert.equal(summary.residual,'8 Custom residual band');assert.equal(summary.readOnly,false);assert.equal(JSON.stringify(r.sources),before);
   r.sources['.rl']={textContent:'16Custom initial band',dataset:{score:'16',level:'Custom initial band'}};assert.equal(context.window.AurisRiskCompact.rowSummary(r.row).initial,'16 · Custom initial band');
- assert.match(source,/compact=false,rowMode=false/);assert.doesNotMatch(source,/\bfetch\(|\bapi\(|\braCollectRows\s*=|\braSave\s*=/);
+ assert.match(source,/compact=true,rowMode=true/);assert.doesNotMatch(source,/\bfetch\(|\bapi\(|\braCollectRows\s*=|\braSave\s*=/);
 });
 test('row editor retains configured hierarchy choices rather than accepting arbitrary free text',()=>{
  const r=runtime();r.sources['.ra-hoc'].tagName='SELECT';r.sources['.ra-hoc'].innerHTML='<option value="engineering">Engineering control</option><option value="isolation">Isolation</option>';
@@ -54,7 +59,28 @@ test('row editor retains configured hierarchy choices rather than accepting arbi
  assert.match(r.html(),/<select id="rax-row-5"><option value="engineering">Engineering control<\/option><option value="isolation">Isolation<\/option><\/select>/);
  assert.equal(r.nodes['rax-row-5'].value,'isolation');r.nodes['rax-row-save'].handlers.click();assert.equal(r.sources['.ra-hoc'].value,'isolation');
 });
-const libraryCode=upgrade.slice(upgrade.indexOf('async function raxFindRowControls('),upgrade.indexOf('window.raxShowRevisionComparison='));
+test('focused HIRA editor includes category and preserves every source field until Apply',()=>{
+ const r=runtime();r.sources['.ra-hcat']={value:'Chemical',tagName:'SELECT',innerHTML:'<option value="">Choose category</option><option>Chemical</option><option>Biological</option>'};r.sources['.ra-who']={value:'Operators'};
+ r.c.raxOpenHazardRow(r.row);const category=r.html().match(/for="([^"]+)">Hazard category/)[1],people=r.html().match(/for="([^"]+)">People exposed/)[1];
+ assert.equal(r.nodes[category].value,'Chemical');assert.equal(r.nodes[people].value,'Operators');r.nodes[category].value='Biological';r.nodes[people].value='Operators and cleaners';
+ assert.equal(r.sources['.ra-hcat'].value,'Chemical');r.nodes['rax-row-save'].handlers.click();assert.equal(r.sources['.ra-hcat'].value,'Biological');assert.equal(r.sources['.ra-who'].value,'Operators and cleaners');assert.equal(r.sources['.ra-action-by'].value,'Alex');assert.equal(r.sources['.ra-target-date'].value,'2026-12-20');
+ const c={window:{},document:{},requestAnimationFrame(){}};vm.createContext(c);vm.runInContext(fs.readFileSync('risk-assessment-compact.js','utf8'),c);assert.equal(c.window.AurisRiskCompact.rowSummary(r.row).category,'Biological');
+});
+test('changed source fields or matrix snapshots cannot be overwritten through an already open editor',()=>{
+ for(const invalidate of [r=>r.sources['.ra-controls'].value='New source control',r=>r.c.raMatrixSnapshot={version:2},r=>r.c._authSessionGeneration=2]){
+  const r=runtime();r.c.raMatrixSnapshot={version:1};r.c._authSessionGeneration=1;r.c.raxOpenHazardRow(r.row);r.nodes['rax-row-1'].value='Pending edit';invalidate(r);r.nodes['rax-row-save'].handlers.click();assert.equal(r.sources['.ra-hazard'].value,'Moving parts');assert.equal(r.calculations.length,0);assert.match(r.messages[0],/assessment changed/);
+ }
+ const r=runtime();r.c.raMatrixSnapshot={version:1};r.c.raxOpenHazardRow(r.row);r.c.raMatrixSnapshot={version:2};r.nodes['rax-row-rs'].handlers.change();assert.match(r.nodes['rax-row-score'].textContent,/context changed/);
+});
+test('Cancel and Escape closure retain the staged row when discard is declined and restore the opener after confirmation',()=>{
+ const r=runtime();let removed=0,focused=0,confirmed=0;r.nodes['rax-drawer-bg']={classList:{remove(){removed++;}}};r.c.drawerTrigger={isConnected:true,focus(){focused++;}};
+ const start=upgrade.indexOf('window.raxCloseDrawer=');vm.runInContext(upgrade.slice(start,upgrade.indexOf('\nfunction field(',start)),r.c);
+ r.c.raxOpenHazardRow(r.row);r.nodes['rax-row-1'].value='Unapplied hazard';r.c.confirm=()=>{confirmed++;return false;};assert.equal(r.c.raxCloseDrawer(),false);assert.equal(removed,0);assert.equal(focused,0);assert.equal(r.sources['.ra-hazard'].value,'Moving parts');
+ r.c.confirm=()=>{confirmed++;return true;};assert.equal(r.c.raxCloseDrawer(),true);assert.equal(removed,1);assert.equal(focused,1);assert.equal(confirmed,2);assert.equal(r.sources['.ra-hazard'].value,'Moving parts');assert.equal(r.calculations.length,0);
+});
+test('missing residual factors remain Not assessed when initial factors change',()=>{
+ const r=runtime();r.sources['.r-rs'].value='';r.sources['.r-rop'].value='';r.c.raxOpenHazardRow(r.row);r.nodes['rax-row-rs'].value='5';r.nodes['rax-row-rop'].value='4';r.nodes['rax-row-rs'].handlers.change();assert.equal(r.nodes['rax-row-r-score'].textContent,'Not assessed');assert.equal(r.nodes['rax-row-r-rs'].value,'');assert.equal(r.nodes['rax-row-r-rop'].value,'');
+});
 function libraryRuntime(){
  let company='a',record='ra-a',user='user-a',role='manager',open=true;const nodes={},requests=[];
  class Node{
@@ -68,7 +94,7 @@ function libraryRuntime(){
  }
  const drawer={classList:{contains:()=>open}},target=new Node('rax-row-library');new Node('rax-row-0').value='Moving parts';new Node('rax-row-1').value='Existing control';new Node('rax-row-2').value='isolation';nodes['rax-row-2'].tagName='SELECT';nodes['rax-row-2'].options=[{value:'isolation'},{value:'engineering'}];
  const c={document:{getElementById:id=>nodes[id]},company:()=>company,currentId:()=>record,me:()=>({id:user}),activeRole:()=>role,raLibCompanyQuery:()=> '&company_id=eq.'+company,api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject})),e:value=>String(value),field:(label,id)=>'<input id="'+id+'">',getVal:id=>nodes[id].value,empty:()=> 'No matching controls'};
- vm.createContext(c);vm.runInContext(libraryCode,c);return {c,nodes,target,requests,entries:[['Hazard','.ra-hazard'],['Existing controls','.ra-controls'],['Hierarchy','.ra-hoc']],company:v=>company=v,record:v=>record=v,user:v=>user=v,role:v=>role=v,open:v=>open=v,replace:()=>new Node('rax-row-library')};
+ bindEditor(c);return {c,nodes,target,requests,entries:[['Hazard','.ra-hazard'],['Existing controls','.ra-controls'],['Hierarchy','.ra-hoc']],company:v=>company=v,record:v=>record=v,user:v=>user=v,role:v=>role=v,open:v=>open=v,replace:()=>new Node('rax-row-library')};
 }
 const controls=[{hazard_type:'Moving parts',hierarchy_level:'engineering',control_description:'Fit a suitable guard'}];
 test('pending control-library results are discarded after scope changes, drawer replacement or closure',async()=>{
