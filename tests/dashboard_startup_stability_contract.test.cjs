@@ -51,7 +51,7 @@ function harness(){
     saCompanyInit:async()=>{calls.push('company');},
     workflowHydrateTenant:async()=>{},
     loadPeopleCache:async()=>{calls.push('people');},loadLocationSitesCache:async()=>{calls.push('sites');},
-    applyRoles(){},sidebarApplyState(){},sidebarGetState:()=>'',devModeUpdateUI(){},sbInitRoleSelect(){},auditLogEvent(){},
+    applyRoles(){},sidebarApplyState(){},sidebarGetState:()=>'',devModeUpdateUI(){},auditLogEvent(){},
     deepLinkScheduleResume(){},genDashAI(){},
     ccid:()=>c.company,cf:()=>c.company?'&company_id=eq.'+c.company:'',activeRole:()=>c.prof?.role,
     isSA:()=>false,isPersonalDashRole:()=>false,dashRouteView(){},

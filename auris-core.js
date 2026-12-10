@@ -2289,7 +2289,6 @@ async function authOnSignIn(authData, requirePasswordChange) {
   devModeUpdateUI();
   await saCompanyInit();
   await workflowHydrateTenant(ccid());
-  sbInitRoleSelect();
   await Promise.all([loadPeopleCache(),loadLocationSitesCache()]);
   await loadDash({initial:true,attempt:0});
   if(typeof deepLinkScheduleResume==='function') deepLinkScheduleResume('sign-in');
@@ -43717,3 +43716,4 @@ document.addEventListener('change',function(event){
  var select=event.target;select.disabled=true;
  mobileCompanyHeaderPick(select.value).catch(function(error){toast(error.message,false);}).finally(function(){mobileCompanyHeaderSync();select.disabled=false;});
 });
+window.__AURIS_CORE_READY__ = true;
