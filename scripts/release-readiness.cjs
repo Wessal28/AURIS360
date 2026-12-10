@@ -31,6 +31,8 @@ const testFiles = [
   'tests/company_approval_navigation.test.cjs',
   'tests/settings_reliability.test.cjs',
   'tests/auth_session_stability_contract.test.cjs',
+  'tests/startup_load_guard.test.cjs',
+  'tests/workspace_startup_recovery.test.cjs',
   'tests/dashboard_startup_stability_contract.test.cjs',
   'tests/meeting_action_links.test.cjs',
   'tests/meeting_action_status.test.cjs',

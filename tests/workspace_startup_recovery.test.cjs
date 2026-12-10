@@ -84,7 +84,7 @@ function harness(stored = session({user_id: userId})) {
     },
     loadRolloutRuntimeConfig: async () => {},
     applyRoles() { calls.push('roles'); },
-    sidebarApplyState() {}, sidebarGetState() {}, devModeUpdateUI() {}, sbInitRoleSelect() {},
+    sidebarApplyState() {}, sidebarGetState() {}, devModeUpdateUI() {},
     isPersonalDashRole: () => false, isSA: () => false, activeRole: () => c.prof?.role || 'employee',
     ccid: () => c.prof?.company_id,
     Brand: {loadFromCompany() {}, reset() {}}, sidebarApplyCompanyLogo() {}, myProfileRenderAvatar() {}, myProfileOpenDialog() {},
@@ -167,6 +167,8 @@ for (const entry of ['stored', 'fresh']) {
     assert.equal(h.c.co?.id, companyId);
     assert.equal(h.node('sb-user').textContent, profile.full_name);
     assert.equal(h.node('sb-company').textContent, company.name);
+    assert.equal(h.node('sb-role-select').value, profile.role, 'The verified profile supplies the sidebar role');
+    assert.equal(typeof h.c.sbInitRoleSelect, 'undefined', 'Startup must not depend on a nonexistent role helper');
     assert.equal(h.calls.filter(call => call === 'dashboard').length, 1);
     assert.equal(profileReads(h).length, 1);
   });

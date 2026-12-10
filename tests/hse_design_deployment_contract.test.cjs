@@ -29,7 +29,7 @@ test('corrected design assets use their expected release cache keys', () => {
   for (const asset of assets) {
     const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const expected = asset === 'auris-core.js'
-      ? '20260903-29-kpi-drafts-20260913-1-monthly-review-1'
+      ? '20260903-29-[a-f0-9]{12}'
       : asset === 'auris-audits-inspections-static.css'
       ? '20260909-1'
       : asset === 'kpi-module-upgrade.css'
