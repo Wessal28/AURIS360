@@ -208,3 +208,44 @@ test('protected Vercel previews use the automation bypass without exposing it in
   assert.match(source, /'x-vercel-protection-bypass': vercelBypassSecret/);
   assert.doesNotMatch(source, /x-vercel-protection-bypass=/);
 });
+
+function completionRuntime(options={}){
+  const source=read('scripts/verify-staging-acceptance.cjs'),start=source.indexOf('  async function completionProbe('),end=source.indexOf("  await completionProbe('toolbox_talks'",start);assert.ok(start>0&&end>start);
+  const library=vm.createContext({});vm.runInContext(read('auris-risk-library.js'),library);const matrix=structuredClone(library.AurisRiskLibrary.defaultMatrix()),requests=[],reads=[],checks=[],state={};
+  const profile={id:'fictional-staging-actor',company_id:'fictional-staging-company'},headers={Authorization:'Bearer fictional-staging-token'};
+  const c={profile,headers,companyFilter:'company_id=eq.'+profile.company_id,base:'https://beoutmqttgfyyzndcdxu.supabase.co',checks,require,fail:message=>{throw Error(message);},
+    rest:async resource=>{reads.push(resource);if(reads.length===1)return options.found||[];return options.readback||[{id:options.found?.[0]?.id||'server-fixture-id',company_id:profile.company_id,[state.field]:state.value}];},
+    jsonRequest:async(url,request)=>{requests.push({url,request});if(options.error)throw Error(options.error);if(Object.prototype.hasOwnProperty.call(options,'response'))return options.response;const record={id:options.found?.[0]?.id||'server-fixture-id',company_id:profile.company_id,title:state.title,status:'draft',updated_at:'2026-12-10T15:00:00Z',...options.record};return url.includes('/rpc/')?(options.wrapped?[{command:'save',record}]:{command:'save',record}):[record];}};
+  vm.createContext(c);vm.runInContext(source.slice(start,end),c);
+  return {profile,headers,requests,reads,checks,matrix,run:async(table='risk_assessments',title='QA Improvement 260910 matrix snapshot fixture',field='risk_matrix_snapshot',value=matrix,extra={ra_type:'task',ra_type_v2:'task'})=>{Object.assign(state,{table,title,field,value});return c.completionProbe(table,title,field,value,extra);}};
+}
+
+test('risk completion probes authenticate one Draft save RPC and read back the exact matrix fixture',async()=>{
+  for(const found of [[],[{id:'existing-risk-fixture',updated_at:'2026-12-10T14:00:00Z'}],[{id:'legacy-risk-fixture',updated_at:null}]]){
+    const h=completionRuntime({found,wrapped:!found.length});await h.run();assert.equal(h.requests.length,1);const {url,request}=h.requests[0],args=JSON.parse(request.body);assert.ok(url.endsWith('/rest/v1/rpc/risk_assessment_command'));assert.equal(request.method,'POST');assert.equal(request.headers.Authorization,h.headers.Authorization);assert.equal(args.p_command,'save');assert.equal(args.p_table,'risk_assessments');assert.equal(args.p_company_id,h.profile.company_id);assert.equal(args.p_id,found[0]?.id||null);assert.equal(args.p_expected_updated_at,found.length?found[0].updated_at:null);assert.equal(args.p_body.company_id,h.profile.company_id);assert.equal(args.p_body.title,'QA Improvement 260910 matrix snapshot fixture');assert.equal(args.p_body.status,undefined);assert.deepEqual(args.p_body.risk_matrix_snapshot,h.matrix);assert.match(h.reads[0],/select=id,updated_at&company_id=eq.fictional-staging-company&title=eq.QA%20Improvement/);assert.ok(h.reads[1].includes('id=eq.'+(found[0]?.id||'server-fixture-id')+'&company_id=eq.'+h.profile.company_id));assert.match(h.checks[0].operation,/risk_assessment_command save/);
+  }
+  const scoped=completionRuntime();await scoped.run('risk_assessments','QA Improvement 260910 matrix snapshot fixture','risk_matrix_snapshot',scoped.matrix,{company_id:'other-company',title:'Other record',status:'active'});const payload=JSON.parse(scoped.requests[0].request.body).p_body;assert.equal(payload.company_id,scoped.profile.company_id);assert.equal(payload.title,'QA Improvement 260910 matrix snapshot fixture');assert.equal(payload.status,undefined);
+});
+
+test('risk completion probes refuse ambiguous fixtures, missing tokens and nonfixture titles before writes',async()=>{
+  for(const found of [[{id:'one',updated_at:null},{id:'two',updated_at:null}],[{id:'missing-token'}],[{id:'missing-id',updated_at:undefined}]]){const h=completionRuntime({found});await assert.rejects(h.run(),/Ambiguous|missing its exact update token/);assert.equal(h.requests.length,0);}
+  const h=completionRuntime();await assert.rejects(h.run('risk_assessments','Existing business assessment'),/exact synthetic/);assert.equal(h.reads.length,0);assert.equal(h.requests.length,0);
+});
+
+test('risk RPC transport failures never fall back to a direct source write',async()=>{
+  const h=completionRuntime({error:'Synthetic RPC unavailable'});await assert.rejects(h.run(),/Synthetic RPC unavailable/);assert.equal(h.requests.length,1);assert.equal(h.reads.length,1);assert.ok(h.requests[0].url.includes('/rpc/risk_assessment_command'));assert.equal(h.checks.length,0);
+});
+
+test('risk RPC confirmation rejects wrong identities, companies, commands and non-Draft lifecycle states',async()=>{
+  for(const record of [{id:'other-id'},{company_id:'other-company'},{title:'Business record'},{status:'active'},{updated_at:null}]){const h=completionRuntime({found:[{id:'fixture',updated_at:null}],record});await assert.rejects(h.run(),/did not confirm the exact synthetic Draft fixture/);assert.equal(h.reads.length,1);assert.equal(h.checks.length,0);}
+  for(const response of [null,{command:'approve',record:{id:'fixture'}},[{command:'save'},{command:'save'}]]){const h=completionRuntime({response});await assert.rejects(h.run(),/did not confirm/);assert.equal(h.checks.length,0);}
+});
+
+test('risk readback must match the fixture identity and the stored matrix before reporting success',async()=>{
+  for(const readback of [[],[{id:'other',company_id:'fictional-staging-company'}],[{id:'server-fixture-id',company_id:'other-company'}]]){const h=completionRuntime({readback});await assert.rejects(h.run(),/readback returned a different fixture/);assert.equal(h.checks.length,0);}
+  const h=completionRuntime({readback:[{id:'server-fixture-id',company_id:'fictional-staging-company',risk_matrix_snapshot:{}}]});await assert.rejects(h.run(),/did not survive reload/);assert.equal(h.checks.length,0);
+});
+
+test('document and toolbox completion probes retain their existing scoped POST/PATCH behavior',async()=>{
+  for(const [table,title,field,value] of [['documents','QA Improvement 260910 matrix fixture','template_definition',{kind:'matrix'}],['toolbox_talks','QA Improvement 260910 attendance fixture','attendance_photo',{data:'fictional-photo'}]])for(const found of [[],[{id:'existing-fixture'}]]){const h=completionRuntime({found});await h.run(table,title,field,value,{});assert.equal(h.requests.length,1);assert.ok(!h.requests[0].url.includes('/rpc/'));assert.equal(h.requests[0].request.method,found.length?'PATCH':'POST');assert.equal(h.requests[0].request.headers.Prefer,'return=representation');assert.equal(JSON.parse(h.requests[0].request.body).status,'draft');assert.ok(h.reads[0].includes('?select=id&'));assert.equal(h.checks.length,1);}
+});

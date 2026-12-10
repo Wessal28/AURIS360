@@ -451,6 +451,11 @@
       "order": 90,
       "file": "20261129010000_meeting_action_link_identity.sql",
       "sha256": "6c56e65502a192938b5b99607efdcc998c47094fde6e27988c349d17df79bab8"
+    },
+    {
+      "order": 91,
+      "file": "20261210010000_risk_assessment_approval_guard.sql",
+      "sha256": "a1d04a4a96ede2c29b67b7026b145bb74e2290d526923ccfe07c7b27be40afa7"
     }
   ]
 }

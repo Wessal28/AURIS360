@@ -71,6 +71,8 @@ const testFiles = [
   'tests/risk_dashboard_context.test.cjs',
   'tests/risk_status_actions.test.cjs',
   'tests/risk_archive_actions.test.cjs',
+  'tests/risk_command_client.test.cjs',
+  'tests/risk_review_command.test.cjs',
   'tests/jsa_view_edit_events.test.cjs',
   'tests/source_action_sync.test.cjs',
   'tests/investigation_action_sync.test.cjs',

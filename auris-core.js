@@ -17638,9 +17638,15 @@ function raSyncStatusControls(rec){
   if(select){select.innerHTML='';var option=document.createElement('option');option.value=status;option.textContent=RA_STATUS_CFG[status]?.[2]||auditLabel(status);select.appendChild(option);select.value=status;select.disabled=true;select.title=rec?'Recorded status. Use the permitted workflow actions.':'New assessments are created as Draft. Save before submitting for approval.';}
   var permitted=typeof canAccessPage!=='function'||canAccessPage('risk'),access=window.AurisUserAccess;
   permitted=permitted&&(!access||access.allowed(prof,'risk',rec?'edit':'create'));
-  var editable=permitted&&(!rec||controlledRecordCanEdit(rec)),save=document.getElementById('ra-save-draft-btn'),submit=document.getElementById('ra-submit-btn');
-  if(save){save.disabled=!editable;save.innerHTML='<i class="ti ti-device-floppy"></i>'+(status==='draft'?'Save Draft':'Save changes');save.title=status==='draft'?'Save this draft without submitting.':'Save permitted content changes while retaining '+auditLabel(status)+' status.';}
-  if(submit){submit.disabled=!rec||!editable||!coreWorkflowDirectEditAllowed('risk',status,'pending_review')||status==='pending_review';submit.title=!rec?'Save a Draft first to assign its record identity.':submit.disabled?'Submission is unavailable in the recorded status or current policy.':'Complete the assessment prerequisites before submission; existing approval rules apply.';}
+  var factsLocked=['active','approved'].includes(status),editable=permitted&&!factsLocked&&(!rec||controlledRecordCanEdit(rec)),save=document.getElementById('ra-save-draft-btn'),submit=document.getElementById('ra-submit-btn');
+  if(save){save.hidden=factsLocked;save.disabled=!editable;save.innerHTML='<i class="ti ti-device-floppy"></i>'+(status==='draft'?'Save Draft':'Save changes');save.title=factsLocked?'Release, revise or request review before changing approved content.':status==='draft'?'Save this draft without submitting.':'Save permitted content changes while retaining '+auditLabel(status)+' status.';}
+  if(submit){submit.hidden=factsLocked;submit.disabled=!rec||!editable||!coreWorkflowDirectEditAllowed('risk',status,'pending_review')||status==='pending_review';submit.title=!rec?'Save a Draft first to assign its record identity.':submit.disabled?'Submission is unavailable in the recorded status or current policy.':'Complete the assessment prerequisites before submission; existing approval rules apply.';}
+  var form=document.getElementById('ra-form3view');if(form){
+    form.querySelectorAll('input,select,textarea').forEach(function(node){if(node.type==='hidden')return;node.disabled=node.id==='ra-status-sel'||!editable&&!(permitted&&factsLocked&&node.id==='ra-rev-notes'&&canAdministerControlledRecord());});
+    form.querySelectorAll('#ra-ftview-hazards button,#ra-ftview-info button,#ra-ftview-rams button').forEach(function(button){if(button.id!=='rax-row-mode')button.disabled=!editable;});
+    var note=document.getElementById('ra-facts-lock-note');if(!note&&factsLocked){note=document.createElement('div');note.id='ra-facts-lock-note';note.className='rax-note';form.insertBefore(note,form.firstChild);}
+    if(note){note.hidden=!factsLocked;note.textContent=factsLocked?'Approved assessment content is read-only. Use Release for edit, Create revision or Request review before changing it. The recorded stage changes only when that command succeeds.':'';}
+  }
   var remove=document.getElementById('ra-delete-btn');if(remove){var physical=['draft','rejected','archived'].includes(status),allowed=raRemovalAllowed(rec);remove.hidden=!allowed;remove.disabled=!allowed;remove.style.display=allowed?'inline-flex':'none';remove.innerHTML='<i class="ti ti-'+(physical?'trash':'archive')+'"></i>'+(physical?'Delete permanently':'Archive');remove.setAttribute('aria-label',physical?'Delete risk assessment permanently':'Archive risk assessment');remove.title=physical?'Existing permanent-deletion confirmation and permissions apply.':'Archive the record only through its permitted workflow transition.';}
 }
 
@@ -17662,7 +17668,7 @@ async function raRenderApprovalRoute(rec){
   el.innerHTML='<i class="ti ti-loader-2"></i> Checking approval route...';
   var company=ccid(),recordId=rec?.id,stamp=String(rec?.updated_at||''),slot=document.getElementById('ra-workflow-decision-actions');if(slot)slot.innerHTML='';
   try{
-    var route=await raGetActiveApprovalWorkflow(rec,true);
+    var pending=await raCurrentApprovalStep(rec,true),route=pending?.route;
     if(company!==ccid()||recordId!==raEditingId||String((raAllData.find(function(x){return x.id===recordId;})||rec).updated_at||'')!==stamp)return;
     if(!route||!route.workflow){
       el.innerHTML='<i class="ti ti-info-circle"></i> No specific Risk Assessment workflow is configured. Admin/HSE Manager approval applies.';
@@ -17670,8 +17676,7 @@ async function raRenderApprovalRoute(rec){
       return;
     }
     var steps=route.steps||[];
-    var request=rec?.id?(await api('/approval_requests?module_name=eq.risk&related_table=eq.risk_assessments&related_id=eq.'+encodeURIComponent(rec.id)+'&status=in.(pending,pending_review,pending_approval)&limit=1'))?.[0]:null;
-    var current=steps.find(function(s){return Number(s.step_no)===Number(request?.current_step_no);})||steps[0]||null;
+    var current=pending?.step||null;
     if(company!==ccid()||recordId!==raEditingId)return;
     raRenderPermittedApprovalActions(rec,current);
     var chips=steps.length?steps.map(function(s){
@@ -17696,7 +17701,9 @@ function raRenderPermittedApprovalActions(rec,step){
   var html='';
   if(raApprovalStepAllows(step)&&coreWorkflowTransitionAllowed('risk',status,'active'))html+='<button type="button" class="btn btn-sm" data-auris-generated-onclick="g0120"><i class="ti ti-circle-check"></i>Approve</button>';
   if(canAdministerControlledRecord()&&coreWorkflowTransitionAllowed('risk',status,'rejected'))html+='<button type="button" class="btn btn-sm" data-auris-generated-onclick="g0121"><i class="ti ti-x"></i>Reject</button>';
+  if(canAdministerControlledRecord())html+='<button type="button" class="btn btn-sm" id="ra-bind-approval-btn" title="Validate and bind a pending approval route without approving the assessment">Bind approval route</button>';
   slot.innerHTML=html;
+  document.getElementById('ra-bind-approval-btn')?.addEventListener('click',raBindApproval);
 }
 
 function raGetFieldValue(id){
@@ -17824,7 +17831,7 @@ function raOpen(id){
   var mf=document.getElementById('ra-manual-form');if(mf)mf.style.display='none';
   var sf=document.getElementById('ra-specific-form');if(sf)sf.style.display='none';
   document.getElementById('ra-form3view').style.display='block';
-  connectedRecordsMount('ra-connected-records',relationshipEndpoint('risk','risk_assessments',x.id,x.ra_ref,x.revision),{allowCreate:controlledRecordCanEdit(x)});
+  connectedRecordsMount('ra-connected-records',relationshipEndpoint('risk','risk_assessments',x.id,x.ra_ref,x.revision),{allowCreate:!['active','approved'].includes(x.status)&&controlledRecordCanEdit(x)});
   raFormTab('info', document.getElementById('ra-ftab-info'));
   // AI output
   document.getElementById('ra-ai-output').innerHTML='';
@@ -18104,12 +18111,31 @@ function raSubmissionFeedback(message){
   el.textContent=message||'';el.hidden=!message;
   if(message){el.style.cssText='margin:10px 0;padding:11px 14px;border:1px solid #f59e0b;background:#fffbeb;border-radius:9px;color:#7c2d12;font-weight:700';el.scrollIntoView({block:'nearest'});}
 }
+var raWorkflowPending=false;
+function raWorkflowScope(record){return JSON.stringify([ccid(),prof?.id,typeof activeRole==='function'?activeRole():prof?.role,raEditingId,record?.id,record?.updated_at,record?.status,record?.revision,typeof canAccessPage==='function'?canAccessPage('risk'):true]);}
+async function raWorkflowCommand(command,record,body,reason,expectedScope){
+  var company=ccid(),id=record?.id||null,stamp=record?.updated_at||null;
+  var expected=expectedScope||raWorkflowScope(record);
+  if(!company||!prof?.id)throw new Error('Select your company and sign in before changing this assessment.');
+  if(raWorkflowScope(record)!==expected)throw new Error('The open account or assessment changed. Reopen the record before changing it.');
+  if(id&&(!Object.prototype.hasOwnProperty.call(record,'updated_at')||record.updated_at===undefined||record.updated_at===''||String(record.company_id)!==String(company)))throw new Error('Reload this assessment in its owning company before changing it.');
+  if(raWorkflowPending)throw new Error('A risk assessment command is still being saved. Please wait.');
+  raWorkflowPending=true;
+  try{
+    var result=await api('/rpc/risk_assessment_command',{m:'POST',b:{p_company_id:company,p_table:'risk_assessments',p_id:id,p_expected_updated_at:stamp,p_command:command,p_body:body||{},p_reason:reason||''}});
+    if(Array.isArray(result))result=result[0];
+    if(!result||result.command!==command||(command==='delete'?result.record!==null:!result.record?.id||String(result.record.company_id)!==String(company)||id&&String(result.record.id)!==String(id)||!result.record.updated_at))throw new Error('The server did not confirm the saved assessment. Reload the record before retrying.');
+    if(raWorkflowScope(record)!==expected)throw new Error('The command completed, but the open account or assessment changed. Reopen the saved record to view its current state.');
+    return result;
+  }finally{raWorkflowPending=false;}
+}
 async function raSave(targetStatus){
   if(!workflowCanMutate('risk','risk assessments'))return;
   var currentRa=raEditingId?raAllData.find(function(x){return x.id===raEditingId;}):null;
   if(raEditingId&&!currentRa){raSubmissionFeedback('The saved assessment is unavailable. Reload its record before changing it.');return;}
   if(currentRa&&currentRa.company_id&&String(currentRa.company_id)!==String(ccid())){raSubmissionFeedback('Reopen this assessment in its owning company.');return;}
   if(window.AurisUserAccess&&!AurisUserAccess.allowed(prof,'risk',currentRa?'edit':'create')){raSubmissionFeedback('Your account cannot '+(currentRa?'edit':'create')+' risk assessments.');return;}
+  if(['active','approved'].includes(currentRa?.status)){raSubmissionFeedback('Approved assessment content is read-only. Release it for edit, create a revision or request review before saving changes.');return;}
   if(currentRa&&!controlledRecordCanEdit(currentRa)){
     toast('This risk assessment is locked. Admin/HSE Manager must release or create a revision before changes.',false);
     return;
@@ -18168,52 +18194,23 @@ async function raSave(targetStatus){
   var woSel=document.getElementById('ra-linked-wo');
   if(woSel&&woSel.value)body.work_order_id=woSel.value;
   try{
-    if(raMatrixSnapshot){AurisRiskLibrary.validateMatrix(raMatrixSnapshot);await api('/risk_assessments?select=risk_matrix_snapshot&company_id=eq.'+encodeURIComponent(ccid())+'&limit=0');}
-    var savedRecord=null;
-    if(raEditingId){
-      await apiWriteWithMissingColumnFallback('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:body},'Risk assessment');
-      var idx=raAllData.findIndex(x=>x.id===raEditingId);
-      if(idx>=0)Object.assign(raAllData[idx],body);
-      var updatedRa=Object.assign({},currentRa||{},{id:raEditingId},body);
-      savedRecord=updatedRa;
-      raRenderWorkflowBar(updatedRa);
-      var submitted=['pending_review','pending_approval','review'].includes(status);
-      if(submitted){
-        await raQueueApprovalRequest(updatedRa);
-        var route=await raGetActiveApprovalWorkflow(updatedRa);
-        await raQueueApprovalNotice(updatedRa,(route&&route.steps&&route.steps[0])||null);
-      }
-      raAudit(submitted?'submit':'update',submitted?'Risk assessment submitted for approval':'Risk assessment updated',updatedRa,{old_status:currentRa?.status||null,new_status:status,row_count:rows.length});
-      if(submitted&&currentRa?.status!==status)await raQueueStatusNotice(updatedRa,'submitted');
-      toast('Risk assessment updated!');
-      // Update linked work order if needed
-      await raSyncToMAP(raEditingId, rows).catch(function(err){toast('Assessment saved, but linked actions could not be updated: '+err.message,false);});
-    }else{
-      body.created_by=prof?.id;
-      var res=await apiWriteWithMissingColumnFallback('/risk_assessments',{m:'POST',p:'return=representation',b:body},'Risk assessment');
-      if(res?.[0]?.id){
-        var ref=await raGenRef(raEditingType);
-        await api('/risk_assessments?id=eq.'+res[0].id,{m:'PATCH',p:'return=minimal',b:{ra_ref:ref}});
-        res[0].ra_ref=ref;raAllData.unshift(res[0]);
-        raEditingId=res[0].id;
-        // Update form header
-        document.getElementById('ra-form3ref').textContent=ref;
-        document.getElementById('ra-form3title').textContent=body.title||'Risk Assessment';
-        var createdRa=Object.assign({},body,{id:res[0].id,ra_ref:ref});
-        savedRecord=createdRa;
-        raRenderWorkflowBar(createdRa);
-        var newSubmitted=['pending_review','pending_approval','review'].includes(status);
-        if(newSubmitted){
-          await raQueueApprovalRequest(createdRa);
-          var newRoute=await raGetActiveApprovalWorkflow(createdRa);
-          await raQueueApprovalNotice(createdRa,(newRoute&&newRoute.steps&&newRoute.steps[0])||null);
-        }
-        raAudit(newSubmitted?'submit':'create',newSubmitted?'Risk assessment created and submitted for approval':'Risk assessment created',createdRa,{new_status:status,row_count:rows.length});
-        if(newSubmitted)await raQueueStatusNotice(createdRa,'submitted');
-        toast('RA saved! Ref: '+ref);
-        await raSyncToMAP(res[0].id, rows).catch(function(err){toast('Assessment saved, but linked actions could not be created: '+err.message,false);});
-      }
-    }
+    if(raMatrixSnapshot)AurisRiskLibrary.validateMatrix(raMatrixSnapshot);
+    ['status','revision','updated_at','created_by','approved_by','ra_approver','reviewed_by','ra_sign_assessor','ra_sign_assessor_date','ra_sign_reviewer','ra_sign_reviewer_date','ra_sign_approver','ra_sign_approver_date','rejection_reason'].forEach(function(key){delete body[key];});
+    if(typeof window.raxGovernancePayload==='function')body._governance=window.raxGovernancePayload(raEditingId);
+    var submitted=!!currentRa&&status!==currentRa.status&&['pending_review','review'].includes(status);
+    var result=await raWorkflowCommand(submitted?'submit':'save',currentRa,body),savedRecord=result.record;
+    if(currentRa)Object.assign(currentRa,savedRecord);else raAllData.unshift(savedRecord);
+    raEditingId=savedRecord.id;raCurrentRevision=Number(savedRecord.revision)||1;
+    var reference=document.getElementById('ra-form3ref');if(reference)reference.textContent=savedRecord.ra_ref||'';
+    var title=document.getElementById('ra-form3title');if(title)title.textContent=savedRecord.title||'Risk Assessment';
+    raRenderWorkflowBar(savedRecord);
+    if(submitted)try{
+      var pending=await raCurrentApprovalStep(savedRecord);
+      await raQueueApprovalNotice(savedRecord,pending?.step||null);
+      await raQueueStatusNotice(savedRecord,'submitted');
+    }catch(noticeError){toast('Assessment submitted, but approval notifications could not be prepared: '+noticeError.message,false);}
+    toast(submitted?'Risk assessment submitted for approval.':currentRa?'Risk assessment updated.':'RA saved! Ref: '+(savedRecord.ra_ref||savedRecord.id));
+    await raSyncToMAP(savedRecord.id,rows).catch(function(err){toast('Assessment saved, but linked actions could not be updated: '+err.message,false);});
     if(savedRecord&&wsRecordReturnMatches('ra')){
       await wsAttachSavedRecord('ra',savedRecord);
       wsReturnToWork('ra');
@@ -18230,7 +18227,7 @@ async function raGetActiveApprovalWorkflow(rec,failOnError){
     rec=rec||raAllData.find(function(x){return x.id===raEditingId;})||{};
     var residual=String(raSummariseRows(rec).residualLevel||'').toLowerCase();
     var specific=wf.find(function(w){var applies=String(w.applies_to||'').toLowerCase();return applies.startsWith('residual:')&&applies.slice(9).split(',').map(function(x){return x.trim();}).includes(residual);});
-    var selected=specific||wf.find(function(w){return !w.applies_to||/\ball\b/i.test(String(w.applies_to));})||(wf.length===1?wf[0]:null);
+    var selected=specific||wf.find(function(w){return !w.applies_to||/\ball\b/i.test(String(w.applies_to));});
     if(!selected)return null;
     var steps=await api('/approval_workflow_steps?workflow_id=eq.'+selected.id+'&order=step_no.asc')||[];
     return {workflow:selected,steps:steps.filter(function(s){return s.required!==false;})};
@@ -18248,9 +18245,14 @@ function raApprovalStepLabel(step){
 
 function raApprovalStepAllows(step){
   if(!step)return canAdministerControlledRecord();
+  if(step.fallback_admin)return canAdministerControlledRecord();
   if(isSA())return true;
   var role=activeRole();
-  if(step.approver_person_id&&prof?.id&&String(step.approver_person_id)===String(prof.id))return true;
+  if(step.approver_person_id){
+    var assigned=(typeof people!=='undefined'?people:[]).find(function(person){return String(person.id)===String(step.approver_person_id)&&String(person.company_id)===String(ccid());});
+    if(assigned?.user_id&&String(assigned.user_id)===String(prof?.id))return true;
+    if(prof?.person_id&&String(step.approver_person_id)===String(prof.person_id)&&(assigned||String(prof.company_id)===String(ccid())))return true;
+  }
   if(step.approver_email&&prof?.email&&String(step.approver_email).toLowerCase()===String(prof.email).toLowerCase())return true;
   if(step.approver_role&&String(step.approver_role)===String(role))return true;
   return false;
@@ -18341,184 +18343,93 @@ async function raQueueStatusNotice(rec,event,details){
   }catch(e){}
 }
 
-async function raCurrentApprovalStep(rec){
-  var route=await raGetActiveApprovalWorkflow(rec);
-  if(!route||!route.steps||!route.steps.length)return null;
+async function raCurrentApprovalStep(rec,failOnError){
   var id=rec?.id||raEditingId;
-  var request=id?(await api('/approval_requests?module_name=eq.risk&related_table=eq.risk_assessments&related_id=eq.'+encodeURIComponent(id)+'&status=in.(pending,pending_review,pending_approval)&limit=1'))?.[0]:null;
+  var request=id?(await api('/approval_requests?company_id=eq.'+encodeURIComponent(ccid())+'&module_name=eq.risk&related_table=eq.risk_assessments&related_id=eq.'+encodeURIComponent(id)+(['active','approved','rejected'].includes(rec?.status)?'':'&status=in.(pending,pending_review,pending_approval)')+'&order=created_at.desc&limit=1'))?.[0]:null;
+  var route=request?.approval_stages?.length?{workflow:{id:request.workflow_id,workflow_name:'Bound Risk Assessment Approval'},steps:request.approval_stages}:await raGetActiveApprovalWorkflow(rec,failOnError);
+  if(!route||!route.steps||!route.steps.length)return null;
   var step=route.steps.find(function(s){return Number(s.step_no)===Number(request?.current_step_no);})||route.steps[0];
   return {step:step,route:route,request:request};
 }
 
-async function raQueueApprovalRequest(rec){
-  try{
-    var route=await raGetActiveApprovalWorkflow(rec);
-    if(!route||!route.workflow)return;
-    var first=(route.steps||[])[0]||null;
-    var id=rec?.id||raEditingId;
-    if(!id)return;
-    var existing=await api('/approval_requests?module_name=eq.risk&related_table=eq.risk_assessments&related_id=eq.'+id+'&status=in.(pending,pending_review,pending_approval)&limit=1');
-    var body={
-      company_id:ccid(),
-      module_name:'risk',
-      related_table:'risk_assessments',
-      related_id:id,
-      status:'pending',
-      current_step_no:first?.step_no||1,
-      workflow_id:route.workflow.id,
-      requested_by:prof?.id||null,
-      updated_at:new Date().toISOString()
-    };
-    if(existing&&existing[0])await api('/approval_requests?id=eq.'+existing[0].id,{m:'PATCH',p:'return=minimal',b:body});
-    else await api('/approval_requests',{m:'POST',p:'return=minimal',b:body});
-  }catch(e){
-    console.warn('[RA] Could not queue approval request:',e.message);
-  }
+function raApplyWorkflowRecord(saved){
+  var rec=raAllData.find(function(row){return row.id===saved.id;});if(rec)Object.assign(rec,saved);
+  raCurrentRevision=Number(saved.revision)||1;
+  var fields={'ra-status-sel':saved.status,'ra-rev-notes':saved.revision_notes,'ra-rejection-reason':saved.rejection_reason,'ra-sign-reviewer-date':saved.ra_sign_reviewer_date,'ra-sign-approver-date':saved.ra_sign_approver_date};
+  Object.keys(fields).forEach(function(id){var node=document.getElementById(id);if(node)node.value=fields[id]||'';});
+  [['ra-reviewed-by','reviewed_by'],['ra-approved-by','approved_by'],['ra-sign-reviewer','ra_sign_reviewer'],['ra-sign-approver','ra_sign_approver']].forEach(function(pair){fillPersonSelect(pair[0],saved[pair[1]]||'');});
+  var badge=document.getElementById('ra-rev-badge');if(badge)badge.textContent='Rev '+raCurrentRevision;
+  controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',saved,'Risk assessment');raRenderWorkflowBar(saved);
 }
-
-async function raCloseApprovalRequest(status){
-  try{
-    if(!raEditingId)return;
-    var rows=await api('/approval_requests?module_name=eq.risk&related_table=eq.risk_assessments&related_id=eq.'+raEditingId+'&status=in.(pending,pending_review,pending_approval)&limit=5');
-    for(var i=0;i<(rows||[]).length;i++){
-      await api('/approval_requests?id=eq.'+rows[i].id,{m:'PATCH',p:'return=minimal',b:{status:status||'approved',updated_at:new Date().toISOString()}});
-    }
-  }catch(e){
-    console.warn('[RA] Could not close approval request:',e.message);
-  }
-}
-
-async function raRecordApprovalDecision(request,step,decision){
-  if(!request?.id||!step?.step_no)return;
-  var existing=await api('/approval_decisions?select=id&request_id=eq.'+encodeURIComponent(request.id)+'&step_no=eq.'+encodeURIComponent(step.step_no)+'&limit=1');
-  if(existing?.length)return;
-  await api('/approval_decisions',{m:'POST',p:'return=minimal',b:{request_id:request.id,step_no:step.step_no,decision:decision||'approved',decided_by:prof?.id||null,decided_by_name:prof?.full_name||prof?.email||null}});
-}
-
 async function raApproveCurrent(){
-  if(!raEditingId)return;
-  var currentApprovalRa=raAllData.find(function(x){return x.id===raEditingId;})||{};
-  var pending=await raCurrentApprovalStep(currentApprovalRa),expected=pending?.step||null;
-  if(!expected&&!canAdministerControlledRecord()){toast('Only Admin or HSE Manager can approve an assessment without a configured approver.',false);return;}
-  if(expected&&!raApprovalStepAllows(expected)){toast('This RA is waiting for '+raApprovalStepLabel(expected)+' according to the approval workflow.',false);return;}
-  if(typeof window.raxApprovalGuard==='function'&&!(await window.raxApprovalGuard(currentApprovalRa)))return;
-  if(!coreWorkflowRequireTransition('risk',currentApprovalRa.status||'draft','active','Risk assessment'))return;
-  var next=pending?.route?.steps?.find(function(s){return Number(s.step_no)>Number(expected?.step_no);});
-  if(next){
-    try{
-      var reviewerName=prof?.full_name||prof?.email||'';
-      await api('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:{status:'pending_approval',reviewed_by:reviewerName,ra_sign_reviewer:reviewerName,ra_sign_reviewer_date:raLocalDate(new Date()),updated_at:new Date().toISOString()}});
-      if(pending.request)await api('/approval_requests?id=eq.'+pending.request.id,{m:'PATCH',p:'return=minimal',b:{current_step_no:next.step_no,status:'pending_approval',updated_at:new Date().toISOString()}});
-      await raRecordApprovalDecision(pending.request,expected,'approved').catch(function(error){console.warn('[RA] Approval decision audit could not be saved',error);});
-      Object.assign(currentApprovalRa,{status:'pending_approval',reviewed_by:reviewerName,ra_sign_reviewer:reviewerName,ra_sign_reviewer_date:raLocalDate(new Date())});
-      raRenderWorkflowBar(currentApprovalRa);await raQueueApprovalNotice(currentApprovalRa,next);
-      raAudit('review','Risk assessment advanced to next approval step',currentApprovalRa,{completed_step:expected.step_no,next_step:next.step_no,reviewer:reviewerName});
-      toast('Review recorded. Waiting for '+raApprovalStepLabel(next));return;
-    }catch(e){toastActionError('Advance risk assessment approval','Risk Assessment',e);return;}
-  }
-  var reviewer=currentApprovalRa.ra_sign_reviewer||null;
-  var approver=prof?.full_name||prof?.email||'';
-  var today=raLocalDate(new Date());
-  var body={
-    status:'active',
-    reviewed_by:reviewer||currentApprovalRa.reviewed_by||null,
-    approved_by:approver||null,
-    ra_sign_reviewer:reviewer||null,
-    ra_sign_approver:approver||null,
-    ra_sign_reviewer_date:currentApprovalRa.ra_sign_reviewer_date||null,
-    ra_sign_approver_date:today,
-    updated_at:new Date().toISOString()
-  };
+  if(!raEditingId||!workflowCanMutate('risk','risk assessments'))return;
+  var rec=raAllData.find(function(row){return row.id===raEditingId;}),scope=raWorkflowScope(rec);
   try{
-    await api('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:body});
-    var rec=raAllData.find(function(x){return x.id===raEditingId;})||{};
-    Object.assign(rec,body);
-    var st=document.getElementById('ra-status-sel');if(st)st.value='active';
-    fillPersonSelect('ra-reviewed-by',body.reviewed_by||'');
-    fillPersonSelect('ra-approved-by',body.approved_by||'');
-    fillPersonSelect('ra-sign-reviewer',body.ra_sign_reviewer||'');
-    fillPersonSelect('ra-sign-approver',body.ra_sign_approver||'');
-    var rd=document.getElementById('ra-sign-reviewer-date');if(rd)rd.value=body.ra_sign_reviewer_date;
-    var ad=document.getElementById('ra-sign-approver-date');if(ad)ad.value=body.ra_sign_approver_date;
-    controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',rec,'Risk assessment');
-    raRenderWorkflowBar(rec);
-    await raCloseApprovalRequest('approved');
-    await raRecordApprovalDecision(pending?.request,expected,'approved').catch(function(error){console.warn('[RA] Approval decision audit could not be saved',error);});
-    raAudit('approve','Risk assessment approved and activated',rec,{reviewer:reviewer,approver:approver,new_status:'active'});
-    if(typeof window.raxPrepareBriefing==='function')await window.raxPrepareBriefing(rec).catch(function(error){toast('Assessment approved, but the worker briefing could not be prepared: '+error.message,false);});
-    await raQueueStatusNotice(rec,'approved');
-    toast('Risk assessment approved and activated');
-  }catch(e){toastActionError('Approve risk assessment','Risk Assessment',e);}
+    if(!rec)throw new Error('Reload the assessment before deciding.');
+    var pending=await raCurrentApprovalStep(rec),expected=pending?.step||null;
+    if(!expected&&!canAdministerControlledRecord())return toast('Only Admin or HSE Manager can approve an assessment without a configured approver.',false);
+    if(expected&&!raApprovalStepAllows(expected))return toast('This RA is waiting for '+raApprovalStepLabel(expected)+' according to the approval workflow.',false);
+    if(typeof window.raxApprovalGuard==='function'&&!(await window.raxApprovalGuard(rec)))return;
+    if(!coreWorkflowRequireTransition('risk',rec.status||'draft','active','Risk assessment'))return;
+    var result=await raWorkflowCommand('approve',rec,{},'',scope);raApplyWorkflowRecord(result.record);
+    if(result.record.status==='active'){
+      if(typeof window.raxPrepareBriefing==='function')await window.raxPrepareBriefing(result.record).catch(function(error){toast('Assessment approved, but the worker briefing could not be prepared: '+error.message,false);});
+      await raQueueStatusNotice(result.record,'approved');toast('Risk assessment approved and activated');
+    }else{
+      try{var next=await raCurrentApprovalStep(result.record);await raQueueApprovalNotice(result.record,next?.step||null);}catch(noticeError){toast('Review saved, but the next approval stage could not be refreshed: '+noticeError.message,false);}toast('Review recorded. The next approval stage is pending.');
+    }
+  }catch(error){toastActionError('Approve risk assessment','Risk Assessment',error);}
 }
-
 async function raRejectCurrent(){
-  if(!raEditingId)return;
-  if(!canAdministerControlledRecord()){toast('Only Admin or HSE Manager can reject risk assessments',false);return;}
-  var currentRejectedRa=raAllData.find(function(x){return x.id===raEditingId;})||{};
-  if(!coreWorkflowRequireTransition('risk',currentRejectedRa.status||'draft','rejected','Risk assessment'))return;
+  if(!raEditingId||!workflowCanMutate('risk','risk assessments'))return;
+  if(!canAdministerControlledRecord())return toast('Only Admin or HSE Manager can reject risk assessments',false);
+  var rec=raAllData.find(function(row){return row.id===raEditingId;}),scope=raWorkflowScope(rec);
+  if(!rec||!coreWorkflowRequireTransition('risk',rec.status||'draft','rejected','Risk assessment'))return;
   var reason=await appPrompt({title:'Reject risk assessment',message:'Enter the reason for rejection or required correction.',placeholder:'e.g. Controls not specific enough, missing task step...',multiline:true});
   if(reason===null||reason===undefined)return;
-  var body={status:'rejected',rejection_reason:String(reason||'Revision required'),updated_at:new Date().toISOString()};
   try{
-    await api('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:body});
-    var rec=raAllData.find(function(x){return x.id===raEditingId;})||{};
-    Object.assign(rec,body);
-    var st=document.getElementById('ra-status-sel');if(st)st.value='rejected';
-    var rr=document.getElementById('ra-rejection-reason');if(rr)rr.value=body.rejection_reason;
-    controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',rec,'Risk assessment');
-    raRenderWorkflowBar(rec);
-    await raCloseApprovalRequest('rejected');
-    raAudit('reject','Risk assessment rejected for correction',rec,{reason:body.rejection_reason,new_status:'rejected'});
-    await raQueueStatusNotice(rec,'rejected',{reason:body.rejection_reason});
-    toast('Risk assessment rejected for correction');
-  }catch(e){toastActionError('Reject risk assessment','Risk Assessment',e);}
+    if(!String(reason).trim())throw new Error('Enter the reason for rejection.');
+    var result=await raWorkflowCommand('reject',rec,{},String(reason).trim(),scope);raApplyWorkflowRecord(result.record);
+    await raQueueStatusNotice(result.record,'rejected',{reason:result.record.rejection_reason});toast('Risk assessment rejected for correction');
+  }catch(error){toastActionError('Reject risk assessment','Risk Assessment',error);}
 }
-
 async function raReleaseForEdit(){
-  if(!raEditingId)return;
-  if(!canAdministerControlledRecord()){toast('Only Admin or HSE Manager can release a risk assessment for edit',false);return;}
-  var currentReleaseRa=raAllData.find(function(x){return x.id===raEditingId;})||{};
-  if(!coreWorkflowRequireTransition('risk',currentReleaseRa.status||'draft','draft','Risk assessment'))return;
+  if(!raEditingId||!workflowCanMutate('risk','risk assessments'))return;
+  if(!canAdministerControlledRecord())return toast('Only Admin or HSE Manager can release a risk assessment for edit',false);
+  var rec=raAllData.find(function(row){return row.id===raEditingId;}),scope=raWorkflowScope(rec);
+  if(!rec||!coreWorkflowRequireTransition('risk',rec.status||'draft','draft','Risk assessment'))return;
   var note=await appPrompt({title:'Release risk assessment',message:'Why is this RA being released for edit?',placeholder:'e.g. Update controls after site change',multiline:true});
   if(note===null||note===undefined)return;
-  var current=raAllData.find(function(x){return x.id===raEditingId;})||{};
-  var newRev=(parseInt(current.revision||raCurrentRevision||1)||1)+1;
-  var body={
-    status:'draft',
-    revision:newRev,
-    revision_notes:String(note||'Released for edit'),
-    rejection_reason:null,
-    reviewed_by:null,
-    approved_by:null,
-    ra_sign_reviewer:null,
-    ra_sign_reviewer_date:null,
-    ra_sign_approver:null,
-    ra_sign_approver_date:null,
-    updated_at:new Date().toISOString()
-  };
   try{
-    await raArchiveCurrentRevision(current,String(note||'Released for edit'));
-    await api('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:body});
-    var rec=raAllData.find(function(x){return x.id===raEditingId;})||{};
-    Object.assign(rec,body);
-    raCurrentRevision=newRev;
-    var st=document.getElementById('ra-status-sel');if(st)st.value='draft';
-    var rn=document.getElementById('ra-rev-notes');if(rn)rn.value=body.revision_notes;
-    document.getElementById('ra-rev-badge').textContent='Rev '+newRev;
-    fillPersonSelect('ra-reviewed-by','');
-    fillPersonSelect('ra-approved-by','');
-    fillPersonSelect('ra-sign-reviewer','');
-    fillPersonSelect('ra-sign-approver','');
-    var rd=document.getElementById('ra-sign-reviewer-date');if(rd)rd.value='';
-    var ad=document.getElementById('ra-sign-approver-date');if(ad)ad.value='';
-    controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',rec,'Risk assessment');
-    raRenderWorkflowBar(rec);
-    await raCloseApprovalRequest('released_for_edit');
-    raAudit('release','Risk assessment released for edit',rec,{revision:newRev,reason:body.revision_notes,new_status:'draft'});
-    await raQueueStatusNotice(rec,'released',{reason:body.revision_notes});
-    raLoadRevisions();
-    toast('Risk assessment released as Rev '+newRev);
-  }catch(e){toastActionError('Release risk assessment for edit','Risk Assessment',e);}
+    if(!String(note).trim())throw new Error('Enter the reason for release.');
+    var result=await raWorkflowCommand('release',rec,{},String(note).trim(),scope);raApplyWorkflowRecord(result.record);
+    await raQueueStatusNotice(result.record,'released',{reason:result.record.revision_notes});raLoadRevisions();toast('Risk assessment released as Rev '+result.record.revision);
+  }catch(error){toastActionError('Release risk assessment for edit','Risk Assessment',error);}
+}
+async function raBindApproval(){
+  if(!raEditingId||!workflowCanMutate('risk','risk assessments')||!canAdministerControlledRecord())return;
+  var rec=raAllData.find(function(row){return row.id===raEditingId;}),scope=raWorkflowScope(rec);
+  if(!rec||!['pending_review','pending_approval','review'].includes(rec.status))return;
+  var reason=await appPrompt({title:'Bind approval route',message:'Explain why this saved pending assessment needs a validated approval route. This records the saved source and policy; it does not approve the assessment.',multiline:true});
+  if(reason===null||reason===undefined)return;
+  try{
+    if(!String(reason).trim())throw new Error('Enter a reason for binding the approval route.');
+    var result=await raWorkflowCommand('bind_approval',rec,{},String(reason).trim(),scope);raApplyWorkflowRecord(result.record);toast('Approval route bound to this assessment. No approval decision was recorded.');
+  }catch(error){toastActionError('Bind risk approval route','Risk Assessment',error);}
+}
+async function raDecideApprovalRequest(request,decision,comments){
+  if(!workflowCanMutate('risk','risk assessments'))throw new Error('Risk assessment access is required.');
+  if(!['approved','rejected'].includes(decision))throw new Error('Use the assessment workflow for this decision.');
+  var company=ccid(),scope=raWorkflowScope(null),id=request.source_record_id||request.related_id;
+  if(!id||String(request.company_id)!==String(company))throw new Error('Open this assessment in its owning company before deciding.');
+  var rec=(await api('/risk_assessments?select=*&company_id=eq.'+encodeURIComponent(company)+'&id=eq.'+encodeURIComponent(id)+'&limit=1'))?.[0];
+  if(!rec||raWorkflowScope(null)!==scope)throw new Error('The assessment or account changed. Reopen its review.');
+  var pending=await raCurrentApprovalStep(rec);
+  if(decision==='rejected'?!canAdministerControlledRecord():!raApprovalStepAllows(pending?.step||null))throw new Error('This decision is not assigned to your account.');
+  if(raWorkflowScope(null)!==scope)throw new Error('The account changed. Reopen the review.');
+  var result=await raWorkflowCommand(decision==='approved'?'approve':'reject',rec,{},comments||'');
+  if(!result.approval_request)throw new Error('The decision completed. Refresh the assessment to check its approval route.');
+  return Object.assign(window.AurisGovernancePersistence.mapApproval(result.approval_request),{sourceRecord:result.record});
 }
 
 async function raGenRef(type){
@@ -18562,6 +18473,7 @@ async function raDeleteCurrent(){
   if(!current||current.company_id&&String(current.company_id)!==String(company)){toast('Reopen this assessment in its owning company before removing it.',false);return;}
   var st=current.status||'draft';
   var stamp=String(current.updated_at||'');
+  var commandScope=raWorkflowScope(current);
   var sameRecord=function(){return company===ccid()&&actor===prof?.id&&recordId===raEditingId&&raAllData.find(function(x){return x.id===recordId;})===current&&String(current.status||'draft')===st&&String(current.updated_at||'')===stamp;};
   if(!raRemovalAllowed(current)){toast('This removal action is not permitted by your access or the current workflow.',false);return;}
   if(!['draft','rejected','archived'].includes(st)){
@@ -18570,11 +18482,10 @@ async function raDeleteCurrent(){
     if(!sameRecord()){toast('The assessment or account changed. Reopen the record before archiving it.',false);return;}
     if(!workflowCanMutate('risk','risk assessments')||!coreWorkflowRequireTransition('risk',st,'archived','Risk assessment')||!raRemovalAllowed(current))return;
     try{
-      await api('/risk_assessments?id=eq.'+encodeURIComponent(recordId)+'&company_id=eq.'+encodeURIComponent(company),{m:'PATCH',p:'return=minimal',b:{status:'archived',archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}});
+      var result=await raWorkflowCommand('archive',current,{},'Archived through the assessment workflow',commandScope);
       if(!sameRecord()){toast('Archive request completed. Reopen the saved record to view its current status.',false);return;}
-      Object.assign(current,{status:'archived',archived_at:new Date().toISOString()});
+      Object.assign(current,result.record);
       var sel=document.getElementById('ra-status-sel');if(sel)sel.value='archived';
-      raAudit('archive','Risk assessment archived',current,{old_status:st,new_status:'archived'});
       await raQueueStatusNotice(current,'archived');
       toast('Risk assessment archived and kept for audit history');
       controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',current,'Risk assessment');
@@ -18585,10 +18496,8 @@ async function raDeleteCurrent(){
   if(!(await appConfirmDelete('risk assessment','Permanent deletion is intended only for draft, rejected, archived or test risk assessments.')))return;
   if(!sameRecord()){toast('The assessment or account changed. Reopen the record before deleting it.',false);return;}
   if(!workflowCanMutate('risk','risk assessments')||!raRemovalAllowed(current))return;
-  return api('/risk_assessments?id=eq.'+encodeURIComponent(recordId)+'&company_id=eq.'+encodeURIComponent(company),{m:'DELETE',p:'return=representation'}).then(function(deleted){
-    if(!deleted||!deleted.length)throw new Error('Delete failed: record not found or permission denied');
+  return raWorkflowCommand('delete',current,{},'Permanent deletion confirmed',commandScope).then(function(){
     if(!sameRecord()){toast('Deletion request completed. Refresh the register to view its current records.',false);return;}
-    raAudit('delete','Risk assessment permanently deleted',current,{old_status:st});
     raAllData=raAllData.filter(x=>x.id!==recordId);
     toast('Risk assessment permanently deleted');raEditingId=null;raShowList();
   }).catch(function(e){toast(actionErrorMessage('Delete risk assessment','Risk Assessment',e.message),false);});
@@ -19283,66 +19192,16 @@ function raLoadTemplate(tplId){
 }
 
 // -- Revision Control ----------------------------------------------------------
-async function raArchiveCurrentRevision(snapshot, notes){
-  if(!raEditingId)return;
-  var snap=snapshot||raAllData.find(function(r){return r.id===raEditingId;})||{};
-  try{
-    await api('/ra_revisions',{m:'POST',p:'return=minimal',b:{
-      company_id:ccid(),
-      ra_id:raEditingId,
-      revision:parseInt(snap.revision||raCurrentRevision||1)||1,
-      snapshot:snap,
-      changed_by:prof?.full_name||prof?.email||'User',
-      change_notes:notes||'Revision created'
-    }});
-  }catch(e){
-    console.warn('[RA] Could not archive previous revision:',e.message);
-  }
-}
-
 async function raCreateRevision(){
-  if(!raEditingId)return;
-  if(!workflowCanMutate('risk','risk assessments'))return;
-  var x=raAllData.find(r=>r.id===raEditingId)||{};
-  if(controlledStatusIsLocked(x.status)&&!canAdministerControlledRecord()){
-    toast('This RA is locked. Admin/HSE Manager must release it before creating a revision.',false);
-    return;
-  }
+  if(!raEditingId||!workflowCanMutate('risk','risk assessments'))return;
+  var rec=raAllData.find(function(row){return row.id===raEditingId;}),scope=raWorkflowScope(rec);
+  if(!rec)return;
+  if(controlledStatusIsLocked(rec.status)&&!canAdministerControlledRecord())return toast('This RA is locked. Admin/HSE Manager must release it before creating a revision.',false);
   var notes=document.getElementById('ra-rev-notes')?.value?.trim();
-  if(!notes){toast('Please enter revision notes describing what changed',false);return;}
-  var oldRev=parseInt(x.revision||raCurrentRevision||1)||1;
-  var newRev=oldRev+1;
+  if(!notes)return toast('Please enter revision notes describing what changed',false);
   try{
-    await raArchiveCurrentRevision(x,notes);
-    var body={
-      revision:newRev,
-      status:'draft',
-      revision_notes:notes,
-      rejection_reason:null,
-      reviewed_by:null,
-      approved_by:null,
-      ra_sign_reviewer:null,
-      ra_sign_reviewer_date:null,
-      ra_sign_approver:null,
-      ra_sign_approver_date:null,
-      updated_at:new Date().toISOString()
-    };
-    await api('/risk_assessments?id=eq.'+raEditingId,{m:'PATCH',p:'return=minimal',b:body});
-    Object.assign(x,body);
-    raCurrentRevision=newRev;
-    var st=document.getElementById('ra-status-sel');if(st)st.value='draft';
-    document.getElementById('ra-rev-badge').textContent='Rev '+newRev;
-    fillPersonSelect('ra-reviewed-by','');
-    fillPersonSelect('ra-approved-by','');
-    fillPersonSelect('ra-sign-reviewer','');
-    fillPersonSelect('ra-sign-approver','');
-    var rd=document.getElementById('ra-sign-reviewer-date');if(rd)rd.value='';
-    var ad=document.getElementById('ra-sign-approver-date');if(ad)ad.value='';
-    controlledApplyFormLock('ra-form3view','ra-controlled-lock-note',x,'Risk assessment');
-    raRenderWorkflowBar(x);
-    toast('New editable revision created - Rev '+newRev);
-    raLoadRevisions();
-  }catch(e){toastActionError('Create risk assessment revision','Risk Assessment',e);}
+    var result=await raWorkflowCommand('revise',rec,{},notes,scope);raApplyWorkflowRecord(result.record);raLoadRevisions();toast('New editable revision created - Rev '+result.record.revision);
+  }catch(error){toastActionError('Create risk assessment revision','Risk Assessment',error);}
 }
 
 async function raLoadRevisions(){
@@ -20031,7 +19890,7 @@ function raShowBowtie(){
 // -- JSA / JHA Builder ---------------------------------------------------------
 function jsaScope(){return JSON.stringify([prof?.id,activeRole(),ccid(),canAccessPage('risk')]);}
 function jsaMayEdit(record){
-  return !!ccid()&&!!prof?.id&&isMgr()&&canAccessPage('risk')&&(!record||String(record.company_id)===String(ccid())&&controlledRecordCanEdit(record))
+  return !!ccid()&&!!prof?.id&&isMgr()&&canAccessPage('risk')&&(!record||record.status!=='active'&&String(record.company_id)===String(ccid())&&controlledRecordCanEdit(record))
     &&!window.AurisUserAccess?.requestIssue(prof,'/jsa_records',record?'PATCH':'POST');
 }
 function jsaFormData(){
@@ -20069,6 +19928,7 @@ function jsaStartEditor(record){
 }
 function jsaAssertEditor(context){
   var record=context?.id&&(raAllJSA||[]).find(function(row){return String(row.id)===String(context.id)&&String(row.company_id)===String(ccid());});
+  if(record?.status==='active')throw Error('Historical Active JSAs are read-only. Create a new Draft to record changed work or controls.');
   if(!context||context!==jsaEditorContext||context.scope!==jsaScope()||context.id!==jsaEditingId||context.id&&!record||!jsaMayEdit(record))throw Error('The JSA, company or edit access changed. Reopen the record before saving.');
   if(context.id&&((record.status||'draft')!==context.status||context.updatedAt&&record.updated_at!==context.updatedAt))throw Error('The saved JSA changed. Reopen the record before editing.');
 }
@@ -20119,6 +19979,7 @@ function jsaNew(){
 
 function jsaEdit(id){
   var x=raAllJSA.find(r=>String(r.id)===String(id)&&String(r.company_id)===String(ccid()));
+  if(x?.status==='active'){toast('Historical Active JSAs are read-only. Create a new Draft to record changed work or controls.',false);return false;}
   if(!x||!jsaMayEdit(x)){toast('This JSA is unavailable or you do not have edit access.',false);return false;}
   if(!jsaCanLeave())return false;
   jsaEditingId=id;jsaSteps=[];
@@ -22173,7 +22034,7 @@ function raOpenReadOnly(id){
   document.getElementById('ra-readonly-report')?.closeReport?.();
   var opener=document.activeElement,oldOverflow=document.body.style.overflow,modal=document.createElement('div'),canEdit=isMgr()&&controlledRecordCanEdit(row);
   modal.id='ra-readonly-report';
-  modal.innerHTML='<section class="ra-readonly-dialog" role="dialog" aria-modal="true" aria-labelledby="ra-readonly-title"><header><div><p>Risk assessment · Read-only report</p><h2 id="ra-readonly-title">'+escH(row.title||row.activity||row.workshop||'Risk assessment')+'</h2><small>'+escH(row.ra_ref||'Draft reference')+'</small></div><div class="ra-readonly-actions">'+(canEdit?'<button type="button" class="btn btn-primary ra-readonly-edit"><i class="ti ti-edit"></i> Edit assessment</button>':'')+'<button type="button" class="btn ra-readonly-close">Close</button></div></header><div class="ra-readonly-body">'+raReadOnlyReportHTML(row)+'</div></section>';
+  modal.innerHTML='<section class="ra-readonly-dialog" role="dialog" aria-modal="true" aria-labelledby="ra-readonly-title"><header><div><p>Risk assessment · Read-only report</p><h2 id="ra-readonly-title">'+escH(row.title||row.activity||row.workshop||'Risk assessment')+'</h2><small>'+escH(row.ra_ref||'Draft reference')+'</small></div><div class="ra-readonly-actions">'+(canEdit?'<button type="button" class="btn btn-primary ra-readonly-edit"><i class="ti ti-edit"></i> '+(['active','approved'].includes(row.status)?'Workflow controls':'Edit assessment')+'</button>':'')+'<button type="button" class="btn ra-readonly-close">Close</button></div></header><div class="ra-readonly-body">'+raReadOnlyReportHTML(row)+'</div></section>';
   document.body.appendChild(modal);document.body.style.overflow='hidden';
   var close=function(returnToWork){modal.remove();document.body.style.overflow=oldOverflow;if(returnToWork&&typeof wsRecordReturnMatches==='function'&&wsRecordReturnMatches())wsReturnToWork();else if(opener?.isConnected)opener.focus();};
   modal.closeReport=function(){close(false);};
@@ -22192,7 +22053,7 @@ function jsaOpenReadOnly(id){
   if(document.getElementById('ra-jsa-form')?.style.display==='block'&&!jsaFormBack())return false;
   var steps=Array.isArray(row.steps)?row.steps:[];
   var detail=steps.map(function(step,i){return 'Step '+(step.step_no||i+1)+': '+(step.task||step.step||step.description||'Untitled')+'\nHazards: '+(Array.isArray(step.hazards)?step.hazards.join('; '):step.hazards||'Not recorded')+'\nControls: '+(Array.isArray(step.controls)?step.controls.join('; '):step.controls||'Not recorded')+'\nPPE: '+(Array.isArray(step.ppe)?step.ppe.join('; '):step.ppe||'Not recorded');}).join('\n\n');
-  aurisReadOnlyRecordModal('JSA / JHA · View',row.title||'Job safety analysis',row,[['Reference',row.jsa_ref],['Job description',row.job_description],['Location',row.location],['Work order',row.work_order_ref],['Prepared by',row.prepared_by],['Reviewed by',row.reviewed_by],['Approved by',row.approved_by],['Status',row.status],['Revision',row.revision],['Job steps, hazards, controls and PPE',detail||'No steps recorded']]);
+  aurisReadOnlyRecordModal('JSA / JHA · View',row.title||'Job safety analysis',row,[['Reference',row.jsa_ref],['Job description',row.job_description],['Location',row.location],['Work order',row.work_order_ref],['Prepared by',row.prepared_by],['Reviewed by',row.reviewed_by],['Approved by',row.approved_by],['Status',row.status],['Revision',row.revision],['Job steps, hazards, controls and PPE',detail||'No steps recorded'],['Correction guidance',row.status==='active'?'Historical Active JSA content is read-only. Create a new Draft for changed work or controls.':null]]);
 }
 function auditOpenReadOnly(id){
   var row=(auditAllData||[]).find(function(x){return String(x.id)===String(id)&&String(x.company_id)===String(ccid());});if(!row)return;
@@ -40223,8 +40084,9 @@ var APPROVAL_SOURCE_ADAPTERS = [
   {key:'noise_report',module:'Occupational Noise Management',table:'noise_mgmt_reports',page:'noise',statuses:['submitted','review','pending_review','pending_approval'],status:['approval_status','status'],ref:['code','report_ref','reference'],title:['name','title'],approver:['approver_name','reviewer_name'],due:['review_due_date','issued_at'],confidentiality:['confidentiality','privacy_level'],stage:'Noise report approval',opener:'noise_record',entity:'reports'}
 ];
 if(window.AurisApprovalCentre)window.AurisApprovalCentre.registerAdapters(APPROVAL_SOURCE_ADAPTERS);
-if(window.AurisApprovalReview)window.AurisApprovalReview.configure({api:api,rows:()=>approvalCenterRows,adapters:()=>APPROVAL_SOURCE_ADAPTERS,tables:()=>DEEP_LINK_DEFAULT_TABLES,canReview:approvalsCanView,canOpen:canAccessPage,notice:toast,context:()=>({company:approvalsCompanyFilter(),actor:prof?.id,role:activeRole()}),openSource:approvalsOpenSource,refresh:loadApprovals,decide:async function(request,decision,comments){
+if(window.AurisApprovalReview)window.AurisApprovalReview.configure({api:api,rows:()=>approvalCenterRows,adapters:()=>APPROVAL_SOURCE_ADAPTERS,tables:()=>DEEP_LINK_DEFAULT_TABLES,canReview:approvalsCanView,canOpen:canAccessPage,riskStepAllows:function(step,decision){return decision==='rejected'?canAdministerControlledRecord():decision==='approved'&&raApprovalStepAllows(step);},notice:toast,context:()=>({company:approvalsCompanyFilter(),actor:prof?.id,role:activeRole()}),openSource:approvalsOpenSource,refresh:loadApprovals,decide:async function(request,decision,comments){
 if(!window.AurisGovernancePersistence)throw Error('Approval decisions are unavailable. Reload and try again.');
+if(request.related_table==='risk_assessments'||request.module_name==='risk')return raDecideApprovalRequest(request,decision,comments);
 var mapped=window.AurisGovernancePersistence.mapApproval(request);mapped.status=decision;mapped.decisionReason=comments;return window.AurisGovernancePersistence.approvals.decide(mapped);
 }});
 

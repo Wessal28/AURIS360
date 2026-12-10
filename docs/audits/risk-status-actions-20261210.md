@@ -1,5 +1,7 @@
 # RA-06: status actions and existing authorisation — 10 December 2026
 
+This note records the initial client-only review and its reproduced server gap. The subsequently authorised server repair and current acceptance contract are documented in [Risk server approval repair](risk-server-approval-20261210.md). The old gap runner deliberately omits that new migration to reproduce the previous behavior.
+
 Scope: the focused Risk Assessment review's RA-06. Changes are limited to the risk-assessment editor's status display, saved/new status handling and permitted-action presentation. No workflow policy, role, permission, database function, enum or live record was changed. JSA handlers are owned by the separate view/edit task.
 
 ## Current model and implemented client changes
