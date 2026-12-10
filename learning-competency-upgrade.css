@@ -64,3 +64,4 @@
   .lcu-drawer footer,
   .lcu-drawer-body { padding-right: 16px; padding-left: 16px; }
 }
+.lcu-page #tp-add-btn{display:none!important}

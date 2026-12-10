@@ -13,7 +13,8 @@ const section = index.slice(start, end);
 test('Occupational Health has no inline style attributes', () => {
   assert.match(index, /<link rel="stylesheet" href="auris-occupational-health-static\.css\?v=\d+-\d+">/);
   assert.equal((section.match(/\sstyle=(?:"[^"]*"|'[^']*')/gi) || []).length, 0);
-  assert.ok((section.match(/auris-ohealth-s-[a-f0-9]{10}/g) || []).length >= 398);
+  assert.match(section, /Automated comparison is unavailable without a validated, dated profile/);
+  assert.match(section, /id="audf-hp-worn"/);
   assert.ok((css.match(/^\.auris-ohealth-s-[a-f0-9]{10}\{/gm) || []).length >= 137);
 });
 

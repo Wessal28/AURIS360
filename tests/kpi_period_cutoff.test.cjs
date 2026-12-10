@@ -5,7 +5,7 @@ function harness(date='2026-01-15T12:00:00Z',year=2026,excluded=true,frequency='
  const element=()=>({innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[]}),head=element(),nodes={'year-sel':{value:String(year)},'kpi-objectives-container':element(),'kpi-x-dashboard':element(),'kpi-x-reports-view':element(),'kpi-monthly-body':element(),'kpi-monthly-table':{querySelector:()=>head}};
  const c={Date:Clock,console,document:{readyState:'loading',addEventListener(){},getElementById:id=>nodes[id]||null},localStorage:{getItem:()=>null},kpiCanEdit:()=>true,kpiKPIs:[{id:'k',objective_id:'o',name:'Test KPI',frequency,planned_months:plannedMonths}],kpiObjectives:[{id:'o',name:'Test objective'}],kpiIndicators:[{id:'i',kpi_id:'k',name:'Test indicator',target_operator:'gte',target_value:100}],kpiMonthlyData:{i:{1:{month:1,actual:20,ytd:20},8:{month:8,actual:40,ytd:60},12:{month:12,actual:99,ytd:159}}},kpiConfigPublished:{cycles:{current_period_excluded:excluded},targets:{critical_override:true},calculations:{aggregation:'average'}}};c.window=c;vm.createContext(c);
  const boot="if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',kpiXBoot);else kpiXBoot();";assert.ok(source.includes(boot));
- vm.runInContext(source.replace(boot,'window.qa={latest:kpiXLatestRow,previous:kpiXPreviousRow,cutoff:kpiXCompilationMonth,metrics:kpiXMetrics,monthly:kpiXRenderMonthly,scorecard:kpiXRenderScorecard,due:kpiXDueMonth,validate:kpiXValidatePlannedEntry};'),c);
+ vm.runInContext(source.replace(boot,'window.qa={latest:kpiXLatestRow,previous:kpiXPreviousRow,cutoff:kpiXCompilationMonth,metrics:kpiXMetrics,monthly:kpiXRenderMonthly,halfyear:function(){kpiXState.period="biannual";return kpiXRenderMonthly({all:true});},annual:function(){kpiXState.period="annual";return kpiXRenderMonthly({all:true});},scorecard:kpiXRenderScorecard,due:kpiXDueMonth,validate:kpiXValidatePlannedEntry};'),c);
  return {c,nodes,q:c.qa,ytd(){c.qa.monthly();const match=nodes['kpi-monthly-body'].innerHTML.match(/<td><strong>([^<]*)<\/strong><\/td><td>[^<]*<\/td><td>/);assert.ok(match,'monthly summary YTD cell');return match[1];}};
 }
 for(const method of ['latest','previous'])test(method+' honours explicit zero as no compiled period',()=>{const h=harness();assert.equal(h.q[method]('i',0),null);assert.equal(h.q[method]('i','0'),null);});
@@ -25,5 +25,18 @@ test('January manual-entry availability and raw recorded cells remain unchanged 
 
 test('twice-yearly KPIs expose both due months for entry',()=>{const h=harness('2026-12-15T12:00:00Z',2026,true,'biannual',[4,10]);h.c.kpiMonthlyData.i={};h.q.monthly();const html=h.nodes['kpi-monthly-body'].innerHTML;assert.match(html,/data-month="4"/);assert.match(html,/data-month="10"/);assert.doesNotMatch(html,/data-month="9"/);});
 test('legacy twice-yearly schedule is June and December',()=>{const h=harness('2026-12-15T12:00:00Z',2026,true,'biannual');h.c.kpiMonthlyData.i={};assert.equal(h.q.due(h.c.kpiKPIs[0],5,'i'),0);assert.equal(h.q.due(h.c.kpiKPIs[0],6,'i'),6);assert.equal(h.q.due(h.c.kpiKPIs[0],12,'i'),12);});
+
+test('twice-yearly summaries label half years and enter the configured due month, including early reporting',()=>{
+ const h=harness('2026-11-15T12:00:00Z',2026,true,'biannual',[4,10]);h.c.kpiMonthlyData.i={4:{month:4,actual:0,ytd:0},10:{month:10,actual:40,ytd:40}};
+ const before=JSON.stringify(h.c.kpiMonthlyData),html=h.q.halfyear();assert.match(html,/>H1<\/th>/);assert.match(html,/>H2<\/th>/);assert.match(html,/data-month="4"[^>]*>0<\/td>/);assert.match(html,/data-month="10"[^>]*>40<\/td>/);assert.doesNotMatch(html,/data-month="6"|data-month="12"/);assert.equal(JSON.stringify(h.c.kpiMonthlyData),before);
+});
+
+test('a summary covering multiple reporting months cannot write an aggregate into one monthly result',()=>{
+ for(const method of ['sum','average','last','min','max']){const h=harness('2026-12-15T12:00:00Z',2025,true,'biannual',[4,10]);h.c.kpiIndicators[0].ytd_method=method;h.c.kpiMonthlyData.i={4:{month:4,actual:20,ytd:20},10:{month:10,actual:40,ytd:60}};const html=h.q.annual();assert.doesNotMatch(html,/data-kpi-month-entry="true"/);assert.match(html,new RegExp('>'+({sum:60,average:30,last:40,min:20,max:40}[method])+'<\\/td>'));}
+});
+
+test('two configured dates in the same half year remain distinct monthly entries',()=>{
+ const h=harness('2026-12-15T12:00:00Z',2025,true,'biannual',[3,5]);h.c.kpiMonthlyData.i={};assert.doesNotMatch(h.q.halfyear(),/data-kpi-month-entry="true"/);const monthly=harness('2026-12-15T12:00:00Z',2025,true,'biannual',[3,5]);monthly.c.kpiMonthlyData.i={};monthly.q.monthly();assert.match(monthly.nodes['kpi-monthly-body'].innerHTML,/data-month="3"/);assert.match(monthly.nodes['kpi-monthly-body'].innerHTML,/data-month="5"/);
+});
 
 test('planned schedule rejects off-schedule new entries but permits correction of historic values',()=>{const h=harness(undefined,2026,true,'quarterly',[2,5,8,11]);h.c.kpiMonthlyData.i={};assert.throws(()=>h.q.validate(h.c.kpiKPIs[0],3,'i'),/planned reporting month/);assert.doesNotThrow(()=>h.q.validate(h.c.kpiKPIs[0],2,'i'));h.c.kpiMonthlyData.i[3]={actual:0};assert.doesNotThrow(()=>h.q.validate(h.c.kpiKPIs[0],3,'i'));});

@@ -23,7 +23,7 @@ function harness(options={}){
   companyId:()=>COMPANY,userId:()=>USER,userName:()=> 'Fictional reporter',workflowCanMutate:()=>true,imsIsSimpleReporter:()=>false,byId:(rows,id)=>(rows||[]).find(row=>String(row.id)===String(id)),
   notify:(...args)=>notices.push(args),nextCompanyRef:async()=>{effects.push('reference');return 'INC-2026-0007';},
   queueNotification:()=>effects.push('notification'),imsNotifyAssignee:()=>effects.push('assignee-notification'),imsNotifyIncidentTypeRecipients:()=>effects.push('type-notification'),
-  val:id=>fields[id]?.value||'',imv2IncidentTypeAllowed:()=>true,confirm:()=>true,legacySave:async()=>false,
+  val:id=>fields[id]?.value||'',label:value=>String(value??'Not recorded').replace(/_/g,' '),imv2IncidentTypeAllowed:()=>true,confirm:()=>true,legacySave:async()=>false,
   recordForIncident:()=>[],RECORD_TABLE:'incident_mgmt_records',persist:async()=>{effects.push('triage');return {id:'unexpected-triage'};},audit:async()=>effects.push('audit'),triageDueDays:()=>1,incidentRef:row=>row?.event_ref||'INC-DRAFT',
   api:async(path,options)=>{
    requests.push({path,options:JSON.parse(JSON.stringify(options))});
@@ -35,7 +35,7 @@ function harness(options={}){
    const match=path.match(/^\/events\?id=eq\.([^&]+)$/);
    assert.ok(match,'Draft saving must not send client notifications or write unrelated records');assert.equal(options.m,'PATCH');const id=decodeURIComponent(match[1]);assert.ok(records.has(id));records.set(id,{...records.get(id),...structuredClone(options.b)});return null;
   }};
- c.window=c;vm.createContext(c);vm.runInContext(section('window.imv2SaveDraft=','window.imv2SubmitIncident=')+section('window.imv2SubmitIncident=','function enhanceInvestigationTabs('),c);
+ c.window=c;vm.createContext(c);vm.runInContext(section('async function confirmInitialReportDecisions(){','async function query(')+section('window.imv2SaveDraft=','window.imv2SubmitIncident=')+section('window.imv2SubmitIncident=','function enhanceInvestigationTabs('),c);
  return {c,fields,report,requests,notices,effects,X,records,values:()=>Object.fromEntries(Object.entries(fields).filter(([,field])=>'value' in field).map(([id,field])=>[id,field.value]))};
 }
 

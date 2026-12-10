@@ -1,0 +1,6 @@
+.review-form-navigation{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.review-form-navigation p{flex-basis:100%;margin:0;color:var(--text2);font-size:12px;line-height:1.5}
+.review-form-navigation select{max-width:100%;min-height:40px}
+#ptw-form3body>.card,#ptw-type-specific-form{scroll-margin-top:120px}
+.ptw-precaution-row:not(:has(.ptw-precaution-applicability option[value="not_applicable"]:checked)) .ptw-precaution-reason{display:none}
+@media(max-width:650px){.review-form-navigation label,.review-form-navigation select{width:100%}.review-form-navigation .btn{white-space:normal;text-align:left}}

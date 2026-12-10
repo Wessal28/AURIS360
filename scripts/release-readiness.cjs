@@ -4,6 +4,16 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const testFiles = [
+  'tests/administration_review.test.cjs',
+  'tests/bbs_review_choices.test.cjs',
+  'tests/developer_review_data_display.test.cjs',
+  'tests/developer_review_forms.test.cjs',
+  'tests/equipment_review.test.cjs',
+  'tests/explicit_safety_observations.test.cjs',
+  'tests/incident_workflow_clarity.test.cjs',
+  'tests/moc_editor_workflow.test.cjs',
+  'tests/ohealth_profile_safety.test.cjs',
+  'tests/safetyos_input_availability.test.cjs',
   'tests/work_gantt.test.cjs',
   'tests/work_gantt_integration.test.cjs',
   'tests/work_schedule_viewer_race.test.cjs',

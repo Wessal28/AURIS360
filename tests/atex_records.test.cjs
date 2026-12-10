@@ -8,6 +8,10 @@ test('ATEX edit session rejects changed company, user and role',()=>{for(const k
 test('ATEX read-only content includes safety controls and escapes record text',()=>{const {ctx}=runtime();const html=ctx.atexRecordHtml({area_name:'<script>alert(1)</script>',zone_type:'zone_2',ventilation_controls:'Keep extraction running',linked_permit_ref:'PTW-123'});assert.match(html,/Keep extraction running/);assert.match(html,/PTW-123/);assert.match(html,/zone 2/);assert.doesNotMatch(html,/<script>|<input|<textarea|<select/);});
 test('ATEX loading discards a response after company change',async()=>{const {ctx,state}=runtime();ctx.api=async()=>{state.companyId='b';return [{id:'r',company_id:'a'}];};await assert.rejects(ctx.atexOpenRecordRequest({record:'r'}),/Session changed/);});
 
+test('in-app ATEX viewing and editing select the exact fresh record without opening another app tab',async()=>{
+ for(const mode of ['view','edit']){const {ctx}=runtime({window:{open(){assert.fail('No new tab');}},document:{getElementById:()=>null},toast:message=>assert.fail(message),location:{search:'?atexMode=edit'},api:async path=>{assert.match(path,/company_id=eq.a/);return [{id:'r',company_id:'a',area_name:'Fresh area'}];}}),calls=[];ctx.atexShowRecord=row=>calls.push(['view',row.id,row.area_name]);ctx.atexEdit=async id=>{assert.equal(ctx.atexOpeningRecord,true);calls.push(['edit',id,ctx.atexAreas[0].area_name]);};assert.equal(await ctx.atexRecordWindow('r',mode),true);assert.deepEqual(calls,[[mode,'r','Fresh area']]);assert.equal(ctx.atexOpeningRecord,false);}
+});
+
 test('opening ATEX editor preserves the selected permit reference',async()=>{
  const {ctx}=runtime();const controls=new Map();ctx.document={getElementById:id=>{if(!controls.has(id))controls.set(id,{value:'',style:{}});return controls.get(id);}};
  ctx.atexAreas=[{id:'r',linked_permit_ref:'PTW-001',linked_permit_type:'hot_work'}];ctx.atexOpeningRecord=true;

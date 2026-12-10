@@ -9,9 +9,9 @@ test('annual KPIs expose one editable reporting slot in the current year',()=>{
   assert.match(source,/function kpiXAnnualRecordedMonth\(indicatorId\)/);
   assert.match(source,/function kpiXAnnualEntryMonth\(indicatorId,kpi\)/);
   assert.match(source,/planned\.length\?planned\[0\]:kpiXReportingMonth\(\)/);
-  assert.match(source,/kpiXIsAnnual\(k\)\?lastMonth===annualMonth:kpiXIsDue\(k,lastMonth\)/);
+  assert.match(source,/dueMonths=months\.filter\(function\(m\)\{return kpiXIsAnnual\(k\)\?m===annualMonth:kpiXIsDue\(k,m\);\}\)/);
   assert.match(source,/data-month="'\+entryMonth\+'/);
-  assert.match(source,/Enter '\+\(kpiXIsAnnual\(k\)\?'annual':'monthly'\)\+' data/);
+  assert.match(source,/Enter '\+\(kpiXIsAnnual\(k\)\?'annual':kpiXFrequency\(k\)==='biannual'\?'twice yearly':'monthly'\)\+' data/);
 });
 
 test('annual result remains the KPI snapshot and satisfies the year-end cycle',()=>{

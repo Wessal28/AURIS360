@@ -1,0 +1,37 @@
+# Clinical and readiness changes — developer review, 10 December 2026
+
+Scope: OH-02, OH-03, OH-UX-04, OH-UX-05, OH-SEC-01 and AI-READY-01 from the supplied working review. This is implementation and source-test evidence, not clinical, legal or release certification. No live records, permissions, database setup or notifications were changed.
+
+## Exposure criteria trace and safe fallback
+
+The legacy `exposure_monitoring` model stores measurements, free-text unit/method/source, numeric criteria and derived risk fields. It has no connected approved agent-profile identity, dated criterion version, sampling-fraction snapshot or reference-period contract. The inspected OH form had static generic defaults and competing silica source claims. Those cannot establish legal applicability.
+
+The separate `noise_mgmt_assessment_profiles` model in `20260822010000_noise_management_schema_completion.sql` has company, jurisdiction, effective dates, version, publication state, parameter/band JSON and test cases. Its associated exposure-assessment model records profile and calculation snapshots. It is a Noise Management workflow; it is not a silica, chemical, heat, vibration or clinical spirometry protocol registry. This change does not invent a bridge or widen the profile's clinical/legal scope.
+
+`auris-ohealth-assessment.js` therefore retains factual exposure entry, explicitly unassessed. Each type keeps its own unsaved measurement/unit/method/criterion values when switching; another agent's values are never silently converted or reused. Units must be explicit and unambiguous for supported types; method must be explicit for measured data. Zero remains zero. No automated risk, exceedance or compliance classification is issued without a supported approved profile. New factual records default to Open and remain unassessed; non-final follow-up statuses remain available. Final assessment/closure is blocked. Existing recorded assessments remain historical: unchanged criteria and derived facts are retained; changing their assessment inputs requires a separate measurement rather than silently rewriting their conclusion. Existing records are not migrated or recalculated.
+
+The general numeric reference guide and type-specific numeric guidance are replaced by an unavailable-profile explanation. Free-text historical sources remain visible and stored, without being relabelled as approved legal criteria. Silica sampling fraction and averaging period must be included in the recorded method because no separate persisted fraction field is currently connected; unsaved type-specific controls do not imply a versioned assessment profile.
+
+## Audiometry and respiratory interpretation
+
+New audiometry entry requires an explicit Worn/Not worn test-condition selection. Existing saved booleans are shown as recorded; null/unknown conditions require a selection before save. The former `checked || true` expression always saved true, including an explicit false choice; this is replaced by the selected boolean. No saved record is corrected automatically.
+
+The spirometry form retains entered measurements and arithmetic ratios/percentages. Fixed unvalidated reference thresholds do not produce a new clinical pattern or Normal/Low claim. The preview states that a validated protocol, equation, population and version are unavailable. A saved historical interpretation is retained for unchanged inputs; changing its measurements cannot silently reinterpret it. No new equations, thresholds, diagnosis or referral rule is introduced. Existing manual clinical flags and referral controls remain under the current workflow and permissions.
+
+## Clinical confidentiality source review (OH-SEC-01)
+
+`20261014010000_occupational_health_clinical_access.sql` defines a restrictive policy for authenticated access to medical surveillance, audiometry, spirometry, vaccination, disease and exposure tables. Its helper permits occupational-health and administrator roles under the existing contract. Its operational summary RPC limits general HSE roles to current fitness/restriction fields and checks company access. `auris-ohealth-worker.js` similarly distinguishes clinical overview from operational summary. The checked-in contract tests cover those source definitions. No role or policy has been changed.
+
+This does **not** prove installation or effective policy composition in either live environment. A platform administrator seeing a clinical row is consistent with the current source role contract; deciding whether administrators should have that access requires the authorised privacy/clinical owner. Authorised protected staging tests remain required for clinical and non-clinical roles, direct API/table/RPC access, exports, record history, direct links, tenant switching and minimum operational projections. Do not use client hiding or a passed source test as evidence of server confidentiality.
+
+## SafetyOS input availability
+
+Worker/control selector and supervisor-history loading are required input states. Loading, failed or malformed responses show Readiness unavailable, clear pending advisory/release state and prevent an AI check. Empty successful arrays are distinguished from an unavailable source, without claiming that work is ready. A successful load says No readiness assessment yet; the existing supervisor decision and field-verification gates remain. Context/AI responses from a previous company or superseded run cannot render a current advisory. A required context failure issues no fallback based on missing data; the existing conservative provider fallback is used only after required live context was successfully collected.
+
+## Verification and remaining gates
+
+WS-02 uses an explicit new-order planning confirmation that summarises the displayed risk and RA/permit applicability choices before saving, and revalidates the existing tenant session after confirmation. It preserves explicit false choices and planned work without introducing a new stored unknown/draft state or granting release. PPE-UX-01 starts condition entry unanswered and requires an observed selection; historical saved choices remain. EQ-RCD-01 starts all three observations unanswered and requires explicit results; push-button wording distinguishes the observation from an instrumented test. No existing test interval, trip-time threshold or quarantine business rule was altered. Qualified review of those existing rules remains separate.
+
+Focused tests exercise all six exposure type switches, entered criteria and zero values, incompatible units, final assessment blocking, historic facts, explicit false audiometry, arithmetic-only respiratory display, unavailable/malformed readiness inputs, successful empty inputs and a company switch during async context loading. Existing clinical-access and conservative SafetyOS contracts are retained. New OH code is a lazy module asset; initial-load budgets must remain within the existing limits.
+
+Qualified occupational-hygiene and clinical owners must supply and approve source/profile/protocol versions, jurisdiction/population applicability, compatible units/methods/fractions/reference periods, and reference-case fixtures before automatic comparison or interpretation can be reinstated. Controlled staging persistence, reports/exports, cache/deep-link behavior and role/API tests remain release gates. The code changes are not a substitute for those approvals.

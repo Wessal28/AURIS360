@@ -3,3 +3,4 @@
 @media(max-width:1100px){.cmu-grid.metrics{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:720px){.cmu-hero{display:block}.cmu-actions{justify-content:flex-start;margin-top:13px}.cmu-hero h1{font-size:25px}.cmu-grid.metrics,.cmu-grid.two,.cmu-form{grid-template-columns:1fr}.cmu-field.full{grid-column:auto}.cmu-drawer{width:100%}.cmu-gate{grid-template-columns:1fr}}
 .catw-ppe-control{display:flex;gap:7px}.catw-ppe-control input{min-width:0}.catw-ppe-control button{white-space:nowrap}
+.cmu-page #cpa-add-btn,.cmu-page #con-pa-list [data-auris-generated-onclick="g0145"],.cmu-page [data-auris-module-onclick="d0048"]{display:none!important}

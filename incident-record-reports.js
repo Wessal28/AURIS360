@@ -2,7 +2,7 @@
 'use strict';
 var stylesheet='<link rel="stylesheet" href="/auris-print-incident.css?v=20261128-1">';
 function esc(value){return String(value==null?'':value).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function label(value){return String(value==null?'Not recorded':value).replace(/_/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});}
+function label(value,kind){var key=String(value??''),map=kind==='type'?(typeof IMS_TYPE_CFG!=='undefined'?IMS_TYPE_CFG:null):kind==='status'?(typeof IMS_STAT!=='undefined'?IMS_STAT:null):kind==='severity'?(typeof IMS_SEV!=='undefined'?IMS_SEV:null):null;return map?.[key]?.label||String(value==null||value===''?'Not recorded':value).replace(/_/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});}
 function present(value){return value!==null&&value!==undefined&&value!==''&&(!Array.isArray(value)||value.length>0);}
 function date(value){if(!value)return 'Not recorded';var d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function reference(row){return row.event_ref||row.incident_number||row.investigation_ref||row.inv_ref||'Reference not assigned';}
@@ -10,12 +10,12 @@ function content(value){
  if(!present(value))return '<span class="imx-detail-empty">Not recorded</span>';
  if(typeof value==='string'&&/^[\[{]/.test(value.trim())){try{return content(JSON.parse(value));}catch(_){}}
  if(Array.isArray(value))return '<ul class="imx-detail-list">'+value.map(function(item){return '<li>'+content(item)+'</li>';}).join('')+'</ul>';
- if(typeof value==='object')return '<dl class="imx-detail-object">'+Object.keys(value).map(function(key){return '<div><dt>'+esc(label(key))+'</dt><dd>'+content(value[key])+'</dd></div>';}).join('')+'</dl>';
+ if(typeof value==='object')return '<dl class="imx-detail-object">'+Object.keys(value).map(function(key){var kind=key==='event_type'?'type':key==='status'?'status':/^(severity|potential_severity|severity_actual|severity_potential)$/.test(key)?'severity':null;return '<div><dt>'+esc(label(key))+'</dt><dd>'+content(kind&&present(value[key])?label(value[key],kind):value[key])+'</dd></div>';}).join('')+'</dl>';
  return '<span class="imx-detail-text">'+esc(typeof value==='boolean'?(value?'Yes':'No'):value)+'</span>';
 }
 function field(name,value,full,required){return !required&&!present(value)?'':'<div class="imx-detail-field'+(full?' full':'')+'"><dt>'+esc(name)+'</dt><dd>'+content(value)+'</dd></div>';}
 function section(title,body){return body?'<section class="imx-detail-section"><h3>'+esc(title)+'</h3><dl class="imx-detail-grid">'+body+'</dl></section>':'';}
-function fields(row,definitions){return definitions.map(function(def){var keys=Array.isArray(def[1])?def[1]:[def[1]],value;for(var key of keys){if(present(row[key])){value=row[key];break;}}return field(def[0],value,def[2],def[3]);}).join('');}
+function fields(row,definitions){return definitions.map(function(def){var keys=Array.isArray(def[1])?def[1]:[def[1]],value;for(var key of keys){if(present(row[key])){value=row[key];break;}}var kind=key==='event_type'?'type':key==='status'?'status':/^(severity|potential_severity|severity_actual|severity_potential)$/.test(key)?'severity':null;if(kind&&present(value))value=label(value,kind);return field(def[0],value,def[2],def[3]);}).join('');}
 function documentHtml(title,ref,body,options){options=options||{};return stylesheet+'<article class="imx-record-document"><header class="imx-record-document-head"><div><p class="imx-record-kicker">'+esc(options.companyName||'AURIS360')+'</p><h1>'+esc(title)+'</h1><p>'+esc(ref)+'</p></div><span class="imx-record-state">'+esc(label(options.status))+'</span></header>'+body+'<footer class="imx-record-document-foot">Saved record snapshot · '+esc(options.confidentiality||'internal')+(options.loadedAt?' · Viewed '+esc(new Date(options.loadedAt).toLocaleString('en-GB')):'')+'</footer></article>';}
 function incidentHtml(row,options){
  var summary=field('Reference',reference(row),false,true)+field('Event date',date(row.event_date),false,true)+fields(row,[['Event time','event_time'],['Site / location','location',false,true],['Department','department'],['Type','event_type',false,true],['Actual severity','severity'],['Potential severity','potential_severity'],['Status','status',false,true],['Work activity','work_activity']]);
@@ -80,5 +80,5 @@ async function print(kind,id,services,receipt){
   services.print(result.html,result.title,prepared);return result;
  }catch(error){if(prepared&&typeof prepared.close==='function')prepared.close();throw error;}
 }
-root.AurisIncidentReports=Object.freeze({load:load,print:print,incidentHtml:incidentHtml,investigationHtml:investigationHtml,recordHtml:recordHtml,communicationHtml:communicationHtml,content:content});
+root.AurisIncidentReports=Object.freeze({load:load,print:print,incidentHtml:incidentHtml,investigationHtml:investigationHtml,recordHtml:recordHtml,communicationHtml:communicationHtml,content:content,displayLabel:label});
 })(typeof window!=='undefined'?window:globalThis);

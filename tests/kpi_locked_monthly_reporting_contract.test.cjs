@@ -20,7 +20,7 @@ test('monthly cells consult governed entry permission and rerender after workflo
   const upgrade=read('kpi-module-upgrade.js');
   const workflow=read('kpi-workflow.js');
   assert.match(upgrade,/function kpiXCanEnterMonthly\(kpi\)/);
-  assert.match(upgrade,/editable=applicable&&!future&&kpiXCanEnterMonthly\(k\)/);
+  assert.match(upgrade,/editable=applicable&&!future&&dueMonths\.length===1&&kpiXCanEnterMonthly\(k\)/);
   assert.match(workflow,/if\(typeof root\.kpiRenderMonthly==='function'\)root\.kpiRenderMonthly\(\)/);
 });
 
