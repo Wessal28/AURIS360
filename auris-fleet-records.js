@@ -1,5 +1,6 @@
 /* Separate vehicle records; authenticated reads retain company and role context. */
 var fleetOpeningLinkedRecord=false;
+function fleetDisplayLabel(value){var key=String(value==null?'':value);return {periodic:'Periodic inspection',monthly_check:'Monthly check',pre_use:'Pre-use inspection',pass:'Passed',fail:'Failed',ok:'Pass',not_checked:'Not checked',not_applicable:'Not applicable',preventive:'Preventive maintenance',corrective:'Corrective maintenance',in_progress:'In progress'}[key]||(key?key.replace(/_/g,' ').replace(/^\w/,function(c){return c.toUpperCase();}):'Not recorded');}
 function fleetRecordHref(id,mode){
   var url=new URL(deepLinkRecordUrl({module:'fleet',id:id,table:'tools_register',company_id:ccid()}));
   url.searchParams.set('fleetMode',['edit','service'].includes(mode)?mode:'view');return url.toString();
@@ -22,7 +23,7 @@ async function fleetReadRecordHistory(row,current){
   }));
 }
 async function fleetOpenLinkedRecord(req){
-  var current=AurisFleetListWorkspace.session();
+  var current=AurisFleetListWorkspace.session(),trigger=typeof document!=='undefined'?document.activeElement:null;
   if(req.table&&req.table!=='tools_register')throw Error('Unsupported fleet record.');
   if(req.company&&String(req.company)!==current.companyId)throw Error('Select the company that owns this vehicle.');
   var rows=await api('/tools_register?select=*&is_vehicle=eq.true&id=eq.'+encodeURIComponent(req.record)+'&company_id=eq.'+encodeURIComponent(current.companyId));
@@ -43,6 +44,8 @@ async function fleetOpenLinkedRecord(req){
   var modal=document.getElementById('fleet-detail-modal');
   if(!modal)return false;
   modal.classList.add('fleet-readonly-window');
+  modal.querySelectorAll('.r5-close').forEach(function(button){button.setAttribute('aria-label','Close vehicle record');button.setAttribute('title','Close vehicle record');button.addEventListener('click',function(){if(trigger?.isConnected)trigger.focus();});});
+  modal.addEventListener('keydown',function(event){if(event.key==='Escape'){event.preventDefault();modal.remove();if(trigger?.isConnected)trigger.focus();}});
   ['inspections','fuel','services'].forEach(function(key,index){
     var result=history[index],panel=modal.querySelector('[data-panel="'+key+'"]');
     if(result.error){panel.textContent='This history could not be loaded. Reload the vehicle record to retry.';panel.setAttribute('role','alert');}

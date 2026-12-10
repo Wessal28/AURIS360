@@ -4,7 +4,7 @@ var reports={register:{title:'Fleet Vehicle Register'},inspections:{title:'Fleet
 function S(){if(!root.AurisModuleReports)throw Error('Fleet report preview is unavailable. Reload Fleet Management.');return root.AurisModuleReports;}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function text(v){return v==null||v===''?'Not recorded':typeof v==='boolean'?(v?'Yes':'No'):typeof v==='object'?'Not recorded':String(v);}
-function friendly(v){return text(v).replace(/_/g,' ').replace(/\b[a-z]/g,function(c){return c.toUpperCase();});}
+function friendly(v){return typeof root.fleetDisplayLabel==='function'?root.fleetDisplayLabel(v):text(v).replace(/_/g,' ').replace(/\b[a-z]/g,function(c){return c.toUpperCase();});}
 function date(v){var m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'Not recorded';}
 function arr(v){if(Array.isArray(v))return v;try{var a=JSON.parse(v||'[]');return Array.isArray(a)?a:[];}catch(_){return [];}}
 function table(heads,rows){return rows.length?'<table><thead><tr>'+heads.map(function(h){return '<th scope="col">'+esc(h)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(r){return '<tr>'+r.map(function(v){return '<td>'+esc(text(v))+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table>':'<p>No saved records in this scope.</p>';}

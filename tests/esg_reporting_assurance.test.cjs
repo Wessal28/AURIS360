@@ -27,6 +27,12 @@ test('waste dashboard converts tonnes to kilograms without mixing volume or bags
   assert.equal(totals.bags,4);
   assert.equal(totals.byCategory.recyclable.kg,2000);
 });
+
+test('mass coverage preserves measured zero and distinguishes absent or invalid quantities',()=>{
+ const context={};vm.runInNewContext(functionFromSource('esgWasteAmounts','function esgFuelFactor')+';this.calculate=esgWasteAmounts;',context);
+ const totals=context.calculate([{quantity:0,unit:'kg'},{quantity:'',unit:'tonnes'},{quantity:null,unit:'kg'},{quantity:'bad',unit:'kg'},{quantity:-1,unit:'kg'},{quantity:5,unit:'litres'},{quantity:3,unit:'bags'},{quantity:7,unit:'units'},{quantity:2,unit:null}]);
+ assert.equal(totals.kg,0);assert.equal(totals.massRecords,1);assert.equal(totals.invalidRecords,4);assert.equal(totals.unconvertedRecords,4);assert.equal(totals.litres,5);assert.equal(totals.bags,3);assert.equal(totals.other.units,7);assert.equal(totals.other['unknown unit'],2);assert.equal(context.calculate([{quantity:1,unit:'m3'}]).massRecords,0);
+});
 test('reference fuel factors apply only to compatible units without assuming a local electricity factor',()=>{
   const code=source.slice(source.indexOf('const ESG_FUEL_UNITS='),source.indexOf('function esgFuelUnitChanged'));
   const context={};vm.runInNewContext(fs.readFileSync(path.join(root,'auris-esg-followup.js'),'utf8')+'\n'+code+';this.factor=esgFuelFactor;',context);

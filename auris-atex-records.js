@@ -5,10 +5,9 @@ function atexRecordHref(id,mode){
   url.searchParams.set('atexMode',mode==='edit'?'edit':'view');return url.toString();
 }
 function atexRecordWindow(id,mode){
-  AurisAtexListWorkspace.session();
+  var current=AurisAtexListWorkspace.session();
   if(mode==='edit'&&!isMgr())throw Error('Manager access is required to edit ATEX areas.');
-  var child=window.open(atexRecordHref(id,mode),'_blank');
-  if(child)child.opener=null;else toast('Allow popups to open the ATEX area in a separate window.',false);
+  return atexOpenRecordRequest({record:id,table:'atex_areas',company:current.companyId,mode:mode}).then(function(opened){if(!opened)toast('This ATEX area is unavailable in the selected company. Refresh the register.',false);if(opened&&mode==='edit')document.getElementById('atex-record-window')?.remove();return opened;}).catch(function(error){toast(error.message||'ATEX area could not be opened.',false);return false;});
 }
 function atexAssertEditor(){
   if(!atexRecordContext)throw Error('Reopen the ATEX form before saving.');
@@ -29,7 +28,7 @@ function atexShowRecord(row,current){
   host.addEventListener('click',function(event){try{AurisAtexListWorkspace.assertSession(current);}catch(error){event.preventDefault();event.stopImmediatePropagation();host.remove();toast(error.message,false);}},true);
   host.querySelector('[data-atex-close]').addEventListener('click',function(){host.remove();});
   host.querySelector('[data-atex-print]').addEventListener('click',function(){printRegisterView('ATEX Area Record - '+(row.area_name||''),'#atex-record-window .atex-record-content');});
-  host.querySelector('[data-atex-edit]')?.addEventListener('click',function(){host.remove();atexAreas=(atexAreas||[]).filter(function(item){return String(item.id)!==String(row.id);});atexAreas.push(row);atexEdit(row.id);});
+  host.querySelector('[data-atex-edit]')?.addEventListener('click',function(){atexRecordWindow(row.id,'edit');});
   host.querySelectorAll('[data-atex-link]').forEach(function(button){button.addEventListener('click',function(){var kind=button.dataset.atexLink,id=kind==='risk'?row.linked_ra_id:kind==='permit'?row.linked_permit_id:row.linked_equipment_id;host.remove();if(kind==='tools'){showPage('tools',null);setTimeout(function(){toolsOpenEquipmentDetail(id);},200);}else dashNavigateTo(kind,id);});});
   host.querySelector('[data-atex-close]').focus();
 }
@@ -41,7 +40,7 @@ async function atexOpenRecordRequest(req){
   AurisAtexListWorkspace.assertSession(current);
   var row=(rows||[]).find(function(item){return String(item.id)===String(req.record)&&String(item.company_id)===current.companyId;});
   if(!row)return false;
-  if(new URLSearchParams(location.search).get('atexMode')==='edit'){
+  if((req.mode||new URLSearchParams(location.search).get('atexMode'))==='edit'){
     if(!isMgr())throw Error('Manager access is required to edit ATEX areas.');
     atexAreas=(atexAreas||[]).filter(function(item){return String(item.company_id)===current.companyId&&String(item.id)!==String(row.id);});atexAreas.push(row);
     atexOpeningRecord=true;try{await atexEdit(row.id);}finally{atexOpeningRecord=false;}

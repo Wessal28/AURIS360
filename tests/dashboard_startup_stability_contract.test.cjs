@@ -11,6 +11,7 @@ function between(start,end){
   return source.slice(a,b);
 }
 const startupSource=[
+  between('function aurisActivityZone()','function dashRenderControlCentre(data)'),
   between('async function doLogin()','// -- doRegister'),
   between('async function authOnSignIn(authData, requirePasswordChange)','// -- doLogout'),
   between('async function authInitSession()','async function authLoadCompanyDropdown'),

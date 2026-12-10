@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.resolve(__dirname,'..'),script=fs.readFileSync(path.join(root,'auris-ohealth-assessment.js'),'utf8');
+function form(values={}){
+  const fields=new Map();function add(id,v=''){const el={id,value:String(v),textContent:'',style:{}};fields.set(id,el);return el;}
+  ['type','agent','value','unit','duration','twa','stel','oel-twa','oel-stel','oel-source','method','status'].forEach(id=>add('expf-'+id,values['expf-'+id]??''));
+  ['exp-risk-panel','audf-hp-worn','spi-fvc-pred','spi-fvc-meas','spi-fev1-pred','spi-fev1-meas','spi-ratio-meas','spi-fvc-pct','spi-fev1-pct','spi-fvc-status','spi-fev1-status','spi-ratio-pct','spi-ratio-status','spi-interpretation','spif-bd-fev1','spif-bd-fvc','spif-rev-pct'].forEach(id=>add(id,values[id]??''));
+  let previous=[];Object.defineProperty(add('expf-type-specific'),'innerHTML',{set(html){previous.forEach(id=>fields.delete(id));previous=[...html.matchAll(/id="([^"]+)"/g)].map(x=>x[1]);previous.forEach(id=>add(id));}});
+  const ctx={document:{getElementById:id=>fields.get(id)||null},ccid:()=> 'company-a',ohExpEditId:null,ohExpData:[],ohSpiEditId:null,ohSpiData:[],console};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(script,ctx);
+  return {ctx,get:id=>fields.get(id),set:(id,v)=>{if(!fields.has(id))add(id);fields.get(id).value=String(v);}};
+}
+test('type switches preserve each entered draft and never inherit another type criteria',()=>{
+  const f=form(),types=['noise','dust','silica','chemical','heat_stress','vibration'];f.ctx.ohExposureReset();
+  types.forEach((type,i)=>{f.set('expf-type',type);f.ctx.expUpdateTypeForm();assert.equal(f.get('expf-unit').value,'');assert.equal(f.get('expf-oel-twa').value,'');f.set('expf-unit','typed-'+i);f.set('expf-twa',i);f.set('expf-oel-twa',i+1);f.set('expf-method','method-'+i);});
+  types.slice().reverse().forEach(type=>{const i=types.indexOf(type);f.set('expf-type',type);f.ctx.expUpdateTypeForm();assert.equal(f.get('expf-unit').value,'typed-'+i);assert.equal(f.get('expf-twa').value,String(i));assert.equal(f.get('expf-oel-twa').value,String(i+1));assert.equal(f.get('expf-method').value,'method-'+i);});
+});
+test('zero factual exposure is unassessed; incompatible units and final assessment are blocked',()=>{
+  const f=form({'expf-type':'silica','expf-status':'open','expf-twa':0,'expf-unit':'mg/m3','expf-method':'Respirable sample; recorded averaging period'});assert.equal(f.ctx.ohExposureAssessment().risk_level,null);f.set('expf-oel-twa',85);assert.equal(f.ctx.ohExposureAssessment().exceedance_pct,null);f.set('expf-unit','dB(A)');assert.throws(()=>f.ctx.ohExposureAssessment(),/incompatible/);f.set('expf-unit','mg/m3');f.set('expf-status','closed');assert.throws(()=>f.ctx.ohExposureAssessment(),/approved compatible source profile/);
+});
+test('historical zero and original criteria are retained; assessment changes require a new measurement',()=>{
+  const row={id:'e1',monitoring_type:'noise',measurement_value:0,measurement_unit:'dB(A)',twa_8hr:0,monitoring_method:'Original method',risk_level:'low',exceedance_pct:0,exceeded_oel:false,noise_lex8h:0};
+  const f=form({'expf-type':'noise','expf-value':0,'expf-unit':'dB(A)','expf-twa':0,'expf-method':row.monitoring_method,'expf-status':'open'});f.ctx.ohExpData=[row];f.ctx.ohExpEditId='e1';f.ctx.ohExposureReset(row);f.ctx.expUpdateTypeForm();assert.equal(String(f.get('expf-lex8h').value),'0');assert.equal(f.ctx.ohExposureAssessment().exceedance_pct,0);assert.equal(f.ctx.ohExposureAssessment().exceeded_oel,false);f.set('expf-twa',80);assert.throws(()=>f.ctx.ohExposureAssessment(),/historical assessment/);assert.equal(row.twa_8hr,0);
+});
+test('audiometry explicitly distinguishes unknown, worn and not worn',()=>{const f=form();assert.throws(()=>f.ctx.ohAudiometryCondition(),/Explicitly select/);f.set('audf-hp-worn','false');assert.equal(f.ctx.ohAudiometryCondition(),false);f.set('audf-hp-worn','true');assert.equal(f.ctx.ohAudiometryCondition(),true);});
+test('spirometry arithmetic remains available without unvalidated clinical interpretation',()=>{const f=form({'spi-fvc-pred':4,'spi-fvc-meas':3,'spi-fev1-pred':3,'spi-fev1-meas':2.4});f.ctx.spiCalc();assert.equal(f.get('spi-ratio-meas').value,'80.0');assert.equal(f.get('spi-fvc-pct').textContent,'75%');assert.match(f.get('spi-interpretation').textContent,/unavailable/);assert.equal(f.ctx.ohSpirometryAssessment(),null);f.set('spi-fev1-meas','');f.ctx.spiCalc();assert.equal(f.get('spi-ratio-meas').value,'');});
+test('historical spirometry interpretation cannot silently change after editing measurements',()=>{const f=form({'spi-fvc-pred':4,'spi-fvc-meas':3,'spi-fev1-pred':3,'spi-fev1-meas':2.4}),row={id:'s1',fvc_predicted:4,fvc_measured:3,fev1_predicted:3,fev1_measured:2.4,pattern:'restrictive'};f.ctx.ohSpiData=[row];f.ctx.ohSpiEditId='s1';assert.equal(f.ctx.ohSpirometryAssessment(),'restrictive');f.set('spi-fvc-meas',4);assert.throws(()=>f.ctx.ohSpirometryAssessment(),/Historical interpretation/);assert.equal(row.pattern,'restrictive');});

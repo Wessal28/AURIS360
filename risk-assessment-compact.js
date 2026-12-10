@@ -1,7 +1,7 @@
 (function(root){
 'use strict';
 // Optional presentation only. The existing fields, rows, collectors and save commands stay authoritative.
-var compact=false,rowMode=false,pending=false;
+var compact=false,rowMode=false,pending=false,narrowInitialised=false;
 function text(node){return String(node?.textContent||'').replace(/\s+/g,' ').trim();}
 function control(row,selector){return row.querySelector(selector)?.value||'';}
 function riskText(node){var score=node?.dataset?.score,level=node?.dataset?.level;return score?score+(level?' · '+level:''):text(node);}
@@ -30,9 +30,10 @@ function renderRows(form){
  });
 }
 function refreshSummary(form){
+ [['ra-severity-guidance','severity'],['ra-likelihood-guidance','likelihood']].forEach(function(pair){var node=document.getElementById(pair[0]);if(!node||!root.raCriterionLabels)return;var labels=root.raCriterionLabels(pair[1]),next=labels.map(function(label,index){return (index+1)+' · '+label;}).join('; ');if(node.textContent!==next)node.textContent=next;});
  var details=document.getElementById('rax-compact-completeness'),quality=document.getElementById('ra-quality-panel');if(!details||!quality)return;
  var status=document.getElementById('ra-status-sel'),state=document.getElementById('rax-compact-state'),revision=text(document.getElementById('ra-rev-badge')),stateText='Status: '+(text(status?.selectedOptions?.[0])||status?.value||'Draft')+(revision?' · '+revision:'');if(state&&state.textContent!==stateText)state.textContent=stateText;
- var pct=text(quality).match(/\b\d+%/),label='Completeness '+(pct?pct[0]:'and required checks');if(details.firstElementChild.textContent!==label)details.firstElementChild.textContent=label;
+ var pct=text(quality).match(/\b\d+%/),label='Recorded content '+(pct?pct[0]:'and required checks')+' · not approval readiness';if(details.firstElementChild.textContent!==label)details.firstElementChild.textContent=label;
  var matrix=document.getElementById('rax-compact-matrix'),labelNode=document.getElementById('ra-selected-matrix-label'),labelText=text(labelNode)||'Selected assessment matrix';if(matrix&&matrix.textContent!==labelText)matrix.textContent=labelText;
  var links=document.getElementById('rax-compact-missing');if(!links)return;
  var values=function(id){return document.getElementById(id)?.value?.trim();},missing=[];
@@ -48,6 +49,7 @@ function setMode(form,value){compact=!!value;form.classList.toggle('rax-compact'
  form.querySelectorAll('.rax-compact-utilities,.rax-compact-workflow,.rax-compact-completeness,.rax-compact-guide,.rax-compact-hazard-help').forEach(function(details){details.open=!compact;});schedule();}
 function mount(){
  var form=document.getElementById('ra-form3view');if(!form)return;
+ if(!narrowInitialised){narrowInitialised=true;rowMode=!!root.matchMedia?.('(max-width: 800px)').matches;}
  if(!document.getElementById('rax-workspace-mode')){
   var bar=element('div','rax-workspace-mode');bar.id='rax-workspace-mode';bar.appendChild(element('span','','Layout preview · optional'));
   var toggle=element('button','rax-btn','Try compact workspace');toggle.id='rax-compact-toggle';toggle.type='button';toggle.setAttribute('aria-pressed','false');toggle.addEventListener('click',function(){setMode(form,!compact);});bar.appendChild(toggle);form.prepend(bar);
@@ -57,7 +59,7 @@ function mount(){
   disclosure(document.getElementById('ra-form3guide'),'Section guidance','rax-compact-guide');
   var hazards=document.getElementById('ra-ftview-hazards');if(hazards){
    var helper=hazards.querySelector('.auris-risk-s-5019965c36');disclosure(helper,'Hazard assessment guidance','rax-compact-hazard-help');disclosure(hazards.querySelector('.auris-risk-s-820d11fc5f'),'Add from hazard library','rax-compact-hazard-help');
-   var tools=element('div','rax-row-view-tools'),rowToggle=element('button','rax-btn','Use hazard summaries');tools.id='rax-row-view-tools';rowToggle.type='button';rowToggle.id='rax-row-mode';rowToggle.setAttribute('aria-pressed','false');rowToggle.addEventListener('click',function(){rowMode=!rowMode;rowToggle.setAttribute('aria-pressed',String(rowMode));rowToggle.textContent=rowMode?'Use full hazard table':'Use hazard summaries';schedule();});tools.appendChild(rowToggle);tools.appendChild(element('span','','All row values remain available in Edit row and the full table.'));hazards.prepend(tools);
+   var tools=element('div','rax-row-view-tools'),rowToggle=element('button','rax-btn',rowMode?'Use full hazard table':'Use hazard summaries');tools.id='rax-row-view-tools';rowToggle.type='button';rowToggle.id='rax-row-mode';rowToggle.setAttribute('aria-pressed',String(rowMode));rowToggle.addEventListener('click',function(){rowMode=!rowMode;rowToggle.setAttribute('aria-pressed',String(rowMode));rowToggle.textContent=rowMode?'Use full hazard table':'Use hazard summaries';schedule();});tools.appendChild(rowToggle);tools.appendChild(element('span','','Edit row changes this form only. Save the assessment to persist it. All values remain available in the full table.'));hazards.prepend(tools);
   }
   var header=form.querySelector('.auris-risk-s-cfe6631fc0'),matrix=element('span','rax-compact-matrix');matrix.id='rax-compact-matrix';var matrixAnchor=form.querySelector('.rax-compact-utilities>summary')||header;matrixAnchor?.appendChild(matrix);
   var metadata=header?.querySelector('.auris-risk-s-bbe427626f'),state=element('span','rax-compact-state');state.id='rax-compact-state';state.setAttribute('aria-live','polite');metadata?.appendChild(state);

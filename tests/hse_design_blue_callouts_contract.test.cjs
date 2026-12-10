@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const core = fs.readFileSync(path.join(root, 'auris-core.js'), 'utf8');
+const core = fs.readFileSync(path.join(root, 'auris-core.js'), 'utf8')+'\n'+fs.readFileSync(path.join(root,'contractor-assessment-workspace.js'),'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const toolsJs = fs.readFileSync(path.join(root, 'tools-equipment-upgrade.js'), 'utf8');
 

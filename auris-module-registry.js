@@ -69,7 +69,7 @@ var extractionMap={
   esg:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
   legal:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['legal-compliance-upgrade.js','auris-legal-assurance.js','module-report-preview.js','legal-assessment-viewer.js']},
   fleet:{group:'assets-health',mode:'extracted',services:['auth','api','rbac','audit'],assets:['module-report-preview.js','fleet-print-reports.js']},
-  ohealth:{group:'assets-health',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:[]}
+  ohealth:{group:'assets-health',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['auris-ohealth-assessment.js']}
 };
 
 // Report definitions remain optional module assets. Existing upgrades run first;
@@ -88,6 +88,11 @@ reportCatalogues.forEach(function(catalogue){catalogue.keys.forEach(function(key
 extractionMap.inspection.assets.push('inspection-print-reports.js');
 ['permit','workschedule','training','inspection'].forEach(function(key){extractionMap[key].assets.push('auris-people-multiselect.js');});
 extractionMap.meetings.assets.push('meeting-agenda-focus.js');
+extractionMap.audit.assets.unshift('audit-trail-workspace.js');
+extractionMap.moc.assets.push('moc-form-workspace.js');
+extractionMap.contractor.assets.unshift('contractor-assessment-workspace.js');
+extractionMap.tools.assets.push('equipment-inspection-picker.js');
+['inspection','permit'].forEach(function(key){extractionMap[key].assets.push('review-operational-forms.js');});
 // KPI already loads its specialised print tools on demand. Its extraction
 // boundary adds service readiness without changing that independent loader.
 extractionMap.kpi={group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]};

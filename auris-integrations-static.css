@@ -3,7 +3,7 @@
 .auris-integrations-s-027bec3c19{font-size:11px;color:var(--text2);line-height:1.8}
 .auris-integrations-s-03826b79d9{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
 .auris-integrations-s-03bd966c28{padding:10px 12px;border-left:4px solid #DC2626}
-.auris-integrations-s-0904085f3d{display:flex;gap:0;margin-bottom:14px;border-bottom:2px solid var(--border);overflow-x:auto}
+.auris-integrations-s-0904085f3d{display:flex;flex-wrap:wrap;gap:0;margin-bottom:14px;border-bottom:2px solid var(--border)}
 .auris-integrations-s-0ca6aa9c54{padding:6px 12px;text-align:left}
 .auris-integrations-s-14dfb7ae67{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
 .auris-integrations-s-1e4fd5f9ed{font-size:22px;font-weight:800;color:#1D9E75}
@@ -77,3 +77,13 @@
 #itab-iot.auris-integrations-s-eb99a4c193{white-space:nowrap}
 #itab-productivity.auris-integrations-s-eb99a4c193{white-space:nowrap}
 #itab-security.auris-integrations-s-eb99a4c193{white-space:nowrap}
+
+.integ-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px}
+.integ-card{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--border)}
+.integ-card header{display:flex;align-items:flex-start;gap:10px}.integ-card header>i{font-size:26px;color:var(--dg)}
+.integ-card h3{margin:0;font-size:15px;font-weight:600}.integ-card small,.integ-card p{color:var(--text2);line-height:1.5}.integ-card p{margin:0;font-size:13px}
+.integ-card details{font-size:12px}.integ-card summary{cursor:pointer}.integ-card>button{margin-top:auto;align-self:flex-start}
+.integ-state{margin-left:auto;font-size:11px;padding:4px 8px;background:#f3f4f6;color:#374151;border-radius:99px}
+.integ-state.connected{background:#ecfdf5;color:#065f46}.integ-state.error{background:#fef2f2;color:#991b1b}.integ-state.pending{background:#fffbeb;color:#92400e}
+.integ-source-note{font-size:12px;color:var(--text2);margin:0 0 14px;line-height:1.5}.integ-source-warning{border:1px solid #f59e0b;background:#fffbeb;padding:14px;border-radius:10px;margin-bottom:14px}.integ-source-warning p{margin:0 0 8px}.integ-sync-source{font-size:12px}
+@media(max-width:650px){.auris-integrations-s-14dfb7ae67{grid-template-columns:repeat(2,minmax(0,1fr))}.auris-integrations-s-0904085f3d>button{flex:1 1 120px}}

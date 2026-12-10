@@ -64,6 +64,7 @@ const dynamicPrintAssets = [
 ];
 for (const asset of dynamicPrintAssets) assetSet.add(asset);
 const lazyModuleAssets = [
+  'audit-trail-workspace.js', 'auris-ohealth-assessment.js', 'moc-form-workspace.js', 'review-operational-forms.js', 'contractor-assessment-workspace.js', 'equipment-inspection-picker.js',
   'auris-people-multiselect.js', 'meeting-agenda-focus.js',
   'risk-assessment-compact.js', 'risk-assessment-compact.css', 'bbs-guided-workspace.js', 'site-map-workspace.js',
   'auris-work-gantt.js', 'auris-work-gantt.css',

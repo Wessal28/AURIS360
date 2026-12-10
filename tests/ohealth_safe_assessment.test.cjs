@@ -5,23 +5,23 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const root=path.resolve(__dirname,'..');
-const core=fs.readFileSync(path.join(root,'auris-core.js'),'utf8');
+const core=fs.readFileSync(path.join(root,'auris-ohealth-assessment.js'),'utf8');
 
 function runFunction(name,next,values){
   const fields=new Map(Object.entries(values).map(([id,value])=>[id,{value:String(value),textContent:'',innerHTML:'',style:{}}]));
   const document={getElementById(id){return fields.get(id)||null;}};
-  const context={document,console};
+  const context={document,console};context.window=context;
   vm.createContext(context);
-  vm.runInContext(core.slice(core.indexOf('function '+name+'('),core.indexOf('function '+next+'(',core.indexOf('function '+name+'('))),context);
+  vm.runInContext(core,context);
   context[name]();
   return fields;
 }
 
-test('blank exposure stays unassessed, while zero exposure against an OEL is a valid result',()=>{
+test('exposure comparisons stay unassessed without a governed profile, including zero readings',()=>{
   const blank=runFunction('expCalcRisk','expNew',{'expf-twa':'','expf-oel-twa':'','exp-risk-panel':''});
   assert.match(blank.get('exp-risk-panel').textContent,/Unassessed/);
   const zero=runFunction('expCalcRisk','expNew',{'expf-twa':'0','expf-oel-twa':'10','exp-risk-panel':''});
-  assert.match(zero.get('exp-risk-panel').innerHTML,/0%/);
+  assert.match(zero.get('exp-risk-panel').textContent,/Unassessed/);
 });
 
 test('spirometry needs all predicted and measured values and refreshes its derived ratio',()=>{
@@ -32,8 +32,8 @@ test('spirometry needs all predicted and measured values and refreshes its deriv
   assert.match(fields.get('spi-interpretation').textContent,/Awaiting/);
   fields.get('spi-fev1-meas').value='2.4';
   const document={getElementById(id){return fields.get(id)||null;}};
-  const context={document,console};vm.createContext(context);
-  vm.runInContext(core.slice(core.indexOf('function spiCalc('),core.indexOf('function spiShowForm(')),context);
+  const context={document,console};context.window=context;vm.createContext(context);
+  vm.runInContext(core,context);
   context.spiCalc();
   assert.equal(fields.get('spi-ratio-meas').value,'80.0');
   fields.get('spi-fev1-meas').value='1.5';context.spiCalc();

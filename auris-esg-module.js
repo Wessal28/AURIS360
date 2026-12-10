@@ -8,7 +8,7 @@ const ESG_FUEL_UNITS={diesel:['litres'],petrol:['litres'],lpg:['litres'],natural
 function esgLocalDate(){var now=new Date();return now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');}
 function esgPeriod(){var month=document.getElementById('esg-report-period')?.value||esgLocalDate().slice(0,7);var parts=month.split('-').map(Number);if(parts.length!==2||parts[1]<1||parts[1]>12)return {month:esgLocalDate().slice(0,7),start:esgLocalDate().slice(0,7)+'-01',end:''};var next=new Date(parts[0],parts[1],1);return {month:month,start:month+'-01',end:next.getFullYear()+'-'+String(next.getMonth()+1).padStart(2,'0')+'-01'};}
 function esgPeriodQuery(column){var p=esgPeriod();return '&'+column+'=gte.'+p.start+(p.end?'&'+column+'=lt.'+p.end:'');}
-function esgWasteAmounts(rows){var result={kg:0,litres:0,bags:0,other:{},recycledKg:0,byCategory:{}};(rows||[]).forEach(function(row){var n=Number(row.quantity),unit=String(row.unit||'unknown unit').toLowerCase();if(!Number.isFinite(n)||n<0)return;var group=result.byCategory[row.category||'other']||(result.byCategory[row.category||'other']={kg:0,litres:0,bags:0,other:{}});if(unit==='kg'||unit==='tonnes'){var kg=unit==='tonnes'?n*1000:n;result.kg+=kg;group.kg+=kg;if(row.category==='recyclable')result.recycledKg+=kg;}else if(unit==='litres'||unit==='m3'){var litres=unit==='m3'?n*1000:n;result.litres+=litres;group.litres+=litres;}else if(unit==='bags'){result.bags+=n;group.bags+=n;}else{result.other[unit]=(result.other[unit]||0)+n;group.other[unit]=(group.other[unit]||0)+n;}});return result;}
+function esgWasteAmounts(rows){var result={kg:0,litres:0,bags:0,other:{},recycledKg:0,byCategory:{},massRecords:0,unconvertedRecords:0,invalidRecords:0};(rows||[]).forEach(function(row){var raw=row.quantity,n=Number(raw),unit=String(row.unit||'unknown unit').trim().toLowerCase();if(raw==null||String(raw).trim()===''||!Number.isFinite(n)||n<0){result.invalidRecords++;return;}var group=result.byCategory[row.category||'other']||(result.byCategory[row.category||'other']={kg:0,litres:0,bags:0,other:{},massRecords:0});if(unit==='kg'||unit==='tonnes'){var kg=unit==='tonnes'?n*1000:n;result.kg+=kg;group.kg+=kg;result.massRecords++;group.massRecords++;if(row.category==='recyclable')result.recycledKg+=kg;}else{result.unconvertedRecords++;if(unit==='litres'||unit==='m3'){var litres=unit==='m3'?n*1000:n;result.litres+=litres;group.litres+=litres;}else if(unit==='bags'){result.bags+=n;group.bags+=n;}else{result.other[unit]=(result.other[unit]||0)+n;group.other[unit]=(group.other[unit]||0)+n;}}});return result;}
 function esgFuelFactor(type,unit){var reference=ESG_REFERENCE_FACTORS[type];return reference&&reference.unit===unit?reference.value:null;}
 function esgFuelUnitChanged(){var type=document.getElementById('ff-type')?.value||'diesel',unit=document.getElementById('ff-unit');if(!unit)return;var allowed=ESG_FUEL_UNITS[type]||[];if(allowed.length===1)unit.value=allowed[0];esgCalcCO2();}
 var esgSdsLinks={};
@@ -123,8 +123,8 @@ async function esgLoadDash(){
     var totalFuelL=(fuel||[]).reduce(function(s,r){return s+(r.unit==='litres'?parseFloat(r.quantity)||0:0);},0);
     var totalCO2=(fuel||[]).reduce(function(s,r){return s+(parseFloat(r.carbon_kg)||0);},0);
     var totalWaterL=(water||[]).reduce(function(s,r){var q=parseFloat(r.quantity)||0;return s+(r.unit==='m3'?q*1000:r.unit==='gallons'?q*3.785:q);},0);
-    setM('esg-m3waste',totalWaste.toFixed(0));
-    setM('esg-m3waste-sub',[period.month,wasteTotals.litres?'Volume: '+wasteTotals.litres.toFixed(1)+' L':'',wasteTotals.bags?'Containers: '+wasteTotals.bags+' bags':'',...Object.entries(wasteTotals.other).map(function(pair){return pair[1]+' '+pair[0];})].filter(Boolean).join(' · '));
+    setM('esg-m3waste',wasteTotals.massRecords?totalWaste.toFixed(0):'Not available');
+    setM('esg-m3waste-sub',[period.month,'Mass coverage: '+wasteTotals.massRecords+'/'+(waste||[]).length+' records',wasteTotals.unconvertedRecords+' non-mass / unknown-unit records excluded',wasteTotals.invalidRecords+' quantities missing / invalid',wasteTotals.litres?'Unconverted volume: '+wasteTotals.litres.toFixed(1)+' L':'',wasteTotals.bags?'Containers: '+wasteTotals.bags+' bags':'',...Object.entries(wasteTotals.other).map(function(pair){return pair[1]+' '+pair[0];})].filter(Boolean).join(' · '));
     setM('esg-m3fuel',totalFuelL.toFixed(0));
     setM('esg-m3fuel-sub',period.month+' · litres only; other energy units excluded');
     setM('esg-m3water',(totalWaterL/1000).toFixed(1));
@@ -153,7 +153,7 @@ async function esgLoadDash(){
           var pct=maxVal>0?Math.round((e[1]/maxVal)*100):0;
           var col=catColors[e[0]]||'#6B7280';
           var amounts=wasteTotals.byCategory[e[0]],other=[amounts.litres?amounts.litres.toFixed(1)+' L':'',amounts.bags?amounts.bags+' bags':'',...Object.entries(amounts.other).map(function(pair){return pair[1]+' '+pair[0];})].filter(Boolean).join(' · ');
-          h+='<div><div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px"><span style="font-weight:600">'+escH(catLabels[e[0]]||e[0])+'</span><span style="color:var(--text2)">'+e[1].toFixed(1)+' kg'+(other?' · '+other:'')+'</span></div>'
+          h+='<div><div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px"><span style="font-weight:600">'+escH(catLabels[e[0]]||e[0])+'</span><span style="color:var(--text2)">'+e[1].toFixed(1)+' kg'+(other?' · '+escH(other):'')+'</span></div>'
             +'<div style="height:8px;background:#f3f4f6;border-radius:4px"><div style="height:8px;background:'+col+';border-radius:4px;width:'+pct+'%"></div></div></div>';
         });
         h+='</div>';
