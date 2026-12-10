@@ -1,0 +1,11 @@
+-- Read-only metadata inventory. Run independently in an authorised environment.
+-- No customer records, permissions, policies, schemas or workflow states are changed.
+select jsonb_build_object(
+ 'relations',(select jsonb_agg(jsonb_build_object('table',c.oid::regclass::text,'row_security',c.relrowsecurity,'force_row_security',c.relforcerowsecurity)) from pg_class c where c.oid in (to_regclass('public.risk_assessments'),to_regclass('public.jsa_records'))),
+ 'status_columns',(select jsonb_agg(jsonb_build_object('table',table_name,'nullable',is_nullable,'default',column_default,'type',data_type)) from information_schema.columns where table_schema='public' and table_name in ('risk_assessments','jsa_records') and column_name='status'),
+ 'checks',(select jsonb_agg(jsonb_build_object('table',conrelid::regclass::text,'name',conname,'definition',pg_get_constraintdef(oid))) from pg_constraint where conrelid in (to_regclass('public.risk_assessments'),to_regclass('public.jsa_records')) and contype='c'),
+ 'policies',(select jsonb_agg(jsonb_build_object('table',tablename,'name',policyname,'permissive',permissive,'roles',roles,'command',cmd,'using',qual,'with_check',with_check)) from pg_policies where schemaname='public' and tablename in ('risk_assessments','jsa_records')),
+ 'triggers',(select jsonb_agg(jsonb_build_object('table',t.tgrelid::regclass::text,'name',t.tgname,'enabled',t.tgenabled,'definition',pg_get_triggerdef(t.oid),'function',t.tgfoid::regprocedure::text,'function_definition',pg_get_functiondef(t.tgfoid))) from pg_trigger t where not t.tgisinternal and t.tgrelid in (to_regclass('public.risk_assessments'),to_regclass('public.jsa_records'))),
+ 'workflow_functions',(select jsonb_agg(jsonb_build_object('signature',p.oid::regprocedure::text,'security_definer',p.prosecdef,'definition',pg_get_functiondef(p.oid))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('user_access_allowed','guard_module_user_access','request_workflow_approval_v2','decide_workflow_approval','publish_workflow_policy')),
+ 'scope','Metadata only. Compare installed guards and policy composition; no conclusion about live transition enforcement or audit completeness follows from this inventory alone.'
+) as risk_workflow_metadata;

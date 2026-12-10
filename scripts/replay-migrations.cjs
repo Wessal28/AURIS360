@@ -58,6 +58,39 @@ function run(command, commandArgs, options = {}) {
   return options.capture ? result.stdout.trim() : '';
 }
 
+function buildRiskApprovalReplayFixture(source) {
+  if (!/^begin;[ \t]*\r?$/im.test(source) || !/rollback;\s*$/i.test(source)) {
+    throw new Error('Risk approval acceptance must retain its BEGIN and final ROLLBACK.');
+  }
+  // The vanilla PostgreSQL bootstrap supplies an ID-only auth.users and a null
+  // auth.uid(). Supply Supabase caller compatibility inside the exact fixture's
+  // rollback scope; retain every public policy, trigger and approval guard.
+  const callerCompatibility = `
+-- Disposable replay compatibility only; the fixture's ROLLBACK restores it.
+alter table auth.users
+  add column if not exists aud text,
+  add column if not exists role text,
+  add column if not exists email text,
+  add column if not exists raw_app_meta_data jsonb,
+  add column if not exists raw_user_meta_data jsonb,
+  add column if not exists created_at timestamptz,
+  add column if not exists updated_at timestamptz;
+create or replace function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+$$;
+create or replace function auth.role() returns text language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),'authenticated')
+$$;
+grant usage on schema public,auth to authenticated;
+grant select on public.profiles,public.people,public.workflow_policy_versions to authenticated;
+grant select,insert,update,delete on public.risk_assessments,public.jsa_records,
+  public.ra_revisions,public.risk_assessment_operational_records,
+  public.approval_workflows,public.approval_workflow_steps,
+  public.approval_requests,public.approval_decisions to authenticated;
+`;
+  return source.replace(/^begin;[ \t]*\r?$/im, (begin) => begin + callerCompatibility);
+}
+
 const databaseUrl = option('--database-url', process.env.MIGRATION_REPLAY_DATABASE_URL || '');
 if (!databaseUrl) fail('MIGRATION_REPLAY_DATABASE_URL or --database-url is required.');
 
@@ -177,6 +210,34 @@ const drift = ['tables', 'policies', 'routines']
   .filter((key) => Number(inventory[key]) !== expectations[key])
   .map((key) => `${key}: expected ${expectations[key]}, replayed ${inventory[key]}`);
 if (drift.length) fail(`schema drift detected (${drift.join('; ')}).`);
+
+// Exercise the exact live-verified rollback acceptance on real PostgreSQL too.
+// Compare caller compatibility, grants, fixture rows and policies before/after
+// so this check cannot leave auth stubs or fictional records for later tests.
+const riskFixtureTables = ['companies', 'profiles', 'people', 'risk_assessments', 'jsa_records',
+  'ra_revisions', 'risk_assessment_operational_records', 'approval_workflows',
+  'approval_workflow_steps', 'approval_requests', 'approval_decisions',
+  'workflow_policy_versions', 'risk_workflow_leases', 'risk_workflow_authorisations', 'risk_workflow_audit'];
+const riskReplayStateSql = `select jsonb_build_object(
+  'auth_uid',pg_get_functiondef('auth.uid()'::regprocedure),
+  'auth_role',pg_get_functiondef(to_regprocedure('auth.role()')),
+  'auth_columns',(select jsonb_agg(to_jsonb(c) order by ordinal_position) from information_schema.columns c where table_schema='auth' and table_name='users'),
+  'schema_acls',(select jsonb_object_agg(nspname,coalesce(nspacl::text,'NULL')) from pg_namespace where nspname in('public','auth')),
+  'auth_routine_acls',(select jsonb_object_agg(proname,coalesce(proacl::text,'NULL')) from pg_proc where oid in(to_regprocedure('auth.uid()'),to_regprocedure('auth.role()'))),
+  'table_acls',(select jsonb_object_agg(n.nspname||'.'||c.relname,coalesce(c.relacl::text,'NULL')) from pg_class c join pg_namespace n on n.oid=c.relnamespace where (n.nspname='public' and c.relname in(${riskFixtureTables.map(name=>`'${name}'`).join(',')})) or (n.nspname='auth' and c.relname='users')),
+  'public_policy_count',(select count(*) from pg_policies where schemaname='public'),
+  'fixture_policies',(select coalesce(jsonb_agg(to_jsonb(p) order by tablename,policyname),'[]'::jsonb) from pg_policies p where schemaname='public' and policyname like 'risk_qa_%'),
+  'row_counts',jsonb_build_object('auth.users',(select count(*) from auth.users),${riskFixtureTables.map(name=>`'${name}',(select count(*) from public.${name})`).join(',')})
+)::text;`;
+const riskState = () => run(psql, [...commonArgs, '--tuples-only', '--no-align', '--command', riskReplayStateSql], {
+  capture: true, label: 'risk acceptance rollback state check'
+});
+const riskBefore = riskState();
+run(psql, [...commonArgs, '--file', '-'], {
+  label: 'server risk approval commands, protected evidence and source RLS (rollback only)',
+  input: buildRiskApprovalReplayFixture(fs.readFileSync(path.join(root, 'outputs', 'AURIS360-risk-approval-staging-verify-20261210.sql'), 'utf8'))
+});
+if (riskState() !== riskBefore) fail('risk approval acceptance did not restore caller compatibility, ACLs, policies or fixture rows.');
 
 console.log(assertSchemaValidationResult(JSON.parse(run(psql, [...commonArgs, '--quiet', '--tuples-only', '--no-align', '--file', '-'], {
   capture: true, label: 'print catalogue schema contract', input: buildSchemaValidationSql()

@@ -40,3 +40,5 @@
 #page-risk .rax-heat-legend span:nth-child(3){background:#ffd7ad}
 #page-risk .rax-heat-legend span:nth-child(4){background:#ffd2d2}
 #page-risk .rax-heat-comparison{margin:9px 0 0;color:#607780;font-size:11px}
+#page-risk .rax-cell.neutral{background:#eef4f7;color:#17394a;border:1px solid var(--rax-line)}
+#page-risk .rax-neutral-legend{color:#526775;font-size:12px;line-height:1.45}

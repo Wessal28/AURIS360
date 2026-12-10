@@ -77,7 +77,7 @@ test('configured approval workflow follows the highest residual risk and current
   };
   const get=vm.runInNewContext(`${sourceBetween('async function raGetActiveApprovalWorkflow(', 'function raApprovalStepLabel(')}; raGetActiveApprovalWorkflow`,context);
   context.raGetActiveApprovalWorkflow=get;
-  const current=vm.runInNewContext(`${sourceBetween('async function raCurrentApprovalStep(', 'async function raQueueApprovalRequest(')}; raCurrentApprovalStep`,context);
+  const current=vm.runInNewContext(`${sourceBetween('async function raCurrentApprovalStep(', 'function raApplyWorkflowRecord(')}; raCurrentApprovalStep`,context);
   const route=await get({id:'ra-1'});assert.equal(route.workflow.id,'high');
   const pending=await current({id:'ra-1'});assert.equal(pending.step.step_no,2);
 });

@@ -1,0 +1,14 @@
+/* Fixture framing only. Assessment and drawer use the actual production styles. */
+body{margin:0;background:#f4f7f8;color:#17394a;font-family:Arial,sans-serif}
+.risk-preview-banner{padding:12px;background:#e8f5ef;border-bottom:2px solid #137760;box-sizing:border-box;overflow-wrap:anywhere}
+.risk-preview-banner h1{font-size:20px;margin:0 0 8px}.risk-preview-banner p{font-size:12px;margin:6px 0;line-height:1.5}
+.risk-preview-banner output{display:block;font:12px/1.5 monospace;margin:7px 0}
+.risk-preview-banner button{font:12px Arial;padding:6px 9px;margin:3px 0;max-width:100%;white-space:normal}
+.risk-preview-viewport{margin:16px;display:block;width:max-content}.risk-preview-viewport h2{font-size:16px}.risk-preview-viewport a{font-size:12px;margin-left:12px}
+.risk-preview-viewport iframe{display:block;box-sizing:content-box;border:1px solid #849da7;max-width:none}
+.risk-preview-frame #page-risk{display:block!important;padding:8px;box-sizing:border-box;max-width:100%}
+.risk-preview-frame #ra-form3view{display:block!important}
+.risk-preview-frame .auris-risk-library-tools{display:none!important}
+.risk-preview-frame #ra-ftview-info,.risk-preview-frame #ra-ftview-approval,.risk-preview-frame #ra-ftview-rams,.risk-preview-frame #ra-ftview-revisions{display:none!important}
+.risk-preview-frame #ra-ftview-hazards,.risk-preview-frame #ra-hira-form{display:block!important}
+.risk-preview-frame #ra-baseline-form,.risk-preview-frame #ra-task-form,.risk-preview-frame #ra-dynamic-form{display:none!important}

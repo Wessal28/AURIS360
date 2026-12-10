@@ -39,7 +39,7 @@ assert.match(functionSource('auditLoadTemplates'), /AUDIT_DEFAULT_CHECKLISTS|aud
 // data; failure of the latter resolves to an empty optional data set.
 assert.match(functionSource('raShowList'), /raLoadList\(\);[\s\S]*raLoadJSAList\(\)/);
 assert.match(functionSource('raLoadList'), /registerErrorHtml\(['"]Risk Assessment register/);
-assert.match(functionSource('raLoadJSAList'), /catch\(e\)\{raAllJSA=\[\];\}/);
+assert.match(functionSource('raLoadJSAList'), /catch\(e\)\{if\(scope===jsaScope\(\)&&request===jsaListLoad\)raAllJSA=\[\];\}/);
 
 // Master Action Plan protects the core list with a visible controlled error,
 // while the cosmetic legacy-reference backfill is non-blocking.

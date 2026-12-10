@@ -3,13 +3,14 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const test = require('node:test');
 const fs = require('fs');
+const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 const replay = path.join(root, 'scripts', 'replay-migrations.cjs');
 const expectations = JSON.parse(fs.readFileSync(path.join(root, 'supabase', 'migrations', 'replay-expectations.json'), 'utf8'));
 
-test('reviewed migration inventory includes current controls and training matrix settings', () => {
-  assert.deepEqual(expectations, { format_version: 1, tables: 284, policies: 1197, routines: 250 });
+test('reviewed migration inventory includes current controls, training matrix settings and the risk approval guard', () => {
+  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1215, routines: 260 });
 });
 
 function run(databaseUrl) {
@@ -31,6 +32,33 @@ test('migration replay verifies exact meeting-action identity and retained closu
   assert.match(source,/20261129010000_meeting_action_link_identity\.sql/);
   assert.match(source,/'tests', 'sql', 'meeting_action_link_identity\.sql'/);
   assert.match(fs.readFileSync(path.join(root,'tests/sql/meeting_action_link_identity.sql'),'utf8'),/rollback;/i);
+});
+
+test('migration replay runs the exact risk command fixture after inventory and restores its CI caller compatibility',()=>{
+  const source=fs.readFileSync(replay,'utf8');
+  const fixture=fs.readFileSync(path.join(root,'outputs','AURIS360-risk-approval-staging-verify-20261210.sql'),'utf8');
+  const begin=source.indexOf('function buildRiskApprovalReplayFixture(');
+  const end=source.indexOf('\nconst databaseUrl',begin);
+  assert.ok(begin>=0&&end>begin);
+  const build=vm.runInNewContext('('+source.slice(begin,end).trim()+')');
+  const generated=build(fixture);
+  const originalBegin=/^begin;[ \t]*\r?$/im.exec(fixture);
+  const insertAt=originalBegin.index+originalBegin[0].length;
+  const compatibilityLength=generated.length-fixture.length;
+  assert.equal(generated.slice(0,insertAt)+generated.slice(insertAt+compatibilityLength),fixture,'The live-verified SQL is unchanged apart from caller setup immediately after BEGIN');
+  const compatibility=generated.slice(insertAt,insertAt+compatibilityLength);
+  assert.match(compatibility,/alter table auth\.users/i);
+  assert.match(compatibility,/request\.jwt\.claim\.sub/);
+  assert.match(compatibility,/grant usage on schema public,auth to authenticated/i);
+  assert.doesNotMatch(compatibility,/alter\s+table\s+public\.|disable\s+trigger|drop\s+(policy|trigger)|commit\s*;/i);
+  assert.match(generated,/rollback;\s*$/i);
+  assert.throws(()=>build(fixture.replace(/^begin;/im,'')),/BEGIN/);
+  assert.throws(()=>build(fixture.replace(/rollback;\s*$/i,'commit;')),/ROLLBACK/);
+  const execution=source.indexOf('input: buildRiskApprovalReplayFixture(');
+  assert.ok(execution>source.indexOf('if (drift.length)'));
+  assert.ok(execution<source.indexOf("'inspection_follow_up.sql'"));
+  assert.match(source,/if \(riskState\(\) !== riskBefore\) fail/);
+  for(const restored of ['auth_uid','auth_role','auth_columns','schema_acls','auth_routine_acls','table_acls','public_policy_count','fixture_policies','row_counts'])assert.ok(source.includes("'"+restored+"'"),'Rollback checks restore '+restored);
 });
 
 test('accepts only the named disposable local replay database', () => {

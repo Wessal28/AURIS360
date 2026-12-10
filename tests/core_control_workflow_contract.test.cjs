@@ -91,7 +91,7 @@ assert.match(functionSource('mapEditorWorkflow'), /coreWorkflowRequireTransition
 assert.match(functionSource('mapEditorCommit'), /map_activity_log[\s\S]*mapAudit[\s\S]*mapQueueActionNotice/);
 assert.match(functionSource('evSave'), /source_module:['"]event['"][\s\S]*source_id:savedId/);
 assert.match(functionSource('auditSave'), /source_module:['"]inspection['"][\s\S]*source_id:savedId/);
-assert.match(functionSource('raApproveCurrent'), /raCloseApprovalRequest\(['"]approved['"]\)[\s\S]*raAudit\(['"]approve['"][\s\S]*raQueueStatusNotice/);
-assert.match(functionSource('raRejectCurrent'), /raCloseApprovalRequest\(['"]rejected['"]\)[\s\S]*raAudit\(['"]reject['"][\s\S]*raQueueStatusNotice/);
+assert.match(functionSource('raApproveCurrent'), /raWorkflowCommand\(['"]approve['"][\s\S]*raApplyWorkflowRecord\(result.record\)[\s\S]*raQueueStatusNotice/);
+assert.match(functionSource('raRejectCurrent'), /raWorkflowCommand\(['"]reject['"][\s\S]*raApplyWorkflowRecord\(result.record\)[\s\S]*raQueueStatusNotice/);
 
 console.log('Core Control workflow contract passed (14 allowed, 8 blocked transitions; audit, notification and action-link evidence).');

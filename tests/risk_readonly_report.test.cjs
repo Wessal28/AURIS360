@@ -13,6 +13,9 @@ const context=vm.createContext({
   raSummariseRows:row=>({rows:row.rows,initialLevel:'High',initialScore:12,residualLevel:'Low',residualScore:2}),
   raRiskBadge:(level,score)=>'<strong>'+level+' '+score+'</strong>'
 });
+vm.runInContext(fs.readFileSync('auris-risk-library.js','utf8'),context);
+const displayStart=core.indexOf('function raDisplaySummary(');
+vm.runInContext(core.slice(displayStart,core.indexOf('\n',displayStart)),context);
 vm.runInContext(core.slice(start,end),context);
 
 test('risk report shows saved hazards and controls as read-only escaped content',()=>{

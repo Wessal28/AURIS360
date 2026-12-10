@@ -527,16 +527,32 @@ async function main() {
   const matrix = { version: 1, kind: 'matrix', name: 'QA completion matrix', severity: ['Negligible','Minor','Moderate','Major','Extreme'], likelihood: ['Rare','Unlikely','Possible','Likely','Almost Certain'], cells: [['Very Low','Very Low','Low','Low','Medium'],['Very Low','Low','Low','Medium','High'],['Low','Low','Medium','High','High'],['Low','Medium','High','High','Very High'],['Medium','High','High','Very High','Very High']] };
   const photo = { data: 'data:image/jpeg;base64,' + fs.readFileSync(path.join(root, 'tests/fixtures/qa-attendance.jpg')).toString('base64'), name: 'qa-attendance.jpg', uploaded_by: profile.id };
   async function completionProbe(table, title, field, value, extra) {
-    const found = await rest(`${table}?select=id&${companyFilter}&title=eq.${encodeURIComponent(title)}&limit=2`);
+    const riskProbe = table === 'risk_assessments';
+    if (riskProbe && (title !== 'QA Improvement 260910 matrix snapshot fixture' || field !== 'risk_matrix_snapshot')) fail('Risk command probe must use the exact synthetic matrix fixture.');
+    const found = await rest(`${table}?select=${riskProbe ? 'id,updated_at' : 'id'}&${companyFilter}&title=eq.${encodeURIComponent(title)}&limit=2`);
     if (!Array.isArray(found) || found.length > 1) fail(`Ambiguous synthetic ${table} fixture.`);
     const body = {company_id: profile.company_id, title, status: 'draft', ...extra, [field]: value};
     const resource = table + (found.length ? `?id=eq.${encodeURIComponent(found[0].id)}&${companyFilter}` : '');
-    const saved = await jsonRequest(`${base}/rest/v1/${resource}`, {method: found.length ? 'PATCH' : 'POST', headers: {...headers, 'Content-Type':'application/json', Prefer:'return=representation'}, body:JSON.stringify(body)});
+    let saved;
+    if (riskProbe) {
+      const previous = found[0] || null;
+      if (previous && (!previous.id || !Object.prototype.hasOwnProperty.call(previous, 'updated_at') || previous.updated_at === undefined)) fail('Synthetic risk fixture is missing its exact update token.');
+      const payload = {...body, company_id: profile.company_id, title};
+      delete payload.status;
+      let confirmed = await jsonRequest(`${base}/rest/v1/rpc/risk_assessment_command`, {method:'POST', headers:{...headers, 'Content-Type':'application/json'}, body:JSON.stringify({p_company_id:profile.company_id, p_table:'risk_assessments', p_id:previous ? previous.id : null, p_expected_updated_at:previous ? previous.updated_at : null, p_command:'save', p_body:payload, p_reason:'Fictional staging risk-matrix persistence probe'})});
+      if (Array.isArray(confirmed) && confirmed.length === 1) confirmed = confirmed[0];
+      const record = confirmed?.record;
+      if (confirmed?.command !== 'save' || !record?.id || record.company_id !== profile.company_id || record.title !== title || record.status !== 'draft' || !record.updated_at || previous && record.id !== previous.id) fail('Risk command did not confirm the exact synthetic Draft fixture.');
+      saved = [record];
+    } else {
+      saved = await jsonRequest(`${base}/rest/v1/${resource}`, {method: found.length ? 'PATCH' : 'POST', headers: {...headers, 'Content-Type':'application/json', Prefer:'return=representation'}, body:JSON.stringify(body)});
+    }
     if (!Array.isArray(saved) || saved.length !== 1 || saved[0].company_id !== profile.company_id) fail(`Synthetic ${table} save was not confirmed.`);
     const fetched = await rest(`${table}?select=id,company_id,${field}&id=eq.${encodeURIComponent(saved[0].id)}&${companyFilter}&limit=1`);
+    if (riskProbe && (!Array.isArray(fetched) || fetched.length !== 1 || fetched[0].id !== saved[0].id || fetched[0].company_id !== profile.company_id)) fail('Synthetic risk command readback returned a different fixture.');
     const assert = require('node:assert/strict');
     assert.deepEqual(fetched[0]?.[field], value, `${table}.${field} did not survive reload`);
-    checks.push({label:`Completion ${table}.${field} authenticated round trip`,accessible:true,record_id:saved[0].id});
+    checks.push({label:`Completion ${table}.${field} authenticated round trip`,accessible:true,record_id:saved[0].id,...(riskProbe ? {operation:'risk_assessment_command save and exact Draft readback'} : {})});
   }
   await completionProbe('toolbox_talks', 'QA Improvement 260910 attendance fixture', 'attendance_photo', photo, {talk_date:'2026-09-13', presenter:'Synthetic QA', topic_category:'safety_general'});
   await completionProbe('documents', 'QA Improvement 260910 matrix fixture', 'template_definition', matrix, {document_type:'risk_assessment',doc_type:'risk_assessment',category:'Company Risk Matrix',approval_status:'draft'});
