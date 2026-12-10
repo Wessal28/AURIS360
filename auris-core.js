@@ -22219,6 +22219,11 @@ async function conDeleteFromList(id){
 }
 
 // Contractor assessments load with the Contractor Management workspace.
+function contractorAssessmentPending(){toast('Contractor assessments are still loading. If loading failed, use Retry on the workspace message.',false);}
+function cpaLoad(){contractorAssessmentPending();return Promise.resolve();}
+function cpaNew(){contractorAssessmentPending();}
+function cevLoad(){contractorAssessmentPending();return Promise.resolve();}
+function cevNew(){contractorAssessmentPending();}
 
 // -- AUTHORISATION TO WORK -----------------------------------------------------
 async function catwAddPerson(){

@@ -2,6 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const core=fs.readFileSync('auris-core.js','utf8')+'\n'+fs.readFileSync('contractor-assessment-workspace.js','utf8');
 function between(start,end){const a=core.indexOf(start),b=core.indexOf(end,a);assert.ok(a>=0&&b>a);return core.slice(a,b);}
+test('static contractor assessment actions recover safely before their first lazy asset loads',async()=>{
+  const messages=[],c={toast:message=>messages.push(message),Promise};vm.createContext(c);
+  vm.runInContext(between('// Contractor assessments load','// -- AUTHORISATION TO WORK'),c);
+  await c.cpaLoad();c.cpaNew();await c.cevLoad();c.cevNew();assert.equal(messages.length,4);
+  const waiting=c.cpaLoad;vm.runInContext(fs.readFileSync('contractor-assessment-workspace.js','utf8'),c);assert.notEqual(c.cpaLoad,waiting);
+});
 function assessment(){
   const nodes={},writes=[],messages=[];
   const node=(value='')=>({value,checked:false,textContent:'',style:{},after(){}});
