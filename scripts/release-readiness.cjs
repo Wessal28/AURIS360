@@ -107,6 +107,8 @@ const testFiles = [
   'tests/fleet_review_fixture_privacy.test.cjs',
   'tests/fleet_review_staging.test.cjs',
   'tests/fleet_esg_entry.test.cjs',
+  'tests/hse_design_requirements_5_contract.test.cjs',
+  'tests/tool_inspection_record_lifecycle_contract.test.cjs',
   'tests/asset_report_integration.test.cjs',
   'tests/chemical_row_controls.test.cjs',
   'tests/legal_assessment_viewer.test.cjs',
