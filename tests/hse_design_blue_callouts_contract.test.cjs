@@ -19,18 +19,18 @@ test('Fleet owns vehicles and Tools does not expose a duplicate Vehicles workspa
 test('inspection and ERT selectors use selected-company people only', () => {
   assert.match(core, /function tenantPeople\(\)/);
   assert.match(core, /function fillPersonSelect[\s\S]*?tenantPeople\(\)\.map/);
-  assert.match(core, /Select inspector[\s\S]*?tenantPeople\(\)\.forEach/);
+  assert.match(toolsJs, /Select inspector[\s\S]*?\/people\?select=id,company_id,first_name,last_name,status&company_id=eq\./);
 });
 
 test('failed equipment inspections use an allowed MAP source and preserve the saved result', () => {
-  assert.doesNotMatch(core, /source_module:'tools'/);
-  assert.match(core, /source_module:'inspection'/);
-  assert.match(core, /Inspection saved\. The MAP follow-up could not be created/);
+  assert.doesNotMatch(toolsJs, /source_module:'tools'/);
+  assert.match(toolsJs, /source_module:'manual',source_type:'other',source_id:row\.id/);
+  assert.match(toolsJs, /Inspection saved; optional follow-up or refresh needs attention/);
 });
 
 test('inspection back navigation restores the actual originating tools tab', () => {
-  assert.match(core, /activeToolsTab[\s\S]*?activeToolsTab==='register'\?'register':'inspection'/);
-  assert.match(core, /function toolsInspFormBack\(\)[\s\S]*?teuSwitch\(target\)/);
+  assert.match(core, /function toolsInspFormBack\(\).*toolsWorkflow\(\)\.inspectionBack/);
+  assert.match(toolsJs, /function toolsInspFormBackImpl\(\)[\s\S]*?requestEditorClose\(toolsInspectionEditor\)/);
 });
 
 test('issue equipment actions use standard icon buttons', () => {
@@ -39,7 +39,7 @@ test('issue equipment actions use standard icon buttons', () => {
 });
 
 test('RCD records have a dedicated form and printed registers use the company logo header', () => {
-  for (const label of ['Distribution board reference','RCD rating','Circuit protected']) assert.match(core, new RegExp(label));
+  for (const label of ['Distribution board reference','RCD rating','Circuit protected']) assert.match(toolsJs, new RegExp(label));
   assert.match(core, /function toolsSaveRCDAsset/);
   assert.match(core, /function toolsPrintCurrentView[\s\S]*?RCD Monthly Testing Register/);
   assert.match(core, /function printRegisterView[\s\S]*?aurisHeader/);

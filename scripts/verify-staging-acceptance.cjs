@@ -185,7 +185,7 @@ async function main() {
   }
   for(const fileName of ['auris-tools-records.js','auris-tools-records.css']){
     const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
-    requireMarkers(source,fileName,fileName.endsWith('.js')?['toolsOpenLinkedRecord','assertSession']:['equipment-window','equipment-fields']);
+    requireMarkers(source,fileName,fileName.endsWith('.js')?['toolsOpenLinkedRecord','assertSession','AurisToolsRecords','beginIntent','assertView','beginEditor']:['equipment-window','equipment-fields']);
     assetSources.set(fileName,source);
   }
   for (const fileName of ['auris-work-schedule-workspace.js','auris-work-schedule-workspace.css','auris-work-gantt.js','auris-work-gantt.css']) {
@@ -223,14 +223,18 @@ async function main() {
     requireMarkers(source, fileName, markers);
     assetSources.set(fileName, source);
   }
-  for (const [fileName, marker] of [['tools-print-reports.js', 'AurisToolsPrint'], ['fleet-print-reports.js', 'AurisFleetPrint'], ['module-print-catalogue.js','AurisPrintCatalogue'], ['operational-print-catalogue.js',"register('events'"], ['specialist-print-catalogue.js',"register('ohealth'"], ['governance-print-catalogue.js',"register('settings'"], ['platform-print-catalogue.js',"register('dashboard'"]]) {
-    const source = await responseText(deployedAssetUrl(appHtml, preview, fileName), { headers: previewHeaders })
+  for (const [fileName, marker] of [['tools-equipment-upgrade.js', 'AurisToolsWorkflow'], ['tools-print-reports.js', 'AurisToolsPrint'], ['fleet-print-reports.js', 'AurisFleetPrint'], ['module-print-catalogue.js','AurisPrintCatalogue'], ['operational-print-catalogue.js',"register('events'"], ['specialist-print-catalogue.js',"register('ohealth'"], ['governance-print-catalogue.js',"register('settings'"], ['platform-print-catalogue.js',"register('dashboard'"]]) {
+    const url = ['tools-equipment-upgrade.js','tools-print-reports.js'].includes(fileName)
+      ? deployedLazyAssetUrl({registrySource:assetSources.get('auris-module-registry.js'),extractionSource:assetSources.get('auris-module-extraction.js'),base:preview,moduleKey:'tools',fileName,requiredVersion:'tools-review-20261212-1'})
+      : deployedAssetUrl(appHtml, preview, fileName);
+    const source = await responseText(url, { headers: previewHeaders })
       .catch((error) => fail(`${fileName} deployment verification failed (${error.message}).`));
     requireMarkers(source, fileName, [marker]);
     assetSources.set(fileName, source);
   }
 
   requireMarkers(assetSources.get('module-print-catalogue.js'),'PPE captured report scopes',['scopeHeading','data-ppe-report-summary']);
+  requireMarkers(assetSources.get('tools-print-reports.js'),'Tools captured report scopes',['AurisToolsPrint','data-tools-report-summary']);
   const functionalViews = [
     ['Executive Dashboard', 'auris-core.js', ['async function loadExecutive()', 'No open incidents']],
     ['Objective and KPI definition editor', 'kpi-definition-editor.js', ['function openObjModal(', 'async function kpiSaveObjective(', 'function openKpiAddModal(', 'async function kpiSaveKPI(', 'function kpiDefinitionCheckContext(']],
@@ -295,7 +299,7 @@ async function main() {
     "version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount'
   ]);
   requireMarkers(assetSources.get('auris-tools-list-workspace.js'), 'Tools & Equipment list workspace', [
-    "version:'1.1.0'", 'assertSession', 'inspectionFor:inspectionFor', 'project:project', 'mount:mount'
+    "version:'1.1.0'", 'assertSession', 'inspectionFor:inspectionFor', 'project:project', 'mount:mount', 'describe:describe', 'readiness:readiness', 'restriction:restriction', 'custody:custody', 'dateText:dateText', 'resultLabel:resultLabel', 'checklist:checklist'
   ]);
   requireMarkers(assetSources.get('auris-audit-list-workspace.js'), 'Audits & Inspections list workspace', [
     "version:'1.0.0'", 'assertSession', 'scoreSummary:scoreSummary', 'project:project', 'mount:mount'
@@ -607,6 +611,10 @@ async function main() {
   const fleetReview = await require('./verify-fleet-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','fleet-review-staging.json')});
   if(!['passed','passed_with_limitations'].includes(fleetReview.status)||fleetReview.cleanup.status!=='not_required'||fleetReview.cleanup.remaining.length||!fleetReview.checks.every(check=>check.read_only===true))fail(fleetReview.error||'Fleet read-only prerequisite verification failed.');
   checks.push({label:'Fleet authenticated read-only prerequisites',accessible:true,read_only:true,checks:fleetReview.checks.length,mutation_scope:fleetReview.mutation_scope,limitations:fleetReview.limitations});
+
+  const toolsReview = await require('./verify-tools-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','tools-review-staging.json')});
+  if(!['passed','passed_with_limitations'].includes(toolsReview.status)||toolsReview.cleanup.status!=='not_required'||toolsReview.cleanup.remaining.length||!toolsReview.checks.every(check=>check.read_only===true))fail(toolsReview.error||'Tools read-only prerequisite verification failed.');
+  checks.push({label:'Tools authenticated read-only prerequisites',accessible:true,read_only:true,checks:toolsReview.checks.length,mutation_scope:toolsReview.mutation_scope,limitations:toolsReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 

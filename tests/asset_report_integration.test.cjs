@@ -16,8 +16,9 @@ test('saved asset printing reports unavailable builders and fresh read errors wi
 });
 
 test('asset readers and lazy loaders route to the intended saved reports',()=>{
- assert.match(core,/assetPrintSaved\('tools','inspection',x.id\)/);
- assert.match(core,/assetPrintSaved\('tools','record',x.id\)/);
+ const toolsRecords=fs.readFileSync('auris-tools-records.js','utf8');
+ assert.ok(toolsRecords.includes('AurisToolsPrint?.inspection(row.id)'));
+ assert.ok(toolsRecords.includes('AurisToolsPrint?.record(asset.id,ticket.context)'));
  assert.equal(/function fleetOpenInspectionRecord\(id\)\{return fleetInspectionRecordWindow\(id\);\}/.test(core),true,'Fleet inspection View delegates to the fresh saved-record route');
  assert.match(core,/assetPrintSaved\('fleet','service',service.id,vehicle.id\)/);
  const registry=fs.readFileSync('auris-module-registry.js','utf8'),index=fs.readFileSync('index.html','utf8');
@@ -26,6 +27,18 @@ test('asset readers and lazy loaders route to the intended saved reports',()=>{
   assert.match(entry,/module-report-preview.js/);assert.ok(entry.includes(key+'-print-reports.js'));assert.ok(index.includes('href="'+key+'-print-reports.js?'));
  }
  assert.match(index,/id="fleet-print-btn"[^\n]+Print preview \/ reports/);
+});
+
+test('Tools saved record print buttons use the exact fresh identity and reject a stale company',async()=>{
+ const{runtime,ids}=require('./helpers/tools_review_runtime.cjs');
+ for(const kind of['record','inspection']){
+  const h=runtime(),calls=[];try{
+   await h.load();h.c.AurisToolsPrint[kind]=id=>{calls.push(id);return Promise.resolve('saved preview');};
+   if(kind==='inspection')await h.c.toolsInspectionRecordWindow(ids.inspection);else await h.c.toolsRecordWindow(ids.equipment,'view');
+   const button=h.get('[data-equipment-print]');assert.equal(!!button,true);await button.trigger('click');assert.deepEqual(calls,[kind==='inspection'?ids.inspection:ids.equipment]);
+   h.state.companyId='another-company';await assert.rejects(button.trigger('click'),/company|account|changed/i);assert.equal(calls.length,1);assert.equal(h.requests.some(r=>['POST','PATCH','DELETE'].includes(r.request.m)),false);
+  }finally{h.dispose();}
+ }
 });
 
 test('Fleet saved inspection printing uses the guarded current drawer and exact saved inspection ID',async()=>{

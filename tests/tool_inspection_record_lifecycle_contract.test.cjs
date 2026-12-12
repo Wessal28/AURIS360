@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const {runtime,ids,inspection}=require('./helpers/tools_review_runtime.cjs');
 
 const root=path.resolve(__dirname,'..');
 const core=fs.readFileSync(path.join(root,'auris-core.js'),'utf8');
@@ -13,16 +14,15 @@ test('equipment inspection register exposes active, archived and all record view
   assert.match(html,/id="tools-insp-status-filter"/);
   assert.match(html,/value="active">Active records/);
   assert.match(html,/value="archived">Archived records/);
-  assert.match(core,/statusMatches=status==='all'\|\|recordStatus===status/);
+  assert.equal(/statusMatches=status==='all'\|\|recordStatus===status/.test(core),true);
 });
 
-test('inspection removal follows archive-first lifecycle',()=>{
-  assert.match(core,/async function toolsArchiveInspection\(id\)/);
-  assert.match(core,/archive_reason:String\(reason\)\.trim\(\)/);
-  assert.match(core,/async function toolsDeleteInspectionPermanently\(id\)/);
-  assert.match(core,/Archive the inspection before permanently deleting it/);
-  assert.match(core,/appConfirmDelete\('archived equipment inspection'/);
-  assert.match(core,/status=eq\.archived/);
+test('inspection removal follows the actual archive-first lifecycle and retains exact source evidence',async()=>{
+  const h=runtime({prompt:async()=> '  Fictional duplicate  '});try{await h.load();await h.c.teuSwitch('pre-use-inspection');await h.c.toolsDeleteInspectionPermanently(ids.inspection);assert.equal(h.requests.some(call=>call.request.m==='DELETE'),false);await h.c.toolsArchiveInspection(ids.inspection);const patch=h.requests.find(call=>call.request.m==='PATCH'&&call.path.startsWith('/tool_inspections?'));assert.equal(!!patch,true);assert.equal(patch.path.includes('id=eq.'+ids.inspection),true);assert.equal(patch.path.includes('company_id=eq.company-a'),true);assert.equal(patch.request.p,'return=representation');assert.equal(patch.request.b.status,'archived');assert.equal(patch.request.b.archive_reason,'Fictional duplicate');assert.equal(h.data.tool_inspections[0].id,ids.inspection);assert.equal(h.data.tool_inspections[0].tool_id,ids.equipment);assert.equal(h.c.toolsCurrentSection,'inspection');assert.equal(h.get('#tools-insp-list').textContent.includes(h.data.tools_register[0].name),false);h.get('#tools-insp-status-filter').value='archived';h.c.toolsRenderInspections();assert.equal(h.get('#tools-insp-list').textContent.includes(h.data.tools_register[0].name),true);}finally{h.dispose();}
+});
+
+test('administrator permanent deletion confirms the exact archived inspection and company',async()=>{
+  const h=runtime({inspection:{status:'archived',archive_reason:'Fictional duplicate',archived_at:'2026-12-10T10:00:00Z'}});try{await h.load();await h.c.teuSwitch('pre-use-inspection');await h.c.toolsDeleteInspectionPermanently(ids.inspection);assert.equal(h.requests.some(call=>call.request.m==='DELETE'),false,'Manager is not a permanent-delete administrator');h.state.role='admin';await h.c.toolsDeleteInspectionPermanently(ids.inspection);const deleted=h.requests.find(call=>call.request.m==='DELETE');assert.equal(!!deleted,true);assert.equal(deleted.path.includes('id=eq.'+ids.inspection),true);assert.equal(deleted.path.includes('company_id=eq.company-a'),true);assert.equal(deleted.path.includes('status=eq.archived'),true);assert.equal(deleted.request.p,'return=representation');assert.equal(h.data.tool_inspections.length,0);}finally{h.dispose();}
 });
 
 test('only administrator roles receive permanent-delete UI access',()=>{
@@ -32,17 +32,9 @@ test('only administrator roles receive permanent-delete UI access',()=>{
   assert.doesNotMatch(helper,/supervisor|auditor|inspector/);
 });
 
-test('Tools due reads exclude archives while Fleet monthly freshness and retained restriction evidence stay independent',()=>{
-  for(const [begin,end] of [
-    ['async function toolsLoadRegister(', 'function toolsFilterRegister('],
-    ['async function toolsOpenEquipmentDetailLegacy(', 'function toolsNew('],
-    ['async function toolsLoadLiftingAccessories(', 'function toolsMiniMetric('],
-    ['async function toolsLoadRCD(', 'function toolsRCDPrintShell('],
-    ['async function toolsLoadVehicles(', 'function toolsNewVehicle(']
-  ]){
-    const start=core.indexOf(begin),finish=core.indexOf(end,start);assert.equal(start>=0&&finish>start,true,begin);
-    assert.equal(/\/tool_inspections\?[^\n]*status=eq\.active/.test(core.slice(start,finish)),true,begin+' retains its active-only operational inspection read');
-  }
+test('Tools active display and archived failure evidence stay independent, alongside the unchanged Fleet monthly contract',async()=>{
+  const activeCheck=inspection({inspection_date:'2026-12-10',next_inspection_date:'2027-01-10',overall_result:'pass'}),failedCheck=inspection({id:'f2600000-0000-4000-8000-000000000092',inspection_date:'2026-11-01',created_at:'2026-11-01T09:00:00Z',overall_result:'fail',status:'archived',archived_at:'2026-11-02T09:00:00Z',tools_failure_requires_release:true,tools_failure_recorded_at:'2026-11-01T09:00:00Z'}),h=runtime({data:{tool_inspections:[activeCheck,failedCheck]}});
+  try{await h.load();assert.equal(h.c.toolsLastInspectionByTool[ids.equipment].id,activeCheck.id);assert.equal(h.c.toolsReadinessInspections.length,2);assert.match(h.c.teuReadinessSummary(ids.equipment).reason,/recorded inspection failure/i);const historyRequest=h.requests.find(call=>call.path.startsWith('/tool_inspections?select=*'));assert.equal(historyRequest.path.includes('status=eq.active'),false,'Readiness must retain archived failure evidence');h.data.tool_inspections=[failedCheck];await h.load();assert.equal(h.c.toolsInspectionState(h.c.toolsAllData[0],new Date()).key,'never');assert.match(h.c.teuReadinessSummary(ids.equipment).reason,/recorded inspection failure/i);}finally{h.dispose();}
   const start=core.indexOf('async function loadFleet('),finish=core.indexOf('function fleetRender(',start),loader=core.slice(start,finish);
   assert.equal(/read\('inspections','\/tool_inspections\?select=\*&order=/.test(loader),true,'Fleet loads all saved inspection evidence for restriction history');
   assert.equal(/status=eq\.active/.test(loader),false,'An archive filter must not discard unresolved Fleet failure evidence');

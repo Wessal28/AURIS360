@@ -1,38 +1,47 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../auris-tools-records.js'),'utf8');
-function runtime(overrides={}){
-  const current={companyId:'co-a',userId:'user',role:'manager'};
-  const ctx={URL,URLSearchParams,location:{search:''},escH:v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),AurisToolsListWorkspace:{session:()=>current,assertSession:expected=>{if(expected.companyId!==current.companyId)throw Error('Company changed');}},api:async()=>[],isMgr:()=>true,...overrides};
-  vm.createContext(ctx);vm.runInContext(source,ctx);return {ctx,current};
-}
-test('history requests are scoped to equipment and company and reject foreign rows',async()=>{
-  const calls=[],{ctx,current}=runtime({api:async url=>{calls.push(url);return [{id:'a',company_id:'co-a',tool_id:'eq',equipment_id:'eq'},{id:'b',company_id:'other',tool_id:'eq',equipment_id:'eq'},{id:'c',company_id:'co-a',tool_id:'other',equipment_id:'other'}];}});
-  const results=await ctx.toolsReadHistory({id:'eq'},current);
-  assert.equal(results.length,5);assert.ok(results.every(r=>r.rows.length===1&&r.rows[0].id==='a'));
-  assert.ok(calls.every(url=>url.includes('company_id=eq.co-a')&&url.includes('=eq.eq')));
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {runtime,equipment,inspection,ids,copy}=require('./helpers/tools_review_runtime.cjs');
+function fixture(t,options){const h=runtime(options);t.after(()=>h.dispose());return h;}
+async function tickUntil(check,label){for(let i=0;i<30;i++){if(check())return;await new Promise(resolve=>setImmediate(resolve));}assert.fail(label);}
+function writes(h){return h.requests.filter(x=>x.request.m&&x.request.m!=='GET');}
+async function ready(h){await h.load();await h.c.teuSwitch('equipment-register');}
+test('history reads use exact equipment/company and reject malformed tenant or parent responses',async t=>{
+ const h=fixture(t,{api:async(path,_request,next)=>path.startsWith('/equipment_')||path.startsWith('/tool_inspections?')?[{id:'foreign',company_id:'other-company',tool_id:ids.equipment,equipment_id:ids.equipment}]:next(path)}),ticket=h.c.AurisToolsRecords.beginIntent();
+ const rows=await h.c.toolsReadHistory(equipment(),ticket.context,ticket);assert.equal(rows.length,6);assert.ok(rows.every(row=>row.error&&row.rows.length===0));assert.ok(h.requests.every(row=>row.path.includes('company_id=eq.company-a')&&row.path.includes('=eq.'+ids.equipment)));assert.equal(writes(h).length,0);
 });
-test('partial failures are distinguished from empty history',async()=>{
-  const {ctx,current}=runtime({api:async url=>{if(url.includes('equipment_movements'))throw Error('offline');return [];}});
-  const results=await ctx.toolsReadHistory({id:'eq'},current);
-  assert.match(ctx.toolsHistoryHtml(results[2]),/could not be loaded/);assert.doesNotMatch(ctx.toolsHistoryHtml(results[2]),/No records/);
-  assert.match(ctx.toolsHistoryHtml(results[0]),/No records/);
+test('partial failure, denied source, loaded empty and truncated history stay distinct',async t=>{
+ const h=fixture(t,{api:async(path,request,next)=>{if(path.startsWith('/equipment_movements?'))throw Error('Fictional unavailable history');return next(path,request);}}),ticket=h.c.AurisToolsRecords.beginIntent(),rows=await h.c.toolsReadHistory(equipment(),ticket.context,ticket),movement=rows.find(row=>row.info.name==='movements'),defect=rows.find(row=>row.info.name==='defects');
+ assert.match(h.c.toolsHistoryHtml(movement),/History unavailable/);assert.doesNotMatch(h.c.toolsHistoryHtml(movement),/No saved records/);assert.match(h.c.toolsHistoryHtml(defect),/No saved records/);
+ h.state.blocked.add('tools.assurance.view');const fresh=h.c.AurisToolsRecords.beginIntent(),spec=h.c.TOOLS_RECORD_HISTORY.find(row=>row.name==='assurance'),denied=await h.c.toolsReadHistorySource(spec,equipment(),fresh.context,fresh);assert.equal(denied.denied,true);assert.match(h.c.toolsHistoryHtml(denied),/Not accessible/);assert.doesNotMatch(h.c.toolsHistoryHtml(denied),/No saved records/);
+ h.data.equipment_defects=Array.from({length:501},(_,i)=>({id:'history-'+i,company_id:'company-a',equipment_id:ids.equipment,status:'closed'}));const limited=await h.c.toolsReadHistorySource(h.c.TOOLS_RECORD_HISTORY.find(row=>row.name==='defects'),equipment(),fresh.context,fresh);assert.equal(limited.limited,true);assert.equal(limited.rows.length,500);assert.match(h.c.toolsHistoryHtml(limited),/Latest 500/);
 });
-test('company changes during history loading prevent rendering',async()=>{
-  const {ctx,current}=runtime();const expected={...current};ctx.api=async()=>{current.companyId='co-b';return [];};
-  await assert.rejects(ctx.toolsReadHistory({id:'eq'},expected),/Company changed/);
+test('company and effective permission changes invalidate in-flight history',async t=>{
+ for(const change of [h=>{h.state.companyId='other-company';},h=>h.state.blocked.add('tools.edit')]){
+  let h;h=fixture(t,{api:async(path,request,next)=>{change(h);return next(path,request);}});const ticket=h.c.AurisToolsRecords.beginIntent();await assert.rejects(h.c.toolsReadHistory(equipment(),ticket.context,ticket),/access changed|changed|Sign in/);
+ }
 });
-test('evidence links allow HTTPS only and preserve plain references safely',()=>{
-  const {ctx}=runtime();for(const value of ['javascript:alert(1)','data:text/html,test','https://user:pass@example.com','//example.com','MSB 001'])assert.equal(ctx.toolsEvidenceHref(value),'');
-  assert.equal(ctx.toolsEvidenceHref('https://example.com/cert.pdf'),'https://example.com/cert.pdf');
-  const html=ctx.toolsHistoryHtml({info:ctx.TOOLS_RECORD_HISTORY[1],rows:[{evidence_reference:'<script>alert(1)</script>'}]});assert.doesNotMatch(html,/<script>/);assert.match(html,/&lt;script>/);
+test('record text is escaped and evidence links permit only plain HTTPS',t=>{
+ const h=fixture(t);for(const value of ['javascript:alert(1)','data:text/html,test','https://user:pass@example.test','//example.test','CERT 001'])assert.equal(h.c.toolsEvidenceHref(value),'');assert.equal(h.c.toolsEvidenceHref('https://example.test/cert.pdf'),'https://example.test/cert.pdf');
+ const html=h.c.toolsRecordFields({notes:'<script>alert(1)</script>'},[['notes','Notes']]);assert.doesNotMatch(html,/<script>/);assert.match(html,/&lt;script&gt;/);
 });
-test('unauthorised edit and foreign-company links cannot open editors',async()=>{
-  const {ctx}=runtime({location:{search:'?equipmentMode=edit'},isMgr:()=>false,api:async()=>[{id:'eq',company_id:'co-a'}]});
-  await assert.rejects(ctx.toolsOpenLinkedRecord({record:'eq',company:'co-b'}),/company/);
-  await assert.rejects(ctx.toolsOpenLinkedRecord({record:'eq',company:'co-a'}),/Manager access/);
+test('unauthorised edit and foreign-company links do not open an editor',async t=>{
+ const h=fixture(t);await ready(h);await assert.rejects(h.c.toolsOpenLinkedRecord({record:ids.equipment,company:'other-company',mode:'edit'}),/company/);h.state.role='employee';await assert.rejects(h.c.toolsOpenLinkedRecord({record:ids.equipment,company:'company-a',mode:'edit'}),/Manager access/);assert.equal(h.activeEditor(),null);assert.equal(writes(h).length,0);
 });
-test('view routing loads a read-only record without invoking an editor',async()=>{
-  const {ctx}=runtime({api:async url=>url.startsWith('/tools_register?')?[{id:'eq',company_id:'co-a',name:'Drill'}]:[]});
-  let viewed;ctx.toolsShowRecord=(row,current,history)=>{viewed={row,history};};ctx.toolsEdit=()=>assert.fail('view opened editor');
-  assert.equal(await ctx.toolsOpenLinkedRecord({record:'eq',company:'co-a'}),true);assert.equal(viewed.row.name,'Drill');assert.equal(viewed.history.length,5);
+test('View uses fresh exact rows, one read-only surface, and no new window or mutation',async t=>{
+ const h=fixture(t);await ready(h);const opened=[];h.c.open=(...args)=>opened.push(args);h.data.tools_register[0].name='Fresh saved tool';assert.equal(await h.c.toolsRecordWindow(ids.equipment,'view'),true);const host=h.get('#equipment-record');assert.ok(host);assert.match(host.textContent,/Fresh saved tool/);assert.equal(h.activeEditor(),null);assert.equal(h.doc.querySelectorAll('.equipment-overlay').filter(n=>n.isConnected).length,1);assert.equal(writes(h).length,0);assert.equal(opened.length,0);
+});
+test('saved checklist preview distinguishes blank, explicit N/A, pass alias and unknown without mutation',async t=>{
+ const raw=[{item:'Blank',result:'',note:'Saved unanswered note'},{item:'N/A',result:'na'},{item:'Pass alias',result:'pass'},{item:'Unknown',result:'legacy_response'},false],h=fixture(t,{inspection:{checklist_results:raw}});await ready(h);const before=JSON.stringify(h.data.tool_inspections[0].checklist_results);await h.c.toolsInspectionRecordWindow(ids.inspection);const text=h.get('#tools-inspection-detail-modal').textContent;assert.match(text,/Not checked/);assert.match(text,/N\/A/);assert.match(text,/Pass/);assert.match(text,/Recorded response not recognised: legacy_response/);assert.match(text,/Recorded response not recognised: false/);assert.equal(JSON.stringify(h.data.tool_inspections[0].checklist_results),before);assert.equal(writes(h).length,0);
+});
+test('nested inspection Edit Cancel restores selected inspection then asset tab and connected actions',async t=>{
+ const h=fixture(t);await ready(h);await h.c.toolsRecordWindow(ids.equipment,'view');await h.get('[data-tools-tab="inspections"]').trigger('click');const opener=h.get('[data-equipment-inspection]');opener.focus();await opener.trigger('click');await tickUntil(()=>h.get('#tools-inspection-detail-modal'),'exact inspection opens');assert.equal(h.get('#equipment-record'),null);const edit=h.get('[data-tools-inspection-edit]');edit.focus();await edit.trigger('click');await tickUntil(()=>h.activeEditor()?.host,'inspection editor attaches');assert.equal(h.get('#tools-inspection-detail-modal'),null);assert.equal(h.activeEditor().kind,'inspection');await h.c.toolsInspFormBack();await tickUntil(()=>h.get('#tools-inspection-detail-modal'),'Cancel returns saved inspection');h.flushFrames();assert.ok(h.doc.activeElement?.isConnected);assert.ok(h.doc.activeElement.hasAttribute('data-tools-inspection-edit'));await h.get('#tools-inspection-detail-modal [data-equipment-close]').trigger('click');await tickUntil(()=>h.get('#equipment-record'),'Close returns asset');h.flushFrames();assert.equal(h.c.AurisToolsRecords.current().tab,'inspections');assert.equal(h.doc.activeElement.getAttribute('data-equipment-inspection'),ids.inspection);assert.equal(writes(h).length,0);
+});
+test('failed child read retains connected parent and current retryable controls',async t=>{
+ let fail=false;const h=fixture(t,{api:async(path,request,next)=>{if(fail&&path.startsWith('/tool_inspections?')&&new URL(path,'https://example.test').searchParams.has('id'))throw Error('Fictional child read failure');return next(path,request);}});await ready(h);await h.c.toolsRecordWindow(ids.equipment,'view');await h.get('[data-tools-tab="inspections"]').trigger('click');const parent=h.get('#equipment-record'),button=h.get('[data-equipment-inspection]');button.focus();fail=true;await h.c.toolsInspectionRecordWindow(ids.inspection,{parent:h.c.AurisToolsRecords.snapshot()});assert.equal(h.get('#equipment-record'),parent);assert.ok(parent.isConnected);assert.equal(h.doc.activeElement,button);fail=false;await h.c.toolsInspectionRecordWindow(ids.inspection,{parent:h.c.AurisToolsRecords.snapshot()});assert.ok(h.get('#tools-inspection-detail-modal'));assert.equal(writes(h).length,0);
+});
+test('persistent editor clean Cancel hides host; dirty Keep retains inputs and invalidates old work',async t=>{
+ let discard=false;const h=fixture(t,{confirm:async()=>discard});await ready(h);const ui=h.c.AurisToolsRecords,host=h.doc.getElementById('tools-form');host.style.display='block';const state=ui.beginEditor('equipment');ui.attachEditor(state,host,{persistent:true,titleId:'tools-form3title'});const input=h.doc.getElementById('teq-name');input.value='Fictional retained draft';state.busy=true;const pending=state.ticket;assert.equal(await ui.requestEditorClose(state),false);assert.equal(input.value,'Fictional retained draft');assert.notEqual(state.ticket,pending);assert.throws(()=>ui.assertEditor(state,pending),/changed/);assert.equal(ui.settleEditor(state,pending),true);assert.equal(state.busy,false);assert.equal(state.uncertain,true);assert.equal(state.cancelledOutcome,true);discard=true;assert.equal(await ui.requestEditorClose(state),true);assert.equal(h.doc.getElementById('tools-form'),host);assert.equal(host.style.display,'none');assert.equal(ui.activeEditor(),null);
+});
+test('rapid module leave and return cancels old record work before queued observer delivery',async t=>{
+ let resolve,wait=false;const gate=new Promise(yes=>resolve=yes),h=fixture(t,{api:async(path,request,next)=>{if(wait&&path.startsWith('/tools_register?')&&new URL(path,'https://example.test').searchParams.has('id'))await gate;return next(path,request);}});await ready(h);wait=true;const opening=h.c.toolsRecordWindow(ids.equipment,'view');await new Promise(yes=>setImmediate(yes));const page=h.doc.getElementById('page-tools');page.classList.remove('active');page.classList.add('active');resolve();assert.equal(await opening,false);assert.equal(h.get('#equipment-record'),null);assert.equal(h.activeEditor(),null);
 });

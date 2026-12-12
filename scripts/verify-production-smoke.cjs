@@ -148,7 +148,9 @@ async function verifyProduction(options, evidence) {
   const lazyAssets = new Map([
     ['incident-management-upgrade.js', { moduleKey: 'events', requiredVersion: 'incident-ui-20261128-1' }],
     ['incident-record-reports.js', { moduleKey: 'events', requiredVersion: 'record-views-20261128-1' }],
-    ['inspection-print-reports.js', { moduleKey: 'inspection', requiredVersion: 'record-views-20261128-1' }]
+    ['inspection-print-reports.js', { moduleKey: 'inspection', requiredVersion: 'record-views-20261128-1' }],
+    ['tools-equipment-upgrade.js', { moduleKey: 'tools', requiredVersion: 'tools-review-20261212-1' }],
+    ['tools-print-reports.js', { moduleKey: 'tools', requiredVersion: 'tools-review-20261212-1' }]
   ]);
   const assets = [
     ['auris-module-registry.js', ["version:'2.2.0'", 'platformVersion:platformVersion', 'module.compatibility=freezeCompatibility']],
@@ -178,11 +180,14 @@ async function verifyProduction(options, evidence) {
     ['auris-permit-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount']],
     ['auris-risk-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'riskSummary:riskSummary', 'project:project', 'mount:mount']],
     ['auris-incident-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount']],
-    ['auris-tools-list-workspace.js', ["version:'1.1.0'", 'assertSession', 'inspectionFor:inspectionFor', 'project:project', 'mount:mount']],
+    ['auris-tools-list-workspace.js', ["version:'1.1.0'", 'assertSession', 'inspectionFor:inspectionFor', 'project:project', 'mount:mount', 'describe:describe', 'readiness:readiness', 'restriction:restriction', 'custody:custody', 'dateText:dateText', 'resultLabel:resultLabel', 'checklist:checklist']],
     ['auris-work-schedule-workspace.js', ['wsOpenRecordRequest', 'assertSession', 'project:project', 'mount:mount']],
     ['auris-work-schedule-workspace.css', ['ws-record-window', 'ws-record-fields']],
-    ['auris-tools-records.js', ['toolsOpenLinkedRecord', 'assertSession', 'toolsReadHistory']],
+    ['auris-tools-records.js', ['toolsOpenLinkedRecord', 'assertSession', 'toolsReadHistory', 'AurisToolsRecords', 'beginIntent:beginIntent', 'assertView:assertView', 'beginEditor:beginEditor']],
     ['auris-tools-records.css', ['equipment-window', 'equipment-fields']],
+    ['auris-module-extraction.js', ["version:'1.0.0'", 'prepare:prepare', 'isolateFailure:isolateFailure']],
+    ['tools-equipment-upgrade.js', ['AurisToolsWorkflow', 'teuReadinessSummary']],
+    ['tools-print-reports.js', ['AurisToolsPrint', 'data-tools-report-summary']],
     ['auris-emergency-records.js', ['emEqOpenRecordRequest','emEqAssertEditor']],
     ['auris-chemical-records.js', ['chemOpenRecordRequest','chemAssertEditor']],
     ['chemical-review-status.js', ['AurisChemicalStatus', 'provenance:provenance', 'evidence:evidence']],
@@ -230,7 +235,6 @@ async function verifyProduction(options, evidence) {
     ['auris-automation-centre.js', ["version:'1.0.0'", 'mount:mount', 'load:load', 'canManage:canManage']],
     ['auris-integration-engine.js', ["version:'1.5.0'", 'connection:connection', 'event:event', 'delivery:delivery', 'exportCsv:exportCsv', 'parseCsv:parseCsv', 'importPlan:importPlan', 'stagedImport:stagedImport', 'stagedReconciliation:stagedReconciliation', 'mappingProfile:mappingProfile', 'mappedImport:mappedImport', 'stagedMappedImport:stagedMappedImport', 'exchangeSchedule:exchangeSchedule', 'scheduledMappedImport:scheduledMappedImport', 'genericMappedRows:genericMappedRows']],
     ['auris-integration-centre.js', ["version:'1.4.0'", 'mount:mount', 'load:load', 'canManage:canManage', 'Governed recurring data intake', 'queue_data_exchange_run', 'Save schedule draft', 'Safe rollback']],
-    ['auris-module-extraction.js', ["version:'1.0.0'", 'prepare:prepare', 'isolateFailure:isolateFailure']],
     ['auris-extracted-module-adapters.js', ["version:'1.0.0'", 'contextFor:contextFor']],
     ['auris-core.js', ['AURIS_RUNTIME_CONFIG_READY', 'async function loadDash']],
     ['auris-navigation-trail.js', ['AurisNavigationTrail', 'handlePopState:handlePopState', 'back:back']],

@@ -15,8 +15,9 @@ const migration = read('supabase/migrations/20260824010000_requirements_5_rcd_fl
 
 test('RCD register separates devices from test instruments and supports make, DB reference and both print modes', () => {
   assert.match(core, /isTestInstrument=.*rcd/si);
-  assert.match(core, /rcda-make/);
-  assert.match(core, /distribution_board_reference/);
+  const toolsWorkflow=read('tools-equipment-upgrade.js');
+  assert.match(toolsWorkflow, /rcda-make/);
+  assert.match(toolsWorkflow, /distribution_board_reference/);
   assert.match(core, /function toolsPrintRCDHistory/);
   assert.match(core, /function toolsPrintRCDRegister/);
   assert.match(migration, /add column if not exists distribution_board_reference text/);
