@@ -72,9 +72,23 @@ do $$ begin
  exception when insufficient_privilege then null;end;
 end $$;
 
+-- Prepare valid PPE fixtures with the existing active administrator identity.
+-- Keep setup under the fixture maintenance owner; no table grants are widened.
+do $$
+declare previous_sub text:=current_setting('request.jwt.claim.sub',true);
+ previous_role text:=current_setting('request.jwt.claim.role',true);
+begin
+ perform set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',true);
+ perform set_config('request.jwt.claim.role','authenticated',true);
+ insert into public.ppe_catalogue(id,company_id,ppe_code,name,category,quantity_total,quantity_available,quantity_issued,quantity_condemned,created_by)
+ values('a0000000-0000-4000-8000-000000000004','a0000000-0000-4000-8000-000000000002','ACCESS-FIXTURE-HELMET','Helmet','head',1,1,0,0,'a0000000-0000-4000-8000-000000000001');
+ insert into public.ppe_issuance(company_id,ppe_id,ppe_name,person_id,employee_name,issued_date,quantity,status,condition_on_issue,created_by)
+ values('a0000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000004','Helmet','a0000000-0000-4000-8000-000000000003','Access Fixture',current_date,1,'active','new','a0000000-0000-4000-8000-000000000001');
+ perform set_config('request.jwt.claim.sub',coalesce(previous_sub,''),true);
+ perform set_config('request.jwt.claim.role',coalesce(previous_role,''),true);
+end $$;
 select set_config('request.jwt.claim.sub','',true);
 update public.profiles set permissions='{"access_v1":{"ppe.issuance":{"view":false},"ppe":{"edit":false}}}' where id='a0000000-0000-4000-8000-000000000001';
-insert into public.ppe_issuance(company_id,ppe_name,employee_name,issued_date) values ('a0000000-0000-4000-8000-000000000002','Helmet','Access Fixture',current_date);
 grant select,insert,update,delete on public.ppe_issuance to authenticated;
 select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',true);
 set local role authenticated;
