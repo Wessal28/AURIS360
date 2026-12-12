@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {runtime,deferred,disposeAll}=require('./helpers/ppe_review_runtime.cjs');
+test.afterEach(disposeAll);
+async function replacement(h){await h.section('replacements');assert.equal(await h.c.ppeRepNew(),true);h.set('prf-emp-name',h.issued.employee_name);h.set('prf-ppe-id',h.item.id);h.set('prf-urgency','urgent');}
+async function until(h,predicate){for(let count=0;count<100&&!predicate();count++)await h.settle();assert.equal(!!predicate(),true,'bounded follow-up condition');}
+test('unknown exact MAP follow-up survives Cancel and fresh editor opening without duplicating parent or Action',async()=>{
+ let lost=true;const h=runtime({api:async(path,request,c,tables)=>{if(lost&&path==='/action_tracker'&&request?.m==='POST'){lost=false;tables.action_tracker.push({...request.b,id:'saved-action'});throw Object.assign(Error('Fictional Action response lost'),{status:503});}}});await replacement(h);assert.equal(await h.c.ppeRepSave(),false);const id=h.c.ppeRepEditId;assert.ok(id);assert.equal(await h.c.ppeRepBack(),true);assert.equal(h.c.ppeRepEditId,null);assert.equal(await h.c.ppeRecordWindow('replacements',id,'edit'),true);assert.equal(await h.c.ppeRepSave(),true);assert.equal(h.writes().filter(call=>call.path==='/ppe_replacements').length,1);assert.equal(h.writes().filter(call=>call.path==='/action_tracker').length,1);assert.equal(h.tables.action_tracker[0].source_id,id);assert.equal(Object.keys(h.c.ppePendingMaps).length,0);
+});
+test('a canceled pending Action callback cannot clear retained intent or alter UI after identity or permission changes',async()=>{
+ for(const change of ['company','actor','role','permission']){const pending=deferred(),h=runtime({api:async path=>path==='/action_tracker'?pending.promise:undefined});await replacement(h);const saving=h.c.ppeRepSave();await until(h,()=>h.writes().some(call=>call.path==='/action_tracker'));const request=h.writes().find(call=>call.path==='/action_tracker');assert.equal(await h.c.ppeRepBack(),true);if(change==='company')h.identity.company.id='co-b';if(change==='actor')h.identity.profile.id='another';if(change==='role')h.identity.role='employee';if(change==='permission')h.permissions['ppe.edit']=false;const messages=h.messages.length;pending.resolve([{...request.request.b,id:'late-action'}]);assert.equal(await saving,false,change);assert.equal(h.messages.length,messages,change);assert.equal(h.c.ppeRepEditId,null,change);assert.equal(h.writes().filter(call=>call.path==='/action_tracker').length,1,change);assert.equal(Object.values(h.c.ppePendingMaps).length,1,change);assert.equal(Object.values(h.c.ppePendingMaps)[0].mapUncertain,true,change);}
+});
+test('frontend role gates execute the actual core role hierarchy and do not claim SQL-only manager aliases',()=>{
+ const h=runtime();for(const role of ['manager','admin','sephs_admin','hse_manager','site_manager','inspector','employee']){h.identity.role=role;assert.equal(h.c.isMgr(),['manager','admin','sephs_admin'].includes(role),role);}assert.equal(h.writes().length,0);
+});

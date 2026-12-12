@@ -8,21 +8,17 @@ const root = path.join(__dirname, '..');
 const workflow = fs.readFileSync(path.join(root, 'auris-ppe-workflow.js'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261014020000_ppe_safety_workflow.sql'), 'utf8');
 
-test('inspection cannot be saved without an exact issued item', () => {
-  let saved = 0;
-  const messages = [];
-  const elements = new Map([['piif-issuance-id', { value: '', focus() { this.focused = true; } }]]);
-  const context = {
-    document: { getElementById: id => elements.get(id), addEventListener() {} },
-    ppeInspSave() { saved++; },
-    toast: (message, success) => messages.push([message, success]),
-  };
-  context.window = context;
-  vm.runInNewContext(workflow, context);
-  context.ppeInspSave();
-  assert.equal(saved, 0);
-  assert.match(messages[0][0], /exact issued item/);
-  assert.equal(elements.get('piif-issuance-id').focused, true);
+test('inspection cannot be saved without an exact issued item', async () => {
+  const {runtime,disposeAll}=require('./helpers/ppe_review_runtime.cjs');
+  const h=runtime();
+  try {
+    await h.section('inspections');
+    assert.equal(await h.c.ppeInspNew(),true);
+    assert.equal(h.c.ppeInspSave(),false);
+    assert.equal(h.writes().length,0);
+    assert.match(h.messages.at(-1).message,/exact issued item/);
+    assert.equal(h.document.activeElement===h.document.getElementById('piif-issuance-id'),true);
+  } finally {disposeAll();}
 });
 
 test('database keeps stock and failure decisions in the same transaction', () => {

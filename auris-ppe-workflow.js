@@ -1,308 +1,55 @@
-/* PPE safety workflow, loaded when the module opens. Database triggers enforce the same decisions. */
+/* PPE stock, custody and linked workflow. Canonical database guards remain authoritative. */
 (function(){
-  'use strict';
-  if(window.PpeWorkflow)return;
-  window.PpeWorkflow=true;
-  const $=id=>document.getElementById(id);
-  const today=()=>new Date().toISOString().slice(0,10);
-  const company=()=>String(ccid()||'');
-  const match=(a,b)=>String(a||'').trim()===String(b||'').trim();
-  let issuanceRows=[];
-
-  async function loadInspectionIssuances(selected){
-    const select=$('piif-issuance-id');if(!select)return;
-    const scope=company(),ppe=$('piif-ppe-id')?.value,employee=$('piif-emp-name')?.value;
-    select.replaceChildren(new Option('Select exact issuance / serial...',''));
-    if(!ppe||!employee)return;
-    try{
-      const rows=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,batch_number,status,issued_date'+cf()+'&order=issued_date.desc&limit=1000');
-      if(company()!==scope||ppe!==$('piif-ppe-id')?.value||employee!==$('piif-emp-name')?.value)return;
-      issuanceRows=(rows||[]).filter(row=>row.company_id===scope&&row.ppe_id===ppe&&match(row.employee_name,employee));
-      if(selected&&!issuanceRows.some(row=>row.id===selected)){
-        const linked=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,batch_number,status&id=eq.'+encodeURIComponent(selected)+cf()+'&limit=1');
-        if(company()!==scope||ppe!==$('piif-ppe-id')?.value||employee!==$('piif-emp-name')?.value)return;
-        if(linked?.[0]?.company_id===scope&&linked[0].ppe_id===ppe&&match(linked[0].employee_name,employee))issuanceRows.push(linked[0]);
-      }
-      issuanceRows.forEach(row=>select.add(new Option((row.issuance_ref||row.id.slice(0,8))+' · '+(row.serial_number||row.batch_number||'no serial')+' · '+row.status,row.id)));
-      select.value=selected||'';
-      if(selected)select.value=selected;
-    }catch(error){select.replaceChildren(new Option('Issuances unavailable',''));toast('Issued PPE could not be loaded: '+error.message,false);}
-  }
-
-  const originalSelect=window.ppeInspSelectItem;
-  window.ppeInspSelectItem=function(){
-    originalSelect.apply(this,arguments);
-    if(!ppeInspEditId)$('piif-checklist')?.querySelectorAll('input[type=radio]').forEach(input=>{input.checked=false;});
-    loadInspectionIssuances();
-  };
-  document.addEventListener('change',event=>{
-    if(event.target.id==='piif-emp-name')loadInspectionIssuances();
-    if(event.target.closest('#piif-checklist')&&event.target.value==='fail'){
-      $('piif-result').value='fail';
-      document.querySelectorAll('[name="piif-result-radio"]').forEach(r=>{r.checked=r.value==='fail';});
-      if(['cleared_for_use','repaired'].includes($('piif-action').value))$('piif-action').value='none';
-    }
-    if(event.target.id==='pif-returned'&&event.target.checked)$('pif-status').value='returned';
-  });
-
-  const originalNew=window.ppeInspNew;
-  window.ppeInspNew=async function(){
-    await originalNew.apply(this,arguments);
-    $('piif-result').value='';$('piif-action').value='none';
-    document.querySelectorAll('[name="piif-result-radio"]').forEach(r=>{r.checked=false;});
-    $('piif-issuance-id')?.replaceChildren(new Option('Select exact issuance / serial...',''));
-  };
-  const originalEdit=window.ppeInspEdit;
-  window.ppeInspEdit=async function(id){
-    await originalEdit.apply(this,arguments);
-    if(ppeInspEditId===id){const row=ppeInspData.find(item=>item.id===id);await loadInspectionIssuances(row?.issuance_id);}
-  };
-  const originalSave=window.ppeInspSave;
-  window.ppeInspSave=function(){
-    const chosen=$('piif-issuance-id')?.value;
-    if(!chosen||!issuanceRows.some(row=>row.id===chosen)){toast('Select the exact issued item or serial before saving.',false);$('piif-issuance-id')?.focus();return;}
-    const checks=[...$('piif-checklist').querySelectorAll('input[type=radio]')];
-    const names=[...new Set(checks.map(input=>input.name))];
-    if(!names.length||names.some(name=>!checks.some(input=>input.name===name&&input.checked))){toast('Record a result for every inspection check.',false);return;}
-    const result=$('piif-result').value;
-    if(!result){toast('Select an overall inspection result.',false);return;}
-    const failed=checks.some(input=>input.checked&&input.value==='fail');
-    if(failed&&!['fail','condemn'].includes(result)){toast('A failed check requires Fail or Condemn; it cannot be cleared.',false);return;}
-    if((failed||['fail','condemn'].includes(result))&&['cleared_for_use','repaired'].includes($('piif-action').value)){
-      toast('Failed PPE cannot be cleared for use. Record its removal or maintenance action.',false);return;
-    }
-    return originalSave.apply(this,arguments);
-  };
-
-  const originalIssEdit=window.ppeIssEdit;
-  window.ppeIssEdit=async function(){
-    await originalIssEdit.apply(this,arguments);
-    if(ppeIssEditId){$('pif-ppe-id').disabled=true;$('pif-qty').readOnly=true;}
-  };
-  const originalIssNew=window.ppeIssNew;
-  window.ppeIssNew=async function(){
-    $('pif-ppe-id').disabled=false;$('pif-qty').readOnly=false;
-    return originalIssNew.apply(this,arguments);
-  };
-  const originalIssSave=window.ppeIssSave;
-  window.ppeIssSave=function(){
-    const returned=$('pif-returned').checked,status=$('pif-status').value,condition=$('pif-return-condition').value;
-    if(!ppeIssEditId&&returned){toast('Save the issuance first, then record its return.',false);return;}
-    if(returned){
-      if(!$('pif-return-date').value){toast('Record the return date.',false);$('pif-return-date').focus();return;}
-      if(!condition){toast('Record the return condition.',false);return;}
-      if(condition==='lost'){toast('Lost PPE cannot be marked returned. Set its status to Lost.',false);return;}
-      if(status==='active')$('pif-status').value=condition==='condemned'?'condemned':'returned';
-    }else if(status==='returned'){toast('Returned status requires the PPE returned confirmation.',false);return;}
-    return originalIssSave.apply(this,arguments);
-  };
-  async function archiveIssuance(id){
-    if(!isMgr())return;
-    const scope=company(),rows=await api('/ppe_issuance?select=id,company_id,status,notes&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
-    const row=rows?.[0];if(!row||row.company_id!==scope)throw Error('Issuance is unavailable in this company.');
-    if(ohIsArchivedText(row.notes)){toast('Archived issuance history is retained for stock and inspection traceability.',false);return;}
-    if(!(await appConfirmAction({title:'Archive PPE issuance?',message:'The issuance will remain in the stock and inspection trail. This does not record a physical return.',confirmText:'Archive',variant:'danger'})))return;
-    await api('/ppe_issuance?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(scope),{m:'PATCH',p:'return=minimal',b:{status:row.status==='active'?'expired':row.status,notes:ohArchivedText(row.notes),updated_at:new Date().toISOString()}});
-    if(company()!==scope)return;toast('Issuance archived; stock history retained.');ppeIssBack();
-  }
-  window.ppeIssDelete=function(){if(!ppeIssEditId)return;archiveIssuance(ppeIssEditId).catch(error=>toast(error.message,false));};
-  window.ppeIssDeleteRow=function(id){archiveIssuance(id).catch(error=>toast(error.message,false));};
-
-  function lockReplacementEditor(){
-    document.querySelectorAll('[name="prf-status-radio"]').forEach(r=>{r.disabled=true;});
-    ['prf-approved-by','prf-approved-date','prf-fulfilled-date','prf-new-iss-ref'].forEach(id=>{$(id).disabled=true;});
-    const form=$('ppe-rep-form');if(form&&!$('prf-action-note')){
-      const note=document.createElement('p');note.id='prf-action-note';note.textContent='Approval and fulfilment are recorded from the request’s View record actions. Fulfilment links an actual issuance.';
-      form.querySelector('.card')?.after(note);
-    }
-  }
-  const originalRepNew=window.ppeRepNew;
-  window.ppeRepNew=async function(){
-    await originalRepNew.apply(this,arguments);
-    ['prf-inspection-id','prf-issuance-id','prf-new-issuance-id'].forEach(id=>{$(id).value='';});
-    lockReplacementEditor();
-  };
-  const originalRepEdit=window.ppeRepEdit;
-  window.ppeRepEdit=function(id){
-    const result=originalRepEdit.apply(this,arguments);
-    if(ppeRepEditId===id){const row=ppeRepData.find(item=>item.id===id)||{};
-      $('prf-inspection-id').value=row.inspection_id||'';$('prf-issuance-id').value=row.issuance_id||'';$('prf-new-issuance-id').value=row.new_issuance_id||'';
-      lockReplacementEditor();}
-    return result;
-  };
-
-  async function currentReplacement(id){
-    const rows=await api('/ppe_replacements?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
-    const row=rows?.[0];if(!row||row.company_id!==company())throw Error('Replacement request is no longer available in this company.');
-    return row;
-  }
-  async function approveReplacement(id,button){
-    const scope=company();button.disabled=true;
-    try{const row=await currentReplacement(id);if(row.status!=='pending')throw Error('Only pending requests can be approved.');
-      await api('/ppe_replacements?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(scope),{m:'PATCH',p:'return=minimal',b:{status:'approved',approved_by:prof.full_name||personFullName(prof),approved_date:today(),updated_at:new Date().toISOString()}});
-      if(company()!==scope)return;toast('Replacement approved. Link a new issuance to fulfil it.');$('ppe-record-view')?.remove();ppeLoadReplacements();
-    }catch(error){toast('Approval failed: '+error.message,false);}finally{button.disabled=false;}
-  }
-  async function addFulfilmentPicker(host,row){
-    const scope=company(),nav=host.querySelector('nav');if(!nav)return;
-    const select=document.createElement('select');select.setAttribute('aria-label','Replacement issuance');select.add(new Option('Select new issuance...',''));nav.append(select);
-    const button=document.createElement('button');button.className='btn btn-primary';button.type='button';button.textContent='Fulfil with selected issuance';nav.append(button);
-    try{const rows=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,issued_date,status'+cf()+'&order=issued_date.desc&limit=1000');
-      if(company()!==scope||!host.isConnected)return;
-      (rows||[]).filter(item=>item.company_id===scope&&item.id!==row.issuance_id&&item.ppe_id===row.ppe_id&&match(item.employee_name,row.employee_name)&&item.status==='active')
-        .forEach(item=>select.add(new Option((item.issuance_ref||item.id.slice(0,8))+' · '+(item.serial_number||'no serial'),item.id)));
-    }catch(error){toast('Issuances unavailable: '+error.message,false);}
-    button.onclick=async function(){if(!select.value){toast('Select the exact new issuance.',false);return;}button.disabled=true;
-      try{const current=await currentReplacement(row.id);if(current.status!=='approved')throw Error('Approve the request before fulfilment.');
-        await api('/ppe_replacements?id=eq.'+encodeURIComponent(row.id)+'&company_id=eq.'+encodeURIComponent(scope),{m:'PATCH',p:'return=minimal',b:{status:'fulfilled',new_issuance_id:select.value,fulfilled_date:today(),updated_at:new Date().toISOString()}});
-        if(company()!==scope)return;toast('Replacement fulfilled and linked to the new issuance.');host.remove();ppeLoadReplacements();
-      }catch(error){toast('Fulfilment failed: '+error.message,false);}finally{button.disabled=false;}
-    };
-  }
-  async function startReplacement(inspection){
-    const scope=company(),existing=await api('/ppe_replacements?select=id&inspection_id=eq.'+encodeURIComponent(inspection.id)+cf()+'&limit=1');
-    if(company()!==scope)return;
-    if(existing?.length){ppeRecordWindow('replacements',existing[0].id,'view');return;}
-    $('ppe-record-view')?.remove();ppeSwitchTab('replacements',$('ppe-tab-replacements'));await ppeRepNew();
-    $('prf-inspection-id').value=inspection.id;$('prf-issuance-id').value=inspection.issuance_id||'';
-    $('prf-ppe-id').value=inspection.ppe_id||'';fillPersonSelect('prf-emp-name',inspection.employee_name);$('prf-dept').value=inspection.department||'';
-    $('prf-reason').value='inspection_fail';$('prf-urgency').value='urgent';$('prf-old-condition').value=inspection.defects_found||'Failed inspection';
-    $('prf-notes').value='Inspection '+(inspection.inspection_ref||inspection.id.slice(0,8))+': '+(inspection.defects_found||'Failed PPE checks');
-  }
-  const originalShow=window.ppeShowRecord;
-  window.ppeRecordDetails=function(kind,row){
-    const hidden=new Set(['id','company_id','ppe_id','issuance_id','inspection_id','new_issuance_id','person_id','created_by','updated_by','created_at','updated_at','certificate_url','conformity_certificate_url']);
-    const labels={ppe_code:'PPE code',issuance_ref:'Issuance reference',inspection_ref:'Inspection reference',replacement_ref:'Replacement reference',employee_id:'Employee number',employee_signature:'Receipt acknowledged',replacement_issued:'Replacement issued',overall_result:'Inspection result',return_condition:'Return condition',return_date:'Return date',next_inspection_date:'Next inspection',new_issuance_ref:'Replacement issuance'};
-    const groups={};
-    Object.keys(row).forEach(key=>{
-      if(hidden.has(key)||/_id$/.test(key)&&key!=='employee_id'||row[key]===null||row[key]==='')return;
-      let value=key==='notes'?ppeStripCertMeta(row[key]):row[key];
-      if(typeof value==='boolean')value=value?'Yes':'No';
-      else if(key==='checklist'&&Array.isArray(value))value=value.map(check=>String(check.item||'Check')+': '+String(check.result||'Unanswered').replace(/_/g,' ')).join('; ');
-      else if(Array.isArray(value))value=value.join(', ');
-      else if(typeof value==='object')return;
-      if(/(?:_date|_at)$/.test(key)&&/^\d{4}-\d{2}-\d{2}/.test(String(value))){const date=new Date(String(value).slice(0,10)+'T00:00:00');if(!Number.isNaN(date.getTime()))value=date.toLocaleDateString('en-GB');}
-      if(key==='category')value=(PPE_CAT_CFG[value]||{}).label||value;
-      if(typeof value==='string'&&key!=='notes'&&key!=='defects_found')value=value.replace(/_/g,' ');
-      const group=/employee|department|job_title|issued_by|requested_by/.test(key)?'People':/quantity|stock|reorder|cost|supplier|location/.test(key)?'Stock & supply':/date|expiry|service_life|inspection_interval/.test(key)?'Dates & assurance':/notes|reason|defect|checklist|action/.test(key)?'Notes & findings':'Record details';
-      (groups[group]||(groups[group]=[])).push('<div class="ppe-record-field"><dt>'+escH(labels[key]||key.replace(/_/g,' '))+'</dt><dd>'+escH(String(value))+'</dd></div>');
-    });
-    return Object.keys(groups).map(group=>'<section class="ppe-record-section"><h3>'+escH(group)+'</h3><dl>'+groups[group].join('')+'</dl></section>').join('');
-  };
-  const originalCatNew=window.ppeCatNew,originalCatEdit=window.ppeCatEdit;
-  function lockStockFields(locked){
-    ['pcf-qty-total','pcf-qty-avail'].forEach(id=>{const field=$(id);if(field){field.readOnly=locked;field.title=locked?'Use Receive stock or Adjust stock from View record':'';}});
-  }
-  window.ppeCatNew=function(){lockStockFields(false);return originalCatNew.apply(this,arguments);};
-  window.ppeCatEdit=function(){const result=originalCatEdit.apply(this,arguments);if(ppeCatEditId)lockStockFields(true);return result;};
-  async function recordStock(item,type,suggestion){
-    if(!isMgr())return;
-    const scope=company();
-    const raw=await appPrompt({title:type==='receipt'?'Receive PPE stock':'Adjust PPE stock',message:type==='receipt'?'Quantity received for '+item.name+' (minimum to rise above reorder threshold: '+suggestion+').':'Enter a signed quantity change for '+item.name+' (for example -1 or 2).',value:type==='receipt'?String(suggestion||1):'',placeholder:type==='receipt'?'Positive whole number':'Signed whole number'});
-    if(raw===null)return;
-    if(!/^[+-]?\d+$/.test(String(raw).trim())||Number(raw)===0||Math.abs(Number(raw))>100000||(type==='receipt'&&Number(raw)<0)){toast('Enter a valid whole-number quantity.',false);return;}
-    const reason=await appPrompt({title:'Reason for stock movement',message:'Record why this PPE balance is changing.',placeholder:type==='receipt'?'Supplier delivery or purchase order':'Count discrepancy, damage or correction'});
-    if(reason===null)return;
-    if(reason.trim().length<4){toast('Enter a reason of at least four characters.',false);return;}
-    const reference=await appPrompt({title:'Source reference',message:'Optional delivery note, purchase order or stock count reference.',placeholder:'Optional reference'});
-    if(reference===null)return;
-    if(company()!==scope){toast('Company changed. Reopen the PPE item.',false);return;}
-    try{
-      await api('/rpc/record_ppe_stock_movement',{m:'POST',p:'return=representation',b:{p_company_id:scope,p_ppe_id:item.id,p_movement_type:type,p_quantity_delta:Number(raw),p_reason:reason.trim(),p_source_reference:reference.trim()||null}});
-      if(company()!==scope)return;
-      toast('PPE stock movement saved.');$('ppe-record-view')?.remove();
-      if($('ppe-view-inventory')?.style.display!=='none')ppeLoadInventory();
-      else ppeLoadCatalogue();
-    }catch(error){toast('Stock movement failed: '+error.message,false);}
-  }
-  async function showStockHistory(host,item){
-    const scope=company(),content=host.querySelector('.ppe-record-content');if(!content)return;
-    content.querySelector('.ppe-stock-history')?.remove();
-    const section=document.createElement('section');section.className='ppe-record-section ppe-stock-history';
-    const heading=document.createElement('h3');heading.textContent='Stock movement history';section.append(heading);
-    const status=document.createElement('p');status.textContent='Loading stock movements...';section.append(status);content.append(section);
-    try{
-      const rows=await api('/ppe_stock_movements?select=movement_type,quantity_delta,reason,source_reference,available_before,available_after,total_before,total_after,created_at'+cf()+'&ppe_id=eq.'+encodeURIComponent(item.id)+'&order=created_at.desc&limit=50');
-      if(company()!==scope||!host.isConnected)return;
-      status.textContent=rows?.length?'History starts with the opening balance; earlier changes are not reconstructed.':'No stock movements recorded yet.';
-      (rows||[]).forEach(row=>{
-        const entry=document.createElement('p');const date=new Date(row.created_at);
-        entry.textContent=(Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleString())+' · '+row.movement_type.replace(/_/g,' ')+' '+(row.quantity_delta>0?'+':'')+row.quantity_delta+' · available '+row.available_before+' → '+row.available_after+' · '+row.reason+(row.source_reference?' · '+row.source_reference:'');
-        section.append(entry);
-      });
-    }catch(error){status.textContent='Stock history unavailable: '+error.message;}
-  }
-  window.ppeShowRecord=function(kind,row){
-    originalShow.apply(this,arguments);
-    const host=$('ppe-record-view'),nav=host?.querySelector('nav');if(!host||!nav)return;
-    if(kind==='catalogue'){
-      const suggestion=Math.max(0,Number(row.reorder_level||0)+1-Number(row.quantity_available||0));
-      if(isMgr()){
-        [['Receive stock','receipt'],['Adjust stock','adjustment']].forEach(([label,type])=>{
-          const button=document.createElement('button');button.type='button';button.className='btn';button.textContent=label;
-          button.onclick=()=>recordStock(row,type,suggestion);nav.append(button);
-        });
-      }
-      const history=document.createElement('button');history.type='button';history.className='btn';history.textContent='Stock history';
-      history.onclick=()=>{history.disabled=true;showStockHistory(host,row).finally(()=>{history.disabled=false;});};nav.append(history);
-    }
-    if(kind==='inspections'&&['fail','condemn'].includes(row.overall_result)&&isMgr()){
-      const button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Create replacement request';
-      button.onclick=()=>startReplacement(row).catch(error=>toast(error.message,false));nav.append(button);
-    }
-    if(kind==='replacements'&&isMgr()){
-      if(row.status==='pending'){const button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Approve request';button.onclick=()=>approveReplacement(row.id,button);nav.append(button);}
-      if(row.status==='approved')addFulfilmentPicker(host,row);
-      if(row.issuance_id){const link=document.createElement('button');link.type='button';link.className='btn';link.textContent='View original issuance';link.onclick=()=>ppeRecordWindow('issuance',row.issuance_id,'view');nav.append(link);}
-      if(row.new_issuance_id){const link=document.createElement('button');link.type='button';link.className='btn';link.textContent='View replacement issuance';link.onclick=()=>ppeRecordWindow('issuance',row.new_issuance_id,'view');nav.append(link);}
-    }
-  };
-  const originalInventory=window.ppeLoadInventory;
-  window.ppeLoadInventory=async function(){
-    const scope=company();await originalInventory.apply(this,arguments);
-    try{
-      const rows=await api('/ppe_issuance?select=id,company_id,ppe_id,quantity,status,return_condition'+cf()+'&limit=5000');
-      if(company()!==scope)return;
-      const byItem=new Map(),totals={inUse:0,damaged:0,maintenance:0};
-      (rows||[]).filter(row=>row.company_id===scope).forEach(row=>{
-        const count=Number(row.quantity)||1,balance=byItem.get(row.ppe_id)||{inUse:0,damaged:0,maintenance:0};
-        if(row.status==='active')balance.inUse+=count;
-        if(row.status==='quarantined')balance.maintenance+=count;
-        if(row.status==='returned'&&['damaged','condemned'].includes(row.return_condition))balance.damaged+=count;
-        byItem.set(row.ppe_id,balance);
-      });
-      byItem.forEach(balance=>{totals.inUse+=balance.inUse;totals.damaged+=balance.damaged;totals.maintenance+=balance.maintenance;});
-      const issued=$('ppe-inventory-m3issued');if(issued)issued.textContent=totals.inUse;
-      const cards=issued?.closest('.card')?.parentElement;
-      if(cards){cards.querySelectorAll('.ppe-derived-balance').forEach(node=>node.remove());
-        [['Returned damaged',totals.damaged],['Under maintenance',totals.maintenance]].forEach(([label,value])=>{
-          const card=document.createElement('div');card.className='card ppe-derived-balance';
-          const heading=document.createElement('div');heading.textContent=label;const number=document.createElement('div');number.textContent=value;
-          card.append(heading,number);cards.append(card);
-        });
-      }
-      const table=$('ppe-inventory-list')?.querySelector('table');if(!table)return;
-      if(table.tHead?.rows[0]?.cells[4])table.tHead.rows[0].cells[4].textContent='In use';
-      [...table.tBodies[0].rows].forEach((tr,index)=>{
-        const item=ppeCatData[index],balance=byItem.get(item?.id)||{inUse:0,damaged:0,maintenance:0};
-        if(tr.cells[4])tr.cells[4].textContent=balance.inUse;
-        if(tr.cells[1]){const detail=document.createElement('div');detail.className='ppe-stock-detail';detail.textContent='Returned damaged: '+balance.damaged+' · Under maintenance: '+balance.maintenance;tr.cells[1].append(detail);
-          const suggestion=Math.max(0,Number(item?.reorder_level||0)+1-Number(item?.quantity_available||0));
-          if(item?.status==='active'&&suggestion>0){const note=document.createElement('div');note.className='ppe-stock-detail';note.textContent='Suggested minimum receipt: '+suggestion+' to rise above reorder level.';tr.cells[1].append(note);
-            if(isMgr()){const button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.textContent='Receive stock';button.onclick=event=>{event.stopPropagation();recordStock(item,'receipt',suggestion);};tr.cells[1].append(button);}}
-        }
-      });
-    }catch(error){toast('Stock breakdown unavailable: '+error.message,false);}
-  };
-  const originalInspections=window.ppeLoadInspections;
-  window.ppeLoadInspections=async function(){
-    await originalInspections.apply(this,arguments);
-    const table=$('ppe-insp-list')?.querySelector('table');if(!table)return;
-    const start=new Date();start.setHours(0,0,0,0);const soon=new Date(start);soon.setDate(soon.getDate()+30);
-    [...table.tBodies[0].rows].forEach((tr,index)=>{
-      const date=ppeInspData[index]?.next_inspection_date,cell=tr.cells[7];if(!date||!cell)return;
-      const due=new Date(date+'T00:00:00');
-      cell.textContent=due.toLocaleDateString('en-GB')+(due<start?' · Overdue':due<=soon?' · Due soon':'');
-    });
-  };
+'use strict';
+if(window.PpeWorkflow)return;
+window.PpeWorkflow=true;
+const $=id=>document.getElementById(id),UI=()=>AurisPpeRecordUI,today=()=>new Date().toISOString().slice(0,10),match=(a,b)=>String(a||'').trim()===String(b||'').trim();
+let issuanceRows=[],issuanceEditor=null,issuanceSequence=0,inventorySequence=0,stock=null;
+const stockBarriers=new Map(),stockUnknownResults=new Map(),recordPending=new Map();
+function check(state,section,action){ppeReviewAssert(state.ticket||state,section,action);if(state.host&&!state.host.isConnected)throw Error('Reopen the intended PPE record.');return state;}
+function editor(kind,state){return ppeAssertEditor(kind,state);}
+function quiet(state,section,error,label){try{check(state,section);toast(label+error.message,false);}catch(_){}return false;}
+function stockSuggestion(item){if(item?.quantity_available==null||item?.reorder_level==null||!Number.isFinite(Number(item.quantity_available))||!Number.isFinite(Number(item.reorder_level)))return null;return Math.max(0,Number(item.reorder_level)+1-Number(item.quantity_available));}
+function stockPermission(){const current=ppeReviewSession();if(!isMgr()||window.AurisUserAccess&&(!AurisUserAccess.allowed(prof,'ppe','view')||!AurisUserAccess.allowed(prof,'ppe','edit')))throw Error('PPE stock edit access is required.');return current;}
+function stockKey(context,id){return context.companyId+':'+String(id);}
+function exactRecord(rows,state,id){return ppeReviewExact(rows,state.ticket.context.companyId,id);}
+async function loadInspectionIssuances(selected,expected){let state;try{state=editor('inspections',expected);}catch(_){return false;}const sequence=++issuanceSequence,select=$('piif-issuance-id'),ppe=$('piif-ppe-id')?.value,employee=$('piif-emp-name')?.value;if(!select)return false;select.replaceChildren(new Option('Select exact issuance / serial...',''));issuanceRows=[];issuanceEditor=state;if(!ppe||!employee)return true;const current=()=>{editor('inspections',state);if(sequence!==issuanceSequence||ppe!==$('piif-ppe-id')?.value||employee!==$('piif-emp-name')?.value)throw Error('The issued-item selection changed.');};try{const rows=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,batch_number,status,issued_date&company_id=eq.'+encodeURIComponent(state.ticket.context.companyId)+'&order=issued_date.desc&limit=1000');current();ppeReviewRows(rows,state.ticket);const exact=rows.filter(row=>String(row.ppe_id)===String(ppe)&&match(row.employee_name,employee));if(selected&&!exact.some(row=>String(row.id)===String(selected))){const saved=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,batch_number,status&id=eq.'+encodeURIComponent(selected)+'&company_id=eq.'+encodeURIComponent(state.ticket.context.companyId)+'&limit=2');current();const row=exactRecord(saved,state,selected);if(String(row.ppe_id)!==String(ppe)||!match(row.employee_name,employee))throw Error('The saved issuance belongs to another item or employee.');exact.push(row);}current();issuanceRows=exact;issuanceEditor=state;exact.forEach(row=>select.add(new Option((row.issuance_ref||row.id.slice(0,8))+' · '+(row.serial_number||row.batch_number||'no serial')+' · '+row.status,row.id)));select.value=selected||'';return true;}catch(error){try{current();select.replaceChildren(new Option('Issuances unavailable — reopen to retry',''));toast('Issued PPE could not be loaded: '+error.message,false);}catch(_){}return false;}}
+function assessmentNotice(){const form=$('ppe-insp-form');if(!form)return;let note=form.querySelector('[data-ppe-assessment-state]');if(!note){note=document.createElement('p');note.setAttribute('data-ppe-assessment-state','');note.setAttribute('role','status');$('piif-result')?.parentElement?.append(note);}if(note)note.textContent=$('piif-result')?.value==='pending'||!$('piif-result')?.value?'Pending assessment — no passing decision is recorded.':'Draft assessment decision: '+AurisPpeStatus.label($('piif-result').value)+'. Save to record it.';}
+const originalSelect=window.ppeInspSelectItem;
+window.ppeInspSelectItem=function(){let state;try{state=editor('inspections');}catch(_){return false;}const result=originalSelect.apply(this,arguments);if(!state.id)$('piif-checklist')?.querySelectorAll('input[type=radio]').forEach(input=>{input.checked=false;});loadInspectionIssuances(null,state);return result;};
+document.addEventListener('change',event=>{const id=event.target.id;try{if(event.target.name==='piif-result-radio'){editor('inspections');assessmentNotice();}if(id==='piif-emp-name'){editor('inspections');loadInspectionIssuances();}if(event.target.closest('#piif-checklist')&&event.target.value==='fail'){editor('inspections');$('piif-result').value='fail';document.querySelectorAll('[name="piif-result-radio"]').forEach(r=>{r.checked=r.value==='fail';});if(['cleared_for_use','repaired'].includes($('piif-action').value))$('piif-action').value='none';}if(id==='pif-returned'&&event.target.checked){editor('issuance');$('pif-status').value='returned';}}catch(_){}});
+function lockLegacy(kind,state){if(!ppeReviewLegacy(kind,state))return false;state.legacyBaseline=state.legacyBaseline||JSON.parse(JSON.stringify(state.row));const config=PPE_EDITOR_CONFIG[kind],form=$(config.form),notes=kind==='inspections'?'piif-notes':'prf-notes';form.querySelectorAll('input,select,textarea').forEach(node=>{if(node.id!==notes){if(!node.disabled)node.setAttribute('data-ppe-legacy-disabled','');node.disabled=true;}});let notice=form.querySelector('[data-ppe-legacy-notice]');if(!notice){notice=document.createElement('p');notice.className='ppe-legacy-notice';notice.setAttribute('data-ppe-legacy-notice','');form.querySelector('.card')?.before(notice);}notice.textContent=kind==='inspections'?'Legacy saved inspection decision: '+(state.row.overall_result||'not recorded')+'. The exact issuance link is missing. Source, checklist and decision remain read only; only notes can be changed. This does not establish a new assessment.':'Legacy saved fulfilled request. The exact new issuance link is missing. Approval, fulfilment and source remain read only; only notes can be changed. This does not establish a new fulfilment.';ppeMarkEditorClean(kind,state);return true;}
+const originalInspNew=window.ppeInspNew,originalInspEdit=window.ppeInspEdit;
+window.ppeInspNew=async function(){const opened=await originalInspNew.apply(this,arguments);if(!opened)return false;const state=editor('inspections');$('piif-result').value='pending';$('piif-action').value='none';document.querySelectorAll('[name="piif-result-radio"]').forEach(r=>{r.checked=r.value==='pending';});$('piif-issuance-id')?.replaceChildren(new Option('Select exact issuance / serial...',''));issuanceRows=[];issuanceEditor=state;assessmentNotice();ppeMarkEditorClean('inspections',state);return true;};
+window.ppeInspEdit=async function(id,state){const opened=await originalInspEdit.apply(this,arguments);if(!opened)return false;state=editor('inspections',state);if(lockLegacy('inspections',state))return true;ppeSetEditorBusy('inspections',state,true);try{const row=state.row||ppeInspData.find(item=>String(item.id)===String(id));await loadInspectionIssuances(row?.issuance_id,state);editor('inspections',state);ppeMarkEditorClean('inspections',state);return true;}finally{try{editor('inspections',state);ppeSetEditorBusy('inspections',state,false);}catch(_){}}};
+const originalInspSave=window.ppeInspSave;
+window.ppeInspSave=function(){let state;try{state=editor('inspections');}catch(error){toast(error.message,false);return false;}if(ppeReviewLegacy('inspections',state))return originalInspSave.apply(this,arguments);const chosen=$('piif-issuance-id')?.value;if(!chosen||issuanceEditor!==state||!issuanceRows.some(row=>String(row.id)===String(chosen))){toast('Select the exact issued item or serial before saving.',false);$('piif-issuance-id')?.focus();return false;}const checks=Array.from($('piif-checklist').querySelectorAll('input[type=radio]')),names=[...new Set(checks.map(input=>input.name))],result=$('piif-result').value,failed=checks.some(input=>input.checked&&input.value==='fail');if(!result){toast('Select an overall inspection result.',false);return false;}if(result!=='pending'&&(!names.length||names.some(name=>!checks.some(input=>input.name===name&&input.checked)))){toast('Record a result for every inspection check.',false);return false;}if(failed&&!['fail','condemn'].includes(result)){toast('A failed check requires Fail or Condemn; it cannot be cleared.',false);return false;}if((result==='pending'||failed||['fail','condemn'].includes(result))&&['cleared_for_use','repaired'].includes($('piif-action').value)){toast('PPE without a passing assessment cannot be cleared for use.',false);return false;}return originalInspSave.apply(this,arguments);};
+const originalIssNew=window.ppeIssNew,originalIssEdit=window.ppeIssEdit,originalIssSave=window.ppeIssSave;
+window.ppeIssNew=async function(){const result=await originalIssNew.apply(this,arguments);if(!result)return false;const state=editor('issuance');$('pif-ppe-id').disabled=false;$('pif-qty').readOnly=false;$('pif-return-condition').value='';ppeMarkEditorClean('issuance',state);return true;};
+window.ppeIssEdit=async function(){const result=await originalIssEdit.apply(this,arguments);if(!result)return false;const state=editor('issuance');$('pif-ppe-id').disabled=true;$('pif-qty').readOnly=true;ppeMarkEditorClean('issuance',state);return true;};
+window.ppeIssSave=function(){let state;try{state=editor('issuance');}catch(error){toast(error.message,false);return false;}const returned=$('pif-returned').checked,status=$('pif-status').value,condition=$('pif-return-condition').value;if(!state.id&&returned){toast('Save the issuance first, then record its return.',false);return false;}if(returned){if(!$('pif-return-date').value){toast('Record the return date.',false);$('pif-return-date').focus();return false;}if(!condition){toast('Record the return condition.',false);return false;}if(condition==='lost'){toast('Lost PPE cannot be marked returned. Set its status to Lost.',false);return false;}if(status==='active')$('pif-status').value=condition==='condemned'?'condemned':'returned';}else if(status==='returned'){toast('Returned status requires the PPE returned confirmation.',false);return false;}return originalIssSave.apply(this,arguments);};
+function lockReplacementEditor(){document.querySelectorAll('[name="prf-status-radio"]').forEach(r=>{r.disabled=true;});['prf-approved-by','prf-approved-date','prf-fulfilled-date','prf-new-iss-ref'].forEach(id=>{if($(id))$(id).disabled=true;});const form=$('ppe-rep-form');if(form&&!$('prf-action-note')){const note=document.createElement('p');note.id='prf-action-note';note.textContent='Approval and fulfilment are recorded from the request’s View record actions. Fulfilment links an actual issuance.';form.querySelector('.card')?.after(note);}}
+const originalRepNew=window.ppeRepNew,originalRepEdit=window.ppeRepEdit;
+window.ppeRepNew=async function(){const result=await originalRepNew.apply(this,arguments);if(!result)return false;const state=editor('replacements');['prf-inspection-id','prf-issuance-id','prf-new-issuance-id'].forEach(id=>{$(id).value='';});lockReplacementEditor();ppeMarkEditorClean('replacements',state);return true;};
+window.ppeRepEdit=async function(id){const result=await originalRepEdit.apply(this,arguments);if(!result)return false;const state=editor('replacements');if(lockLegacy('replacements',state))return true;const row=state.row||ppeRepData.find(item=>String(item.id)===String(id));$('prf-inspection-id').value=row?.inspection_id||'';$('prf-issuance-id').value=row?.issuance_id||'';$('prf-new-issuance-id').value=row?.new_issuance_id||'';lockReplacementEditor();ppeMarkEditorClean('replacements',state);return true;};
+const originalCatNew=window.ppeCatNew,originalCatEdit=window.ppeCatEdit;
+function lockStockFields(locked){['pcf-qty-total','pcf-qty-avail'].forEach(id=>{const field=$(id);if(field){field.readOnly=locked;field.title=locked?'Use Receive stock or Adjust stock from View record':'';}});}
+window.ppeCatNew=async function(){const result=await originalCatNew.apply(this,arguments);if(!result)return false;const state=editor('catalogue');lockStockFields(false);ppeMarkEditorClean('catalogue',state);return true;};
+window.ppeCatEdit=async function(){const result=await originalCatEdit.apply(this,arguments);if(!result)return false;const state=editor('catalogue');lockStockFields(true);ppeMarkEditorClean('catalogue',state);return true;};
+function removeStock(state){if(stock!==state)return;stock=null;state.active=false;state.unsubscribe?.();if(state.host.open)state.host.close();state.host.remove();}
+function stockCheck(state){if(stock!==state||!state.active||!state.host.isConnected)throw Error('This stock transaction changed. Reopen the item.');check(state,state.ticket.section);stockPermission();return state;}
+async function finishStock(state,restore){let valid=false;try{stockCheck(state);valid=true;}catch(_){}const origin=state.ticket.origin,type=state.type,item=state.item;removeStock(state);if(!restore||!valid)return false;const opened=await ppeRecordWindow('catalogue',item.id,'view',{origin});if(!opened)return false;const host=$('ppe-record-view'),context=AurisPpeRecords.context(host),target=host.querySelector('[data-ppe-stock="'+type+'"]');check(context,context.ticket.section);target?.focus({preventScroll:true});return true;}
+async function submitStock(state){if(state.busy||state.uncertain)return false;let stage='validation';try{stockCheck(state);const quantity=String(state.quantity.value).trim(),reason=state.reason.value.trim(),reference=state.reference.value.trim();if(!/^[+-]?\d+$/.test(quantity)||Number(quantity)===0||Math.abs(Number(quantity))>100000||state.type==='receipt'&&Number(quantity)<0)throw Error('Enter a valid whole-number quantity.');if(reason.length<4)throw Error('Enter a reason of at least four characters.');const body={p_company_id:state.ticket.context.companyId,p_ppe_id:state.item.id,p_movement_type:state.type,p_quantity_delta:Number(quantity),p_reason:reason,p_source_reference:reference||null};state.busy=true;state.submit.disabled=true;[state.quantity,state.reason,state.reference].forEach(input=>{input.disabled=true;});state.host.setAttribute('aria-busy','true');stage='rpc';state.uncertain=true;state.barrier={uncertain:true,settled:false,type:state.type,context:state.ticket.context};stockBarriers.set(state.key,state.barrier);const result=await api('/rpc/record_ppe_stock_movement',{m:'POST',p:'return=representation',b:body});stockCheck(state);if(!result||typeof result.movement_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.movement_id)||!Number.isInteger(result.available)||!Number.isInteger(result.total)||result.available<0||result.total<0)throw Error('The stock movement response was not confirmed.');stage='readback';state.receipt=result;const movements=await api('/ppe_stock_movements?select=*&id=eq.'+encodeURIComponent(result.movement_id)+'&company_id=eq.'+encodeURIComponent(body.p_company_id)+'&ppe_id=eq.'+encodeURIComponent(body.p_ppe_id)+'&limit=2');stockCheck(state);const movement=exactRecord(movements,state,result.movement_id);if(String(movement.ppe_id)!==String(body.p_ppe_id)||String(movement.recorded_by)!==state.ticket.context.userId||!movement.created_at||movement.movement_type!==body.p_movement_type||movement.quantity_delta!==body.p_quantity_delta||movement.reason!==reason||String(movement.source_reference||'')!==reference||![movement.available_before,movement.available_after,movement.total_before,movement.total_after].every(Number.isInteger)||movement.available_after!==result.available||movement.total_after!==result.total||movement.available_after-movement.available_before!==body.p_quantity_delta||movement.total_after-movement.total_before!==body.p_quantity_delta)throw Error('The exact stock ledger entry was not confirmed.');const items=await api('/ppe_catalogue?select=*&id=eq.'+encodeURIComponent(body.p_ppe_id)+'&company_id=eq.'+encodeURIComponent(body.p_company_id)+'&limit=2');stockCheck(state);const item=exactRecord(items,state,body.p_ppe_id);if(!Number.isInteger(item.quantity_available)||!Number.isInteger(item.quantity_total)||item.quantity_available<0||item.quantity_total<0)throw Error('The current stock balance response was incomplete.');if(stockBarriers.get(state.key)===state.barrier)stockBarriers.delete(state.key);state.uncertain=false;toast('PPE stock movement saved with its balance and history.');return await finishStock(state,true);}catch(error){try{stockCheck(state);if(stage==='validation'||stage==='rpc'&&ppeReviewDefinite(error)){state.uncertain=false;if(stockBarriers.get(state.key)===state.barrier)stockBarriers.delete(state.key);}state.status.textContent=state.uncertain?'Movement not confirmed. Entries retained. Review exact stock history before starting another movement.':'Movement not saved: '+error.message;toast(state.status.textContent,false);}catch(_){}return false;}finally{if(state.barrier&&stockBarriers.get(state.key)===state.barrier){state.barrier.settled=true;stockUnknownResults.set(state.key,state.barrier);}state.busy=false;if(stock===state&&state.host.isConnected){state.host.setAttribute('aria-busy','false');state.submit.disabled=state.uncertain;[state.quantity,state.reason,state.reference].forEach(input=>{input.disabled=state.uncertain;});}}}
+async function recordStock(item,type,suggestion,parent,recovered){try{stockPermission();UI().assertView(parent.ticket);if(stock){if(stock.key===stockKey(parent.ticket.context,item.id))stock.quantity.focus();return false;}const key=stockKey(parent.ticket.context,item.id);if(!recovered&&(stockBarriers.has(key)||stockUnknownResults.has(key)))throw Error('A previous stock movement is unconfirmed. Open Stock history and reconcile it before starting another.');const ticket=UI().beginIntent(parent.ticket.origin),host=document.createElement('dialog'),title=type==='receipt'?'Receive PPE stock':'Adjust PPE stock';host.id='ppe-stock-dialog';host.className='ppe-stock-dialog';host.setAttribute('aria-labelledby','ppe-stock-title');host.innerHTML='<form novalidate><header><h2 id="ppe-stock-title">'+title+'</h2><p>'+escH(item.name||'PPE item')+' · '+escH(item.ppe_code||item.id)+'</p></header><label>Quantity '+(type==='receipt'?'received':'change (signed)')+'<input id="ppe-stock-quantity" inputmode="numeric" required value="'+(type==='receipt'&&suggestion!==null?escH(String(suggestion||1)):'')+'"></label><label>Reason<textarea id="ppe-stock-reason" minlength="4" required></textarea></label><label>Source reference (optional)<input id="ppe-stock-reference"></label><p id="ppe-stock-status" role="status"></p><footer><button type="button" class="btn" data-ppe-stock-cancel>Cancel</button><button type="submit" class="btn btn-primary">'+(type==='receipt'?'Receive stock':'Apply adjustment')+'</button></footer></form>';document.body.appendChild(host);const state={ticket,host,item,type,key,active:true,busy:false,uncertain:false,quantity:host.querySelector('#ppe-stock-quantity'),reason:host.querySelector('#ppe-stock-reason'),reference:host.querySelector('#ppe-stock-reference'),status:host.querySelector('#ppe-stock-status'),submit:host.querySelector('[type="submit"]')};stock=state;state.unsubscribe=UI().onInvalidate(()=>removeStock(state));host.querySelector('form').addEventListener('submit',event=>{event.preventDefault();submitStock(state);});host.querySelector('[data-ppe-stock-cancel]').addEventListener('click',()=>finishStock(state,true).catch(error=>toast(error.message,false)));host.addEventListener('cancel',event=>{event.preventDefault();finishStock(state,true).catch(error=>toast(error.message,false));});if(recovered)state.status.textContent='The previous movement may already have been saved. This records a separate additional movement; check the latest balance and history.';host.showModal();state.quantity.focus();return true;}catch(error){toast(error.message,false);return false;}}
+async function showStockHistory(host,item,parent){try{UI().assertView(parent.ticket);const content=host.querySelector('.ppe-record-content');content.querySelector('.ppe-stock-history')?.remove();const section=document.createElement('section');section.className='ppe-record-section ppe-stock-history';section.innerHTML='<h3>Stock movement history</h3><p role="status">Loading stock movements…</p>';content.append(section);const status=section.querySelector('p'),rows=await api('/ppe_stock_movements?select=*&company_id=eq.'+encodeURIComponent(parent.ticket.context.companyId)+'&ppe_id=eq.'+encodeURIComponent(item.id)+'&order=created_at.desc&limit=50');UI().assertView(parent.ticket);if(!host.isConnected)return false;ppeReviewRows(rows,parent.ticket);if(rows.some(row=>String(row.ppe_id)!==String(item.id)))throw Error('Movement history returned another PPE item.');status.textContent=rows.length?'History starts when movement tracking began; earlier changes are not reconstructed.':'No stock movements recorded yet. Earlier balances are not reconstructed.';rows.forEach(row=>{const entry=document.createElement('p');entry.textContent=AurisPpeStatus.dateText(row.created_at)+' · '+String(row.movement_type).replace(/_/g,' ')+' '+(row.quantity_delta>0?'+':'')+row.quantity_delta+' · available '+row.available_before+' → '+row.available_after+' · '+row.reason+(row.source_reference?' · '+row.source_reference:'');section.append(entry);});const key=stockKey(parent.ticket.context,item.id);const latestRows=await api('/ppe_catalogue?select=*&id=eq.'+encodeURIComponent(item.id)+'&company_id=eq.'+encodeURIComponent(parent.ticket.context.companyId)+'&limit=2');UI().assertIntent(parent.ticket);const latestItem=exactRecord(latestRows,parent,item.id);if(!Number.isInteger(latestItem.quantity_available)||!Number.isInteger(latestItem.quantity_total))throw Error('Latest stock balances are unavailable.');if((stockBarriers.has(key)||stockUnknownResults.has(key))&&isMgr()){const note=document.createElement('p');note.textContent='A previous movement was not confirmed. Reconcile the history and balances before making another change.';const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.className='btn';acknowledge.textContent='Start a new movement';acknowledge.addEventListener('click',async()=>{const barrier=stockBarriers.get(key)||stockUnknownResults.get(key);if(!barrier||barrier.recovering)return;try{UI().assertIntent(parent.ticket);stockPermission();UI().assertContext(barrier.context);if(!barrier.settled)throw Error('The original request is still pending. Wait for it to settle before reconciling.');barrier.recovering=true;acknowledge.disabled=true;const confirmed=await appConfirmAction({title:'Record a separate stock movement?',message:'The previous result is unknown and may already have changed stock. You have reviewed the latest balance and movement history. A new movement could be an additional change.',confirmText:'Record a separate movement',cancelText:'Keep reviewing'});UI().assertIntent(parent.ticket);stockPermission();if(!confirmed)return;UI().assertContext(barrier.context);if((stockBarriers.get(key)||stockUnknownResults.get(key))!==barrier||!barrier.settled)throw Error('The stock reconciliation context changed.');stockBarriers.delete(key);note.textContent='The original result remains unknown. Any new entry is a separate stock movement.';return await recordStock(latestItem,barrier.type,stockSuggestion(latestItem),parent,true);}catch(error){toast(error.message,false);return false;}finally{barrier.recovering=false;if(acknowledge.isConnected)acknowledge.disabled=false;}});section.append(note,acknowledge);}return true;}catch(error){try{UI().assertView(parent.ticket);const status=host.querySelector('.ppe-stock-history [role="status"]');if(status)status.textContent='Stock history unavailable: '+error.message;}catch(_){}return false;}}
+async function currentReplacement(id,state){check(state,'replacements','edit');const rows=await api('/ppe_replacements?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.ticket.context.companyId)+'&limit=2');check(state,'replacements','edit');return exactRecord(rows,state,id);}
+function replacementAuthority(){const role=ppeReviewSession().role;if(!['sephs_admin','admin','hse_manager'].includes(role))throw Error('Administrator or HSE manager approval access is required.');ppeReviewPermit('replacements','edit');}
+async function transitionReplacement(row,status,newIssuance,host,button){const parent=AurisPpeRecords.context(host),key=stockKey(parent.ticket.context,row.id);if(recordPending.has(key))return false;let state;try{UI().assertView(parent.ticket);replacementAuthority();state={ticket:UI().beginIntent(parent.ticket.origin),host};recordPending.set(key,state);button.disabled=true;const current=await currentReplacement(row.id,state);replacementAuthority();if(current.status!==(status==='approved'?'pending':'approved'))throw Error('The replacement request changed. Reopen it before continuing.');const body=status==='approved'?{status:'approved',approved_by:prof.full_name||personFullName(prof),approved_date:today(),updated_at:new Date().toISOString()}:{status:'fulfilled',new_issuance_id:newIssuance,fulfilled_date:today(),updated_at:new Date().toISOString()};if(status==='fulfilled'){const rows=await api('/ppe_issuance?select=*&id=eq.'+encodeURIComponent(newIssuance)+'&company_id=eq.'+encodeURIComponent(state.ticket.context.companyId)+'&limit=2');check(state,'replacements','edit');const item=exactRecord(rows,state,newIssuance);if(item.id===current.issuance_id||String(item.ppe_id)!==String(current.ppe_id)||!match(item.employee_name,current.employee_name)||item.status!=='active')throw Error('Select the exact different active issuance for this PPE and employee.');}check(state,'replacements','edit');replacementAuthority();state.uncertain=true;const saved=await api('/ppe_replacements?id=eq.'+encodeURIComponent(row.id)+'&company_id=eq.'+encodeURIComponent(state.ticket.context.companyId)+(current.updated_at?'&updated_at=eq.'+encodeURIComponent(current.updated_at):''),{m:'PATCH',p:'return=representation',b:body});check(state,'replacements','edit');const exact=exactRecord(saved,state,row.id);ppeReviewConfirmFields('replacements',exact,body,state);state.uncertain=false;toast(status==='approved'?'Replacement approved. Link a new issuance to fulfil it.':'Replacement fulfilled and linked to the new issuance.');return await ppeRecordWindow('replacements',row.id,'view',{origin:state.ticket.origin});}catch(error){if(state&&ppeReviewDefinite(error))state.uncertain=false;if(state)quiet(state,'replacements',error,'Replacement transition not confirmed: ');else toast(error.message,false);return false;}finally{if(recordPending.get(key)===state){if(!state?.uncertain)recordPending.delete(key);try{check(state,'replacements');if(button.isConnected)button.disabled=!!state.uncertain;}catch(_){}}}}
+async function addFulfilmentPicker(host,row,parent){const select=document.createElement('select');select.setAttribute('aria-label','Replacement issuance');select.add(new Option('Select new issuance...',''));const button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Fulfil with selected issuance';const nav=host.querySelector('nav');nav.append(select,button);button.disabled=true;try{const rows=await api('/ppe_issuance?select=id,company_id,ppe_id,employee_name,issuance_ref,serial_number,status&company_id=eq.'+encodeURIComponent(parent.ticket.context.companyId)+'&order=issued_date.desc&limit=1000');UI().assertView(parent.ticket);ppeReviewRows(rows,parent.ticket);rows.filter(item=>String(item.id)!==String(row.issuance_id)&&String(item.ppe_id)===String(row.ppe_id)&&match(item.employee_name,row.employee_name)&&item.status==='active').forEach(item=>select.add(new Option((item.issuance_ref||item.id.slice(0,8))+' · '+(item.serial_number||'no serial'),item.id)));button.disabled=false;button.onclick=()=>{try{UI().assertView(parent.ticket);if(!select.value)throw Error('Select the exact new issuance.');return transitionReplacement(row,'fulfilled',select.value,host,button);}catch(error){toast(error.message,false);}};}catch(error){try{UI().assertView(parent.ticket);select.replaceChildren(new Option('Issuances unavailable — reopen to retry',''));}catch(_){}}}
+async function startReplacement(inspection,parent){let ticket;try{UI().assertView(parent.ticket);ppeReviewPermit('replacements','create');ticket=UI().beginIntent(parent.ticket.origin);const rows=await api('/ppe_replacements?select=*&company_id=eq.'+encodeURIComponent(ticket.context.companyId)+'&inspection_id=eq.'+encodeURIComponent(inspection.id)+'&limit=2');ppeReviewAssert(ticket,'replacements','create');ppeReviewRows(rows,ticket);if(rows.some(row=>String(row.inspection_id)!==String(inspection.id)))throw Error('Replacement lookup returned another inspection.');if(rows.length>1)throw Error('Multiple replacement requests are linked. Reopen the request register.');if(rows.length)return ppeRecordWindow('replacements',rows[0].id,'view',{origin:ticket.origin});await ppeSwitchTab('replacements',$('ppe-tab-replacements'));UI().assertContext(ticket.context);const current=ppeReviewSession();if(current.companyId!==ticket.context.companyId||current.userId!==ticket.context.userId||current.role!==ticket.context.role||ppeCurrentTab!=='replacements')return false;if(!await ppeRepNew())return false;const state=editor('replacements');$('prf-inspection-id').value=inspection.id;$('prf-issuance-id').value=inspection.issuance_id||'';$('prf-ppe-id').value=inspection.ppe_id||'';fillPersonSelect('prf-emp-name',inspection.employee_name);$('prf-dept').value=inspection.department||'';$('prf-reason').value='inspection_fail';$('prf-urgency').value='urgent';$('prf-old-condition').value=inspection.defects_found||'Failed inspection';$('prf-notes').value='Inspection '+(inspection.inspection_ref||inspection.id)+': '+(inspection.defects_found||'Failed PPE checks');ppeMarkEditorClean('replacements',state);return true;}catch(error){try{ppeReviewAssert(ticket,'inspections');toast('Replacement request unavailable: '+error.message,false);await ppeRecordWindow('inspections',inspection.id,'view',{origin:ticket.origin});}catch(_){}return false;}}
+const originalShow=window.ppeShowRecord;
+window.ppeShowRecord=function(kind,row,ticket){const host=originalShow.apply(this,arguments),parent=AurisPpeRecords.context(host),nav=host.querySelector('nav');if((kind==='inspections'&&!row.issuance_id)||(kind==='replacements'&&row.status==='fulfilled'&&!row.new_issuance_id)){const note=document.createElement('section');note.className='ppe-record-section ppe-legacy-notice';note.innerHTML='<h3>Legacy saved decision</h3><p>'+escH(kind==='inspections'?'Saved inspection result: '+(row.overall_result||'not recorded')+'. The exact issuance link is missing. This saved history does not establish a new assessment.':'Saved fulfilled request with no exact new issuance link. The historical fulfilment is retained; no new fulfilment or link is inferred.')+'</p>';host.querySelector('.ppe-record-content').prepend(note);}if(kind==='catalogue'){const suggestion=stockSuggestion(row);let canStock=false;try{stockPermission();canStock=true;}catch(_){}if(canStock)[['Receive stock','receipt'],['Adjust stock','adjustment']].forEach(([label,type])=>{const button=document.createElement('button');button.type='button';button.className='btn';button.textContent=label;button.setAttribute('data-ppe-stock',type);button.onclick=()=>recordStock(row,type,suggestion,parent);nav.append(button);});const history=document.createElement('button');history.type='button';history.className='btn';history.textContent='Stock history';history.setAttribute('data-ppe-stock-history','');history.onclick=()=>{history.disabled=true;showStockHistory(host,row,parent).finally(()=>{if(history.isConnected)history.disabled=false;});};nav.append(history);}if(kind==='inspections'&&row.issuance_id&&['fail','condemn'].includes(row.overall_result)){let canCreate=false;try{ppeReviewPermit('replacements','create');canCreate=true;}catch(_){}if(canCreate){const button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Create replacement request';button.onclick=()=>startReplacement(row,parent);nav.append(button);}}if(kind==='replacements'){let canApprove=false;try{replacementAuthority();canApprove=true;}catch(_){}if(canApprove&&row.status==='pending'){const button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Approve request';button.onclick=()=>transitionReplacement(row,'approved',null,host,button);nav.append(button);}if(canApprove&&row.status==='approved')addFulfilmentPicker(host,row,parent);for(const [key,label]of [['issuance_id','View original issuance'],['new_issuance_id','View replacement issuance']])if(row[key]){const button=document.createElement('button');button.type='button';button.className='btn';button.textContent=label;button.onclick=()=>{try{UI().assertView(parent.ticket);ppeRecordWindow('issuance',row[key],'view',{origin:parent.ticket.origin});}catch(error){toast(error.message,false);}};nav.append(button);}}return host;};
+const originalInventory=window.ppeLoadInventory;
+window.ppeLoadInventory=async function(){const sequence=++inventorySequence,result=await originalInventory.apply(this,arguments);if(sequence!==inventorySequence||result===false)return false;const projection=window.ppeInventoryProjection;if(!projection)return result;const {ticket,rows:items}=projection;try{ppeReviewAssert(ticket,'inventory');const ids=new Set(items.map(item=>String(item.id))),rows=ids.size?await api('/ppe_issuance?select=id,company_id,ppe_id,quantity,status,returned,return_condition,notes&company_id=eq.'+encodeURIComponent(ticket.context.companyId)+'&ppe_id=in.('+Array.from(ids).map(encodeURIComponent).join(',')+')&limit=5000'):[];ppeReviewAssert(ticket,'inventory');if(projection!==window.ppeInventoryProjection)throw Error('Inventory filter changed.');ppeReviewRows(rows,ticket);if(rows.length>=5000)throw Error('The issuance breakdown may be truncated. Narrow the source before reporting totals.');const balances=new Map(items.map(item=>[String(item.id),{active:0,damaged:0,maintenance:0}]));rows.filter(row=>ids.has(String(row.ppe_id))).forEach(row=>{const balance=balances.get(String(row.ppe_id)),count=Number(row.quantity);if(row.quantity==null||!Number.isFinite(count)||count<0)throw Error('Issuance quantity evidence is incomplete.');if(row.status==='active'&&!row.returned&&!ohIsArchivedText(row.notes))balance.active+=count;if(row.status==='quarantined')balance.maintenance+=count;if(row.status==='returned'&&['damaged','condemned'].includes(row.return_condition))balance.damaged+=count;});const totals={active:0,damaged:0,maintenance:0};balances.forEach(balance=>Object.keys(totals).forEach(key=>{totals[key]+=balance[key];}));const labels=AurisPpeStatus.metricLabels,container=$('ppe-inventory-list');container.querySelector('.ppe-derived-summary')?.remove();const summary=document.createElement('section');summary.className='ppe-derived-summary';summary.setAttribute('aria-label','Issuance record breakdown');summary.innerHTML='<h3>Issuance record breakdown · selected catalogue items</h3><p>'+escH(labels.note)+'</p>'+Object.keys(totals).map(key=>'<p><strong>'+escH(labels[key])+'</strong>: '+totals[key]+' PPE units</p>').join('');container.prepend(summary);const table=container.querySelector('table');if(table){const byId=new Map(items.map(item=>[String(item.id),item]));Array.from(table.querySelectorAll('tbody tr[data-id]')).forEach(tr=>{const item=byId.get(String(tr.dataset.id));if(!item)return;const balance=balances.get(String(item.id)),cell=tr.cells[1];if(cell){const detail=document.createElement('p');detail.className='ppe-stock-detail';detail.textContent=labels.active+': '+balance.active+' · '+labels.damaged+': '+balance.damaged+' · '+labels.maintenance+': '+balance.maintenance;cell.append(detail);const suggestion=stockSuggestion(item);if(item.status==='active'&&suggestion>0){const note=document.createElement('p');note.className='ppe-stock-detail';note.textContent='Suggested minimum receipt: '+suggestion+' to rise above reorder level.';cell.append(note);}}});}return true;}catch(error){try{ppeReviewAssert(ticket,'inventory');const summary=document.createElement('p');summary.className='ppe-derived-summary';summary.setAttribute('role','alert');summary.textContent='Issuance breakdown unavailable. Recorded catalogue balances remain displayed. '+error.message;$('ppe-inventory-list')?.prepend(summary);}catch(_){}return false;}};
+window.AurisPpeStock=Object.freeze({open:recordStock,submit:submitStock,current:()=>stock,history:showStockHistory,barrier:(company,id)=>stockBarriers.has(String(company)+':'+String(id))||stockUnknownResults.has(String(company)+':'+String(id))});
 })();
