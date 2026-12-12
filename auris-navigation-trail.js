@@ -45,6 +45,12 @@ function recordHistory(snapshot){
   try{var previous=historyEntry(snapshot);if(!previous||!root.history?.pushState)return;var id='auris-'+(++sequence);entries[id]={id:id,position:previous.position+1,trail:trail.slice(),snapshot:null};root.history.pushState(Object.assign({},root.history.state,{aurisNavigation:{id:id,scope:session}}),'');activeHistoryId=id;}catch(_){}
 }
 function reset(){cancelPending();trail=[];current=null;gesture=null;entries=Object.create(null);activeHistoryId=null;ignoreHistoryId=null;try{var state=Object.assign({},root.history?.state);delete state.aurisNavigation;root.history?.replaceState(state,'');}catch(_){};}
+function sectionChange(key){
+  checkScope();var page=activePage();if(restoring||!page||keyOf(page)!==key)return false;
+  var snapshot=capture(page);if(!snapshot?.section.label)return false;
+  try{historyEntry(snapshot);}catch(_){}
+  trail.push(snapshot);if(trail.length>20)trail.shift();recordHistory(null);if(gesture)gesture.used=true;return true;
+}
 function direct(element){return !!element?.closest?.('.sidebar,.mobile-bottom-nav,#mobile-bottom3nav,#mobile-modules-overlay,[data-sidebar-go],#auris-home-link,.auris-app-grid');}
 function begin(key,element,options){
   checkScope();options=options||{};var from=capture(activePage());
@@ -130,8 +136,8 @@ function render(crumb,route){
   crumb.dataset.navigationTrail=signature;
   crumb.replaceChildren();
   var parts=[],lastKey='';
-  trail.forEach(function(item,index){if(item.key!==lastKey)parts.push({label:item.name,index:index});if(item.section.label)parts.push({label:item.section.label,index:index});lastKey=item.key;});
-  if(route.key!=='dashboard'){if(route.key!==lastKey)parts.push({label:route.name});if(route.workspace)parts.push({label:route.workspace});if(section)parts.push({label:section});}
+  if(page.dataset.aurisBreadcrumbMode!=='hierarchy')trail.forEach(function(item,index){if(item.key!==lastKey)parts.push({label:item.name,index:index});if(item.section.label)parts.push({label:item.section.label,index:index});lastKey=item.key;});
+  if(route.key!=='dashboard'){if(route.key!==lastKey)parts.push({label:route.name});if(route.workspace)parts.push({label:route.workspace});if(route.key==='training'&&['mylearning','catalogue','studio'].includes(page.dataset.trainingView))parts.push({label:'E-Learning'});if(section)parts.push({label:section});}
   parts.forEach(function(item){crumb.appendChild(root.document.createTextNode(' / '));if(item.index===undefined){var span=root.document.createElement('span');span.textContent=item.label;crumb.appendChild(span);}else{var button=root.document.createElement('button');button.type='button';button.className='auris-breadcrumb-link';button.textContent=item.label;button.addEventListener('click',function(){back(item.index);});crumb.appendChild(button);}});
   var button=root.document.getElementById('auris-navigation-back');
   if(!button&&crumb.parentElement){button=root.document.createElement('button');button.id='auris-navigation-back';button.type='button';button.className='auris-navigation-back';button.textContent='Back';button.addEventListener('click',function(){back();});crumb.parentElement.insertBefore(button,crumb);}
@@ -144,6 +150,6 @@ function remember(event){
   var isDirect=direct(target),section=target.closest('.auris-section-picker,[data-auris-section-nav],#auris-module-section,[id^="ra-ftab-"]');
   gesture={time:Date.now(),snapshot:capture(page),direct:isDirect||!!section,used:false};
 }
-root.AurisNavigationTrail=Object.freeze({begin:begin,commit:commit,render:render,back:back,handlePopState:handlePopState,reset:reset,diagnostics:function(){return {depth:trail.length,modules:trail.map(function(item){return item.key;}),restoring:!!restoring};}});
+root.AurisNavigationTrail=Object.freeze({begin:begin,commit:commit,render:render,back:back,sectionChange:sectionChange,handlePopState:handlePopState,reset:reset,diagnostics:function(){return {depth:trail.length,modules:trail.map(function(item){return item.key;}),restoring:!!restoring};}});
 if(root.document){root.document.addEventListener('click',remember,true);root.document.addEventListener('change',remember,true);}
 })(typeof window!=='undefined'?window:globalThis);

@@ -71,7 +71,7 @@ const lazyModuleAssets = [
   'module-print-catalogue.js', 'operational-print-catalogue.js', 'specialist-print-catalogue.js', 'governance-print-catalogue.js', 'platform-print-catalogue.js',
   'people-user-linking.js', 'people-user-linking.css',
   'sop-video-upgrade.js', 'incident-management-upgrade.js',
-  'training-matrix.js', 'learning-competency-upgrade.js', 'elearning-course-path.js', 'meeting-occurrences.js', 'incident-record-reports.js', 'incident-safety-communication.js', 'inspection-print-reports.js', 'document-record-editor.js',
+  'training-matrix.js', 'learning-competency-upgrade.js', 'training-review-assurance.js', 'training-review-workspace.js', 'elearning-course-path.js', 'meeting-occurrences.js', 'incident-record-reports.js', 'incident-safety-communication.js', 'inspection-print-reports.js', 'document-record-editor.js',
   'contractor-management-upgrade.js', 'chemical-control-upgrade.js',
   'tools-equipment-upgrade.js', 'legal-compliance-upgrade.js',
     'auris-ohealth-worker.js', 'auris-ppe-workflow.js',

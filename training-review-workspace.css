@@ -1,0 +1,24 @@
+.training-review [data-training-duplicate="true"],.training-review .lcu-toolbar button[hidden],.training-review .lcu-panel-head button[hidden]{display:none!important}
+.training-review #lcu-view-studio .lcu-panel-head button.primary,.training-review #lcu-view-external .lcu-panel-head button.primary,.training-review #lcu-view-assessments .lcu-panel-head button.primary{display:none!important}
+.training-review #tf-table [data-auris-generated-onclick="g0317"],.training-review #auth-table [data-auris-generated-onclick="g0321"]{display:none!important}
+.training-review .ave-shell,.training-review .card,.training-review .lcu-view{min-width:0}
+.training-review .ave-toolbar{gap:8px;flex-wrap:wrap}
+.training-review .ave-table-wrap td{vertical-align:top}
+.training-review .ave-table-wrap [data-view-field="reference"]{max-width:220px;overflow-wrap:anywhere;font-size:12px}
+.training-review .ave-table-wrap [data-view-field="planned_timing"]{white-space:nowrap}
+.training-review .lcu-toolbar{position:relative;margin-bottom:12px}
+.training-review .lcu-row>div:last-child{flex-wrap:wrap;justify-content:flex-end}
+.training-review-form{max-width:1120px;margin-inline:auto}
+.training-review-form input,.training-review-form select,.training-review-form textarea{max-width:100%}
+.training-review-form .btn{min-height:40px}
+.training-assurance{border:1px solid var(--border,#dbe5e5);border-radius:12px;padding:14px;margin-block:14px;background:#f6faf9}
+.training-assurance h3{margin:0 0 8px;font-size:15px}
+.training-assurance ol,.training-assurance-grid,.training-assurance-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0;list-style:none}
+.training-assurance li,.training-assurance-stage{min-width:0;padding:10px;background:white;border:1px solid #dce7e3;border-radius:8px;overflow-wrap:anywhere}
+.training-assurance strong,.training-assurance small{display:block}
+.training-assurance small{color:#556b76;margin-top:5px}
+.training-review button:focus-visible,.lcu-drawer button:focus-visible{outline:3px solid #2467bc;outline-offset:3px}
+.training-plan-filters{display:flex;gap:10px;flex-wrap:wrap;padding:12px 0}.training-plan-filters label{display:grid;gap:4px;min-width:150px;font-size:12px}.training-plan-filters label:first-child{flex:1}.training-plan-filters input,.training-plan-filters select{min-height:40px;width:100%;min-width:0}
+@media(max-width:1024px){.training-assurance ol,.training-assurance-grid,.training-assurance-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.training-review .ave-toolbar label{min-width:140px;flex:1 1 140px}}
+@media(max-width:600px){.training-assurance ol,.training-assurance-grid,.training-assurance-stages{grid-template-columns:1fr}.training-review .lcu-toolbar{justify-content:stretch}.training-review .lcu-toolbar button{flex:1}.training-review .lcu-row{flex-direction:column;align-items:stretch}.training-review .lcu-row>div:last-child{justify-content:flex-start}.training-review-form{padding:12px!important}.training-review .ave-toolbar>*{max-width:100%}.training-review .ave-toolbar input{min-width:0;width:100%}.training-review .lcu-ladder{grid-template-columns:1fr}.training-plan-filters label{flex:1 1 100%}}
+@media(max-width:600px){.training-review #tp-table .ave-table-wrap{overflow:visible;border:0}.training-review #tp-table table,.training-review #tp-table tbody{display:block;min-width:0!important;width:100%}.training-review #tp-table thead{display:none}.training-review #tp-table tr{display:block;border:1px solid #d8e5e1;border-radius:12px;margin-bottom:12px;padding:8px;background:#fff}.training-review #tp-table td{display:grid;grid-template-columns:105px minmax(0,1fr);gap:8px;max-width:none!important;padding:7px!important;border:0;overflow-wrap:anywhere;white-space:normal!important}.training-review #tp-table td:before{content:attr(data-view-label);font-weight:650;color:#506773;font-size:12px}.training-review #tp-table .ave-actions{justify-content:flex-start}}

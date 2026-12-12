@@ -56,6 +56,17 @@ test('same-module record links retain the original section and return through th
   const h=runtime();h.visit('training',true);h.gesture();h.pages.training.setSection('Training Records','records');h.render();
   assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,1);assert.match(h.crumb.textContent,/Training Plan \/ Training Records/);assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.pages.training.section,'Training Plan');
 });
+
+test('Training hierarchy excludes navigation history while explicit section history still restores Back',async()=>{
+  const h=runtime();h.visit('training',true);h.pages.training.dataset.aurisBreadcrumbMode='hierarchy';h.pages.training.filter.value='Saved filter';
+  assert.equal(h.c.AurisNavigationTrail.sectionChange('training'),true);h.pages.training.setSection('Course governance','studio');h.pages.training.dataset.trainingView='studio';h.render();
+  assert.equal(h.crumb.textContent,' / Training & Competency / E-Learning / Course governance');assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,1);
+  assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.pages.training.section,'Training Plan');assert.equal(h.pages.training.filter.value,'Saved filter');
+});
+
+test('explicit section navigation cannot capture another active module or a stale tenant origin',()=>{
+  const h=runtime();assert.equal(h.c.AurisNavigationTrail.sectionChange('training'),false);h.visit('training',true);h.c.AurisNavigationTrail.sectionChange('training');h.company('other-company');h.render();assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,0);
+});
 test('six workspace sections switched ten times keep a stable route and the existing cross-module Back',async()=>{
   const h=runtime();h.visit('training',true);h.pages.training.filter.value='Retained origin';h.visit('people');
   const originalDepth=h.c.AurisNavigationTrail.diagnostics().depth;

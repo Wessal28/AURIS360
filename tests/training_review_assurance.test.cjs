@@ -1,0 +1,31 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function helper(){const context={};vm.runInNewContext(fs.readFileSync('training-review-assurance.js','utf8'),context);return context.AurisTrainingReview;}
+function byKey(api,kind,row){return Object.fromEntries(api.stages(kind,row).map(stage=>[stage.key,stage]));}
+test('learner attendance and evidence review preserve their separate explicit sources',()=>{
+ const api=helper(),row={id:'learner-one',attendance_status:'attended',training_date:'2026-12-12',trainer:'Trainer',passed:true,evidence_review_status:'reviewed',evidence_reviewed_by:'reviewer-one',evidence_reviewed_at:'2026-12-12T10:00:00Z',evidence_review_note:'Checked signed record',certificate:'CERT-1',certificate_url:'/certificate.pdf'},before=structuredClone(row),stages=byKey(api,'record',row);
+ assert.equal(stages.attendance.status,'Attendance recorded');assert.match(stages.attendance.source,/Learner record learner-one · Attendance: attended/);assert.match(stages.attendance.source,/Trainer: Trainer/);
+ assert.equal(stages.evidence.status,'Reviewed');assert.match(stages.evidence.source,/Reviewer: reviewer-one/);assert.match(stages.evidence.source,/Review date: 2026-12-12T10:00:00Z/);assert.match(stages.evidence.source,/Evidence reference: CERT-1/);
+ assert.equal(stages.practical.status,'Not established');assert.equal(stages.permission.status,'Not established');assert.deepEqual(row,before);
+});
+test('completion, attendance, quiz passes and certificate attachments cannot imply practical competency or work permission',()=>{
+ const api=helper(),rows=[['plan',{status:'completed',participant_ids:['person']}],['record',{attendance_status:'attended',passed:true,evidence_review_status:'reviewed'}],['enrolment',{status:'completed',completion_date:'2026-12-12',watch_progress_pct:100,quiz_passed:true,certificate_ref:'CERT-2'}],['certificate',{record_kind:'certificate',status:'active',certificate_url:'/certificate.pdf',scope:'Work at height'}],['certificate',{status:'active',authorisation_type:'Crane operator'}],['competency',{current_level:4,required_level:3,supporting_training_id:'reviewed-learner-record'}]];
+ for(const [kind,row] of rows){const stages=byKey(api,kind,row);assert.equal(stages.practical.status,'Not established',kind);assert.equal(stages.permission.status,'Not established',kind);}
+ const enrolment=byKey(api,'enrolment',rows[2][1]);assert.match(enrolment.evidence.source,/Knowledge assessment: pass recorded/);assert.equal(enrolment.evidence.status,'Not established');
+ const matrix=byKey(api,'competency',{current_level:0,required_level:2,supporting_training_id:'record-zero'});assert.match(matrix.practical.source,/Current level: 0 · No knowledge/);assert.match(matrix.practical.source,/Supporting learner record: record-zero/);
+});
+test('practical assessment results retain workflow and verification and critical failure overrides a competent label',()=>{
+ const api=helper(),row={reference:'PRA-1',result:'competent',status:'submitted',assessor_name:'Assessor',assessor_scope_confirmed:true,scope_text:'Observed task',verification_status:'pending',evidence_reference:'OBS-1'},stages=byKey(api,'assessment',row);
+ assert.equal(stages.practical.status,'Competent result recorded');assert.match(stages.practical.source,/Workflow: submitted/);assert.match(stages.practical.source,/Verification: pending/);assert.match(stages.practical.source,/Assessor scope: confirmed/);assert.equal(stages.evidence.status,'Not established');assert.match(stages.evidence.source,/Evidence reference: OBS-1/);assert.equal(stages.permission.status,'Not established');
+ assert.equal(byKey(api,'assessment',{...row,critical_failure:true}).practical.status,'Critical failure recorded');assert.equal(byKey(api,'assessment',{...row,result:'stopped_critical_fail'}).practical.status,'Critical failure recorded');assert.equal(byKey(api,'assessment',{...row,status:'cancelled'}).practical.status,'Assessment cancelled');assert.equal(byKey(api,'assessment',{...row,result:'passed'}).practical.status,'Not established');
+});
+test('only an explicitly classified work authorisation presents its recorded permission state and scope',()=>{
+ const api=helper(),row={id:'permission-one',record_kind:'work_authorisation',status:'active',issuing_body:'Designated authority',scope:'Plant A only',restrictions:'Supervised',issue_date:'2026-12-01',expiry_date:'2027-12-01'},stages=byKey(api,'certificate',row);
+ assert.equal(stages.permission.status,'Recorded active');for(const expected of ['Issuer: Designated authority','Scope: Plant A only','Restrictions: Supervised','Expires: 2027-12-01'])assert.ok(stages.permission.source.includes(expected));assert.equal(stages.practical.status,'Not established');
+ assert.equal(byKey(api,'authorisations',{...row,status:'revoked'}).permission.status,'Recorded revoked');assert.equal(byKey(api,'enrolment',row).permission.status,'Not established','A field from another row type is not an authoritative permission source');assert.equal(byKey(api,'certificate',{...row,record_kind:null}).permission.status,'Not established');
+});
+test('rendered evidence stages escape all record text and retain readable labels independently of colour',()=>{
+ const api=helper(),html=api.assuranceHtml('record',{id:'<svg onload="run()">',attendance_status:'attended',trainer:'A & B',evidence_review_status:'reviewed',evidence_review_note:'<script>alert(1)</script>',certificate:'"quoted"'});
+ for(const label of ['Attendance','Evidence review','Practical competency','Work permission'])assert.ok(html.includes('<h4>'+label+'</h4>'));
+ assert.ok(html.includes('&lt;svg onload=&quot;run()&quot;&gt;'));assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));assert.ok(html.includes('A &amp; B'));assert.ok(html.includes('&quot;quoted&quot;'));assert.doesNotMatch(html,/<script|<svg|href=|onclick=/);assert.equal((html.match(/data-assurance-stage=/g)||[]).length,4);
+ assert.equal(api.stages('unknown',null).every(stage=>stage.status==='Not established'),true);assert.equal(byKey(api,'record',{attendance_status:'complete',evidence_review_status:'approved'}).evidence.status,'Not established');assert.ok(api.assuranceHtml('unknown',null).includes('Not established'));
+});

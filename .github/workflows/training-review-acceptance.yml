@@ -1,0 +1,46 @@
+name: Training review staging smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      preview_url:
+        description: HTTPS Vercel Preview URL connected to approved staging
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Exercise disposable authenticated Training fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    # Share the existing staging tenant lock; never cancel fixture cleanup.
+    concurrency:
+      group: staging-acceptance-beoutmqttgfyyzndcdxu-tenant-persistence
+      cancel-in-progress: false
+    env:
+      STAGING_APP_URL: ${{ inputs.preview_url }}
+      STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+      STAGING_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+      STAGING_TEST_EMAIL: ${{ secrets.STAGING_TEST_EMAIL }}
+      STAGING_TEST_PASSWORD: ${{ secrets.STAGING_TEST_PASSWORD }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify disposable Training REST and RPC workflows
+        run: node scripts/verify-training-review-staging.cjs --report release-evidence/training-review-${{ github.sha }}.json
+      - name: Retain sanitised Training evidence including cleanup
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-review-staging-${{ github.sha }}
+          path: release-evidence/training-review-*.json
+          if-no-files-found: warn
+          retention-days: 30

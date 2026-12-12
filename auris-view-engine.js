@@ -105,7 +105,7 @@ function cell(row,field,options){
 }
 function visible(view){return view.definition.fields.filter(function(field){return view.state.columns.indexOf(field.key)!==-1;});}
 function listHtml(view,options){
-  var schedule=options.toolbarStyle==='work-schedule',fields=visible(view);
+  var schedule=['work-schedule','compact'].includes(options.toolbarStyle),fields=visible(view);
   return '<div class="ave-table-wrap'+(schedule&&fields.length>5?' ave-table-expanded':'')+'" tabindex="0" role="region" aria-label="'+esc(options.label||'Records')+' table; scroll horizontally for more columns"><table><thead><tr>'+fields.map(function(field){return '<th scope="col"'+(schedule?' data-view-field="'+esc(field.key)+'"':'')+'>'+esc(field.label)+'</th>';}).join('')+'<th scope="col">Actions</th></tr></thead><tbody>'+view.rows.map(function(row){return '<tr>'+fields.map(function(field){return '<td'+(schedule?' data-view-field="'+esc(field.key)+'" data-view-label="'+esc(field.label)+'"':'')+'>'+cell(row,field,options)+'</td>';}).join('')+'<td'+(schedule?' data-view-label="Actions"':'')+'><div class="ave-actions">'+actions(row,options)+'</div></td></tr>';}).join('')+'</tbody></table></div>';
 }
 function card(row,view,options){
@@ -125,11 +125,11 @@ function activityHtml(view,options){
 }
 function toolbar(def,state,settings){
   function options(fields,selected){return fields.map(function(field){return '<option value="'+esc(field.key)+'" '+(selected===field.key?'selected':'')+'>'+esc(field.label)+'</option>';}).join('');}
-  if(settings?.toolbarStyle==='work-schedule')return '<div class="ave-toolbar ave-schedule-toolbar"><label>Layout<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:{list:'Table',card:'Cards',board:'Board'}[mode]||mode};}),state.mode)+'</select></label>'
+  if(['work-schedule','compact'].includes(settings?.toolbarStyle))return '<div class="ave-toolbar ave-schedule-toolbar"><label>Layout<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:{list:'Table',card:'Cards',board:'Board'}[mode]||mode};}),state.mode)+'</select></label>'
     +(state.mode==='board'?'<label>Group board by<select data-view-group>'+options(def.fields.filter(function(field){return field.groupable;}),state.groupBy)+'</select></label>':'')
     +'<label>Sort<select data-view-sort>'+options(def.fields,state.sortBy)+'</select></label><button type="button" data-view-direction aria-label="Toggle sort direction">'+(state.sortDirection==='desc'?'Descending':'Ascending')+'</button>'
     +'<details class="ave-view-menu"><summary>Views</summary><div class="ave-view-menu-panel"><details class="ave-columns"><summary>Columns ('+state.columns.length+')</summary><div>'+def.fields.map(function(field){return '<label><input type="checkbox" data-view-column="'+esc(field.key)+'" '+(state.columns.indexOf(field.key)!==-1?'checked':'')+' '+(field.required?'disabled':'')+'>'+esc(field.label)+(field.required?' (required)':'')+'</label>';}).join('')+'<button type="button" data-view-reset-columns>Reset columns</button></div></details>'
-    +'<label>View name<input data-view-name maxlength="60" placeholder="e.g. Planned work this week"></label><button type="button" data-view-save>Save view</button><label>Saved personal views<select data-view-saved><option value="">Select…</option>'+state.saved.map(function(item,index){return '<option value="'+index+'">'+esc(item.name)+'</option>';}).join('')+'</select></label></div></details></div>';
+    +'<label>View name<input data-view-name maxlength="60" placeholder="Name this personal view"></label><button type="button" data-view-save>Save view</button><label>Saved personal views<select data-view-saved><option value="">Select…</option>'+state.saved.map(function(item,index){return '<option value="'+index+'">'+esc(item.name)+'</option>';}).join('')+'</select></label></div></details></div>';
   return '<div class="ave-toolbar"><label>View<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:mode.charAt(0).toUpperCase()+mode.slice(1)};}),state.mode)+'</select></label>'
     +'<label>Group board by<select data-view-group '+(state.mode!=='board'?'disabled':'')+'>'+options(def.fields.filter(function(field){return field.groupable;}),state.groupBy)+'</select></label>'
     +'<label>Sort<select data-view-sort>'+options(def.fields,state.sortBy)+'</select></label><button type="button" data-view-direction aria-label="Toggle sort direction">'+(state.sortDirection==='desc'?'Descending':'Ascending')+'</button>'
