@@ -515,10 +515,10 @@ wsDelete()
 wsSave()
     },
     "h0172": function (event) {
-openVerifiedReferenceSelect('wsf-ra-ref','ra')
+wsFormOpenReference('ra')
     },
     "h0173": function (event) {
-openVerifiedReferenceSelect('wsf-ptw-ref','ptw')
+wsFormOpenReference('ptw')
     },
     "h0174": function (event) {
 wsBackToDetail()

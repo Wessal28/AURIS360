@@ -10,7 +10,7 @@
   function label(button){var viewName=button.querySelector('.auris-module-view-copy strong');return ((viewName&&viewName.textContent)||button.textContent||'').replace(/\s+/g,' ').trim();}
   function enhance(bar){
     var page=bar?.closest('.page');
-    if(!page||['page-tools','page-contractor','page-sop'].includes(page.id)||bar.closest('.auris-section-picker,[role="dialog"],.modal')||bar.id==='lcu-legacy-tabs')return;
+    if(!page||['page-tools','page-contractor','page-sop'].includes(page.id)||bar.closest('.auris-section-picker,[role="dialog"],.modal,[data-auris-local-tabs]')||bar.id==='lcu-legacy-tabs')return;
     var buttons=tabsIn(bar),picker=bar.previousElementSibling,binding=bindings.get(picker);
     if(buttons.some(function(button){return !label(button);})||(!binding&&buttons.length<2))return;
     if(!binding){

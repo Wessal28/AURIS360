@@ -4,18 +4,24 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const core=fs.readFileSync(path.join(__dirname,'..','auris-core.js'),'utf8');
+const workspace=fs.readFileSync(path.join(__dirname,'..','auris-work-schedule-workspace.js'),'utf8');
 const errorHelper=core.slice(core.indexOf('function wsTEErrorMessage('),core.indexOf('async function wsOpenToolsCheck('));
 const loader=core.slice(core.indexOf('async function wsTELoadItems('),core.indexOf('function wsTESearchEquipment('));
 
 function harness(api){
-  const state={company:'company-a',work:'work-a',items:[],error:'',messages:[],renders:0,calls:[]};
+  const state={company:'company-a',role:'manager',work:'work-a',items:[],error:'',messages:[],renders:0,calls:[]};
   const context={
-    ccid:()=>state.company,wsCurrentId:state.work,toolsAllData:[{id:'tool-a',company_id:'company-a',ref_number:'EQ-1',name:'Ladder',category:'equipment'}],
+    ccid:()=>state.company,isMgr:()=>state.role==='manager',wsCurrentId:state.work,toolsAllData:[{id:'tool-a',company_id:'company-a',ref_number:'EQ-1',name:'Ladder',category:'equipment'}],
     api:async url=>{state.calls.push(url);return api(url);},
-    wsTERenderItems:()=>{state.renders++;},toast:(message)=>state.messages.push(message),encodeURIComponent
+    wsTERenderItems:()=>{state.renders++;},toast:(message)=>state.messages.push(message),encodeURIComponent,
+    document:{activeElement:null,getElementById:()=>null},
+    AurisPlatformServices:{ready:()=>true,auth:{isAuthenticated:()=>true,current:()=>({company:{id:state.company},profile:{id:'user-a',company_id:state.company},role:state.role})},rbac:{requireAccess(){}}}
   };
+  context.window=context;
   vm.createContext(context);
+  vm.runInContext(workspace,context);
   vm.runInContext('var wsTEItems=[],wsTELoadError="";'+errorHelper+loader,context);
+  context.wsSurfaceStart('equipment',{recordId:state.work});
   return {state,context};
 }
 
@@ -41,6 +47,24 @@ test('permission errors distinguish access from missing database setup',()=>{
   const {context}=harness(async()=>[]);
   assert.match(context.wsTEErrorMessage({code:'42501',message:'permission denied'}),/administrator.*Work Schedule access/);
   assert.match(context.wsTEErrorMessage(new Error('timeout')),/Check the connection/);
+});
+
+test('late link responses and failures cannot alter a newer surface or changed account context',async()=>{
+  for(const change of ['surface','company','role'])for(const fail of [false,true]){
+    let finish;
+    const pending=new Promise((resolve,reject)=>{finish=()=>fail?reject(new Error('late failure')):resolve([{company_id:'company-a',work_order_id:'work-a',record_id:'tool-a'}]);});
+    const {state,context}=harness(()=>pending);
+    const opening=context.wsTELoadItems();
+    if(change==='surface')context.wsSurfaceStart('create');
+    if(change==='company')state.company='company-b';
+    if(change==='role')state.role='employee';
+    finish();
+    assert.equal(await opening,false);
+    assert.equal(state.renders,0);
+    assert.equal(state.messages.length,0);
+    assert.equal(vm.runInContext('wsTEItems.length',context),0);
+    assert.equal(vm.runInContext('wsTELoadError',context),'');
+  }
 });
 
 test('equipment picker distinguishes store stock from other active jobs and closed work',()=>{

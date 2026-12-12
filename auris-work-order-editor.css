@@ -1,0 +1,75 @@
+/* Focused Work Schedule editor and responsive weekly agenda. No workflow or field visibility rules are changed. */
+#page-workschedule:is([data-ws-surface="create"],[data-ws-surface="edit"],[data-ws-surface="manage"],[data-ws-surface="toolbox"],[data-ws-surface="equipment"],[data-ws-surface="checklist"]) :is(.ws-review-header,.ws-review-mode-switch,.ws-review-metrics,.ws-review-filters){display:none}
+/* The main app owns scrolling. A clipped tablet page would trap its sticky action bar. */
+#page-workschedule:is([data-ws-surface="create"],[data-ws-surface="edit"]){overflow:visible!important}
+@media(max-width:480px){body:has(#page-workschedule.active:is([data-ws-surface="create"],[data-ws-surface="edit"])){overflow:visible!important}}
+.ws-linked-back{margin:0 0 16px;min-height:44px;font-size:14px;white-space:normal}
+#page-workschedule .ws-action-card .btn{min-height:44px;font-size:14px;white-space:normal}
+#page-workschedule .ws-browse-register{margin-top:8px;color:#15283a;background:#fff;border-color:#bdcec5}
+#page-workschedule .ws-order-editor{max-width:1120px;margin:0 auto;color:#15283a;font-size:14px;min-width:0}
+#page-workschedule .ws-order-editor *{box-sizing:border-box}
+#page-workschedule .ws-order-editor-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 24px;margin-bottom:8px;border:1px solid #d5e2dd;border-radius:12px;background:#fff}
+#page-workschedule .ws-order-editor-actionbar{position:sticky;top:64px;z-index:6;padding:8px 16px;margin-bottom:16px;border:1px solid #d5e2dd;border-radius:12px;background:#f5f8f7}
+#page-workschedule .ws-order-editor-header h2{margin:0;font-size:1.5rem;line-height:1.25;color:#15283a}
+#page-workschedule .ws-order-eyebrow{margin:0 0 8px;font-size:12px;font-weight:700;color:#52665d;letter-spacing:.05em;text-transform:uppercase}
+#page-workschedule .ws-order-reference{margin-top:8px;font-size:12px;color:#52665d;overflow-wrap:anywhere}
+#page-workschedule .ws-order-editor-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+#page-workschedule .ws-order-editor :is(.ws-order-tabs,[data-ws-form-tab],[data-ws-form-panel],input,select,textarea){scroll-margin-top:152px}
+#page-workschedule .ws-order-editor :is(input,select,textarea,button,summary){font-size:14px;line-height:1.5;min-height:44px;touch-action:manipulation}
+#page-workschedule .ws-order-editor .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;border-radius:8px;box-shadow:none;white-space:normal}
+#page-workschedule .ws-order-editor .btn-primary{background:#067052;border-color:#067052;color:#fff}
+#page-workschedule .ws-order-editor :focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+#page-workschedule .ws-order-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:8px;margin-bottom:16px;border:1px solid #d5e2dd;border-radius:12px;background:#fff}
+#page-workschedule .ws-order-tabs button{flex:1 1 160px;display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;background:transparent;border:1px solid transparent;border-radius:8px;color:#52665d;font-weight:700;cursor:pointer}
+#page-workschedule .ws-order-tabs [aria-selected="true"]{background:#e4f2ed;border-color:#b9d9cd;color:#067052}
+#page-workschedule .ws-order-editor-body{min-width:0}
+#page-workschedule .ws-order-panel{padding:24px;background:#fff;border:1px solid #d5e2dd;border-radius:12px;min-width:0}
+#page-workschedule .ws-order-panel h3{font-size:1.125rem;line-height:1.4;color:#15283a;margin:0 0 24px}
+#page-workschedule .ws-order-editor [data-ws-form-panel][hidden],#page-workschedule .ws-order-editor [hidden]{display:none!important}
+#page-workschedule .ws-order-editor .form3row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:0 0 24px;align-items:start}
+#page-workschedule .ws-order-editor .form3group{display:flex;flex-direction:column;gap:8px;min-width:0;margin-bottom:24px}
+#page-workschedule .ws-order-editor .form3row>.form3group{margin-bottom:0}
+#page-workschedule .ws-order-editor .form3label{margin:0;font-size:14px;line-height:1.5;font-weight:700;letter-spacing:0;text-transform:none;color:#15283a}
+#page-workschedule .ws-order-editor :is(input[type=text],input[type=date],select,textarea){width:100%;min-width:0;padding:8px 12px;border:1px solid #bdcec5;border-radius:8px;background:#fff;color:#15283a}
+#page-workschedule .ws-order-editor textarea{min-height:112px;resize:vertical}
+#page-workschedule .ws-order-editor .ws-team-select{min-height:168px}
+#page-workschedule .ws-order-editor .ws-team-help,#page-workschedule .ws-date-hint{font-size:12px;line-height:1.5;color:#52665d;margin:0}
+#page-workschedule .ws-order-editor .ws-date-hint{font-weight:700}
+#page-workschedule .ws-order-editor [aria-invalid="true"]{border-color:#b42318}
+#page-workschedule .ws-field-error{color:#b42318;font-size:12px;line-height:1.5;min-height:0}
+#page-workschedule .ws-field-error:empty{display:none}
+#page-workschedule .ws-order-error-summary{padding:16px;margin-bottom:16px;border:1px solid #e9b4ae;border-radius:12px;background:#fff2f0;color:#982018;font-size:14px}
+#page-workschedule .ws-order-more{position:relative}
+#page-workschedule .ws-order-more>summary{cursor:pointer;display:flex;align-items:center;justify-content:center;padding:8px 16px;border:1px solid #bdcec5;border-radius:8px;background:#fff;color:#15283a}
+#page-workschedule .ws-order-more>div{position:absolute;right:0;top:calc(100% + 8px);z-index:4;min-width:200px;max-width:calc(100vw - 48px);padding:8px;border:1px solid #d5e2dd;border-radius:12px;background:#fff;box-shadow:0 8px 24px #15283a1a}
+#page-workschedule .ws-order-more:not([open])>div{display:none}
+#page-workschedule .ws-order-more #ws-del-btn{color:#b42318;width:100%;justify-content:flex-start}
+#page-workschedule .ws-order-reference-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#52665d;padding-top:8px;border-top:1px solid #e6eee9}
+#page-workschedule .ws-order-reference-note strong{color:#15283a;overflow-wrap:anywhere}
+#page-workschedule .ws-order-requirements{display:grid;gap:8px;margin-bottom:24px}
+#page-workschedule .ws-order-requirements label{display:flex;gap:12px;align-items:center;min-height:44px;font-size:14px;cursor:pointer}
+#page-workschedule .ws-order-requirements input[type=checkbox]{width:20px;height:20px;min-height:20px;margin:0;flex:0 0 20px;accent-color:#067052}
+#page-workschedule .ws-order-linked-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;min-width:0}
+#page-workschedule .ws-order-linked-field .btn{max-width:100%}
+#page-workschedule .ws-order-editor[data-loading="true"] :is(.ws-order-editor-body,.ws-order-tabs){visibility:hidden;pointer-events:none}
+#page-workschedule .ws-week-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;min-width:0}
+#page-workschedule .ws-week-day{border:1px solid #d5e2dd;border-radius:12px;background:#fff;min-width:0;overflow:hidden}
+#page-workschedule .ws-week-day>h3{font-size:14px;line-height:1.5;margin:0;padding:16px 8px;border-bottom:1px solid #e6eee9;background:#f5f8f7;color:#15283a}
+#page-workschedule .ws-week-day time{display:block;font-size:12px;color:#52665d;font-weight:400}
+#page-workschedule .ws-week-day>div{display:grid;align-content:start;gap:8px;padding:8px}
+#page-workschedule .ws-week-today{border-color:#067052}
+#page-workschedule .ws-week-today>h3{background:#e4f2ed;color:#067052}
+#page-workschedule .ws-week-order{display:grid;gap:8px;width:100%;min-width:0;min-height:44px;padding:12px;text-align:left;border:1px solid #d5e2dd;border-radius:8px;background:#fff;color:#15283a;cursor:pointer;white-space:normal;overflow-wrap:anywhere;font:inherit;font-size:14px;line-height:1.5;touch-action:manipulation}
+#page-workschedule .ws-week-order:hover{border-color:#067052;background:#f5fbf8}
+#page-workschedule .ws-week-order>span{font-size:12px;color:#52665d}
+#page-workschedule .ws-week-order .ws-week-priority{display:block;margin-top:4px}
+#page-workschedule .ws-week-order .badge{max-width:100%;white-space:normal}
+#page-workschedule .ws-week-order .ws-timing-overdue{background:#fff1d6;color:#875300;border-radius:8px;padding:4px 8px}
+#page-workschedule .ws-week-order:focus-visible,#page-workschedule #ws-week-view .btn:focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+#page-workschedule #ws-week-view .btn{min-height:44px;font-size:14px;touch-action:manipulation}
+#page-workschedule .ws-week-no-events{padding:24px;border:1px dashed #bdcec5;border-radius:12px;background:#fff;color:#52665d;font-size:14px;line-height:1.5}
+#page-workschedule .ws-week-unscheduled{padding:16px;margin-top:16px;border:1px solid #ead4a4;border-radius:12px;background:#fffaf0}
+#page-workschedule .ws-week-unscheduled h3{margin:0 0 16px;font-size:1.125rem;color:#875300}
+#page-workschedule .ws-week-unscheduled .ws-week-order{margin-top:8px}
+@media(max-width:1100px){#page-workschedule .ws-week-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){#page-workschedule .ws-order-editor-header{padding:16px;gap:16px}#page-workschedule .ws-order-editor-actionbar{padding:8px}#page-workschedule .ws-order-editor :is(.ws-order-tabs,[data-ws-form-tab],[data-ws-form-panel],input,select,textarea){scroll-margin-top:208px}#page-workschedule .ws-order-editor-actions{width:100%}#page-workschedule .ws-order-editor-actions>.btn{flex:1 1 auto}#page-workschedule .ws-order-more{width:100%}#page-workschedule .ws-order-more>summary{width:100%}#page-workschedule .ws-order-more>div{position:static;max-width:100%;margin-top:8px;box-shadow:none}#page-workschedule .ws-order-tabs{gap:4px}#page-workschedule .ws-order-tabs button{flex:1 1 100%;justify-content:flex-start}#page-workschedule .ws-order-panel{padding:16px}#page-workschedule .ws-order-editor .form3row{grid-template-columns:minmax(0,1fr);gap:24px}#page-workschedule .ws-order-linked-field{grid-template-columns:minmax(0,1fr)}#page-workschedule .ws-order-linked-field .btn{width:100%}#page-workschedule .ws-week-grid{grid-template-columns:minmax(0,1fr)}#page-workschedule .ws-week-day.ws-week-empty{display:none}#page-workschedule .ws-week-order{padding:16px}#page-workschedule .ws-week-day>h3{padding:16px}#page-workschedule .ws-week-day>div{padding:8px}}

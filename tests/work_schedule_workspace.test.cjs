@@ -25,7 +25,7 @@ test('saved filters use the shared register and reject a changed session',()=>{
   assert.equal(m.options.actions[0].href,undefined);assert.equal(typeof m.options.onAction,'function');r.identity.company.id='co-b';assert.throws(()=>m.options.onApplyFilters({}),/changed/);
 });
 test('read-only rendering escapes record content and creates no editing controls',()=>{
-  const r=runtime(),html=r.context.wsReadOnlyHtml({description:'<img onerror=bad>',requires_ra:false,team_members:['Ada','Ben']});assert.match(html,/&lt;img/);assert.match(html,/Ada, Ben/);assert.match(html,/No<\/dd>/);assert.doesNotMatch(html,/<input|<select|<textarea|contenteditable|<img/);
+  const r=runtime(),row={description:'<img onerror=bad>',requires_ra:false,team_members:['Ada','Ben']},html=r.context.wsReadOnlyHtml(row);assert.match(html,/&lt;img/);assert.match(html,/Ada, Ben/);assert.match(r.context.wsHseRequirementsHtml(row,{links:[]}),/Not required/);assert.doesNotMatch(html,/<input|<select|<textarea|contenteditable|<img/);
 });
 test('view loads the exact company record and its links through read-only requests',async()=>{
   const r=runtime();assert.equal(await r.context.wsOpenRecordRequest({record:'wo-1',company:'co-a',table:'work_schedule'}),true);assert.equal(r.view()[0].id,'wo-1');assert.match(r.requests[0],/id=eq.wo-1&company_id=eq.co-a/);
@@ -113,11 +113,29 @@ test('every linked pre-start and site inspection appears in the work-order windo
  assert.deepEqual(Array.from(data.links.filter(link=>['prestart','site'].includes(link.kind)),link=>link.ref),['INSP-1','INSP-2','INSP-3']);
  const html=r.context.wsRelatedRecordsHtml(data,null);assert.equal((html.match(/data-ws-related=/g)||[]).length,4);assert.doesNotMatch(html,/PRIVATE/);
 });
-test('read-only work order puts creation shortcuts above details and related records below',()=>{
+test('read-only work order separates overview from HSE requirements and keeps explicit same-page actions',()=>{
  const r=runtime(),host={innerHTML:'',querySelector:()=>({addEventListener:()=>{},focus:()=>{}}),addEventListener:()=>{}};
  r.context.document={getElementById:id=>id==='page-workschedule'?{appendChild:()=>{}}:null,createElement:()=>host};
  const start=source.indexOf('function wsShowReadOnly('),end=source.indexOf('async function wsOpenRecordRequest',start);vm.runInContext(source.slice(start,end),r.context);
  r.context.wsShowReadOnly(rows[0],r.api.session(),{links:[]},null);
- assert.ok(host.innerHTML.indexOf('data-ws-create="tbt"')<host.innerHTML.indexOf('Work details'));
- assert.ok(host.innerHTML.indexOf('Work details')<host.innerHTML.indexOf('Related HSE records'));
+ assert.match(host.innerHTML,/data-ws-tab="overview"/);assert.match(host.innerHTML,/data-ws-tab="hse"/);
+ assert.ok(host.innerHTML.indexOf('Work details')<host.innerHTML.indexOf('Related HSE records'));assert.ok(host.innerHTML.indexOf('data-ws-create="tbt"')>host.innerHTML.indexOf('data-ws-panel="hse"'));
+ assert.match(host.innerHTML,/data-ws-edit data-ws-mode="edit"/);assert.match(host.innerHTML,/data-ws-manage data-ws-mode="manage"/);assert.doesNotMatch(host.innerHTML,/target="_blank"/);
+});
+
+test('default register retains essential scheduling columns and shared personal views',()=>{
+ const r=runtime();r.api.mount({},rows,{canEdit:true});const options=r.mounted().options,fields=options.definition.fields;
+ assert.equal(options.toolbarStyle,'work-schedule');assert.deepEqual(Array.from(fields.filter(field=>!field.hidden),field=>field.key),['reference','title','planned_start','status','timing']);
+ const schedule=fields.find(field=>field.key==='planned_start');assert.equal(schedule.type,'date-range');assert.equal(schedule.endKey,'planned_end');assert.equal(schedule.dateDisplay,'long');assert.equal(fields.find(field=>field.key==='timing').tones.Overdue,'warning');
+});
+
+test('HSE badges identify links without inferring completion or permission to start work',()=>{
+ const r=runtime(),html=r.context.wsHseRequirementsHtml({requires_ra:true,requires_permit:false},{links:[{kind:'ra',value:'saved-draft',ref:'GRA-001'}]});
+ assert.match(html,/Required/);assert.match(html,/Not required/);assert.match(html,/Linked · 1/);assert.match(html,/Applicability not recorded/);assert.doesNotMatch(html,/Completed|Cleared|Ready to start/);
+ const related=r.context.wsRelatedRecordsHtml({links:[{kind:'ra',value:'saved-draft',ref:'GRA-001'}]},null);assert.match(related,/>Linked<\/td>/);assert.doesNotMatch(related,/Completed|Approved/);
+});
+
+test('viewer date fields delegate canonical date-only formatting without rewriting saved values',()=>{
+ const r=runtime(),seen=[];r.context.wsDateLabel=value=>{seen.push(value);return '10 Jun 2026';};const row={planned_start:'2026-06-10'};
+ assert.match(r.context.wsReadOnlyHtml(row),/10 Jun 2026/);assert.deepEqual(seen,['2026-06-10']);assert.equal(row.planned_start,'2026-06-10');
 });

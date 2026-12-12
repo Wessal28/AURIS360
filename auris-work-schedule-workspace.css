@@ -38,3 +38,28 @@ html.ws-window-loading body{visibility:hidden}html.ws-window-loading::before{con
 .auris-camera-dialog .auris-camera-controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .auris-camera-dialog button{min-height:44px;padding:8px 14px;border:1px solid #b7cec6;border-radius:8px;background:#fff;color:#075e54;cursor:pointer}
 .auris-camera-dialog [data-camera-shoot]{width:100%;background:#087b64;color:#fff;border-color:#087b64}
+
+/* Work Schedule preview: one read-only surface, with persistent title/actions. */
+.ws-record-window{color:#15283a;background:#fff;border-radius:12px;font-size:14px;line-height:1.5;max-height:96dvh}
+.ws-record-window header{background:#f5f8f7;padding:16px;gap:16px}
+.ws-record-window h2{font-size:20px;line-height:1.3;font-weight:650;margin:4px 0 12px}
+.ws-record-window header>.ws-preview-close{flex:0 0 auto;display:flex;align-items:flex-start;gap:8px}
+.ws-record-window .btn,.ws-preview-tabs button{min-height:44px;min-width:44px;font-size:14px;padding:10px 14px;white-space:normal;line-height:1.35}
+.ws-record-window .btn-primary{background:#067052;color:#fff;border-color:#067052}
+.ws-record-window .ws-record-content{padding:16px;background:#f5f8f7}
+.ws-record-content section{border-radius:12px;background:#fff;padding:16px;margin-bottom:16px}
+.ws-record-fields{gap:16px}.ws-record-fields dt{font-size:13px;font-weight:500;text-transform:none}.ws-record-fields dd{font-size:14px;margin-top:4px}
+.ws-record-badges{display:flex;flex-wrap:wrap;gap:6px}.ws-record-badges span,.ws-hse-badge{font-size:12px;line-height:1.4;padding:4px 8px;border:1px solid #dce6e1;border-radius:999px;background:#fff}
+.ws-record-badges .ws-badge-overdue{background:#fff3d6;color:#854d0e;border-color:#f1ce7c}
+.ws-preview-tabs{flex:0 0 auto;background:#fff;padding:0!important;gap:0!important}
+.ws-preview-tabs button{flex:1;border:0;border-bottom:3px solid transparent;background:#fff;color:#526780;cursor:pointer}
+.ws-preview-tabs button[aria-selected=true]{color:#067052;border-bottom-color:#067052;background:#f0f8f4}
+.ws-preview-actions{display:flex;flex-shrink:0;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid #dce6e1;background:#fff}
+.ws-preview-actions a{flex:1;text-align:center;text-decoration:none}.ws-record-content [hidden]{display:none!important}
+.ws-hse-requirements>p{font-size:13px;color:#526780}.ws-hse-requirements ul{list-style:none;margin:12px 0 0;padding:0}
+.ws-hse-requirements li{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-bottom:1px solid #e6eeea}
+.ws-hse-requirements li strong{flex:1;min-width:130px;font-size:14px;font-weight:600}.ws-hse-linked{background:#edf7f1;border-color:#bcd8c8;color:#216345}
+.ws-record-window :focus-visible{outline:2px solid #067052;outline-offset:2px}
+@media(min-width:1024px){.ws-record-overlay{padding:0;display:flex;justify-content:flex-end;background:transparent;pointer-events:none}.ws-record-window{pointer-events:auto;width:min(600px,48vw);height:100dvh;max-height:100dvh;border-radius:12px 0 0 12px;border-left:1px solid #d3e2db;box-shadow:-12px 0 40px #102b4626}}
+@media(min-width:640px) and (max-width:1023px){.ws-record-overlay{padding:16px}.ws-record-window{width:100%;max-width:900px;height:calc(100dvh - 32px)}.ws-record-window header{flex-wrap:nowrap}.ws-record-window header>div{flex-basis:auto}}
+@media(max-width:639px){.ws-record-overlay{padding:0}.ws-record-window{width:100%;height:100dvh;max-height:100dvh;border-radius:0}.ws-record-window header{padding:12px;gap:8px;flex-wrap:nowrap}.ws-record-window header>.ws-record-heading{flex-basis:auto}.ws-record-window h2{font-size:18px}.ws-record-window header>.ws-preview-close{flex-direction:column}.ws-record-window .ws-record-content{padding:12px}.ws-preview-actions{padding:12px}.ws-preview-actions a{min-width:120px}.ws-hse-requirements li strong{flex-basis:100%}.ws-related-records th,.ws-related-records td{padding:8px;font-size:13px}.ws-record-content .ws-create-actions{padding:8px 0}.ws-record-content .ws-create-actions button{flex:1 1 45%}}

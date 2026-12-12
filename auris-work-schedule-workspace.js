@@ -36,10 +36,13 @@ function project(rows,current,options,now){
 }
 function definition(){return {rowKey:'id',views:['list','card','board'],defaultView:'list',defaultSort:'planned_start',titleField:'title',subtitleField:'reference',groupField:'status',dateField:'planned_start',activityField:'updated_at',fields:[
   {key:'reference',label:'Reference',required:true,groupable:false,action:'view'},{key:'title',label:'Work order',required:true,groupable:false,action:'view'},
-  {key:'location',label:'Location'},{key:'supervisor',label:'Supervisor'},{key:'planned_start',label:'Planned start',type:'date',groupable:false},{key:'planned_end',label:'Planned end',type:'date',groupable:false},
-  {key:'priority',label:'Priority',type:'badge',tones:{Critical:'danger',High:'warning',Medium:'info',Low:'neutral'}},{key:'risk',label:'Risk'},
+  {key:'planned_start',label:'Schedule',type:'date-range',endKey:'planned_end',dateDisplay:'long',groupable:false},
   {key:'status',label:'Status',type:'badge',tones:{Planned:'info',Approved:'info','In progress':'warning',Completed:'success','On hold':'warning',Cancelled:'neutral'}},
-  {key:'timing',label:'Timing',type:'badge',tones:{Overdue:'danger'}},{key:'department',label:'Department',hidden:true},{key:'type',label:'Work type',hidden:true},{key:'updated_at',label:'Updated',type:'datetime',hidden:true,groupable:false}
+  {key:'timing',label:'Timing',type:'badge',tones:{Overdue:'warning'}},
+  {key:'planned_end',label:'Planned end',type:'date',dateDisplay:'long',hidden:true,compact:false,groupable:false},
+  {key:'priority',label:'Priority',type:'badge',hidden:true,compact:false,tones:{Critical:'danger',High:'warning',Medium:'info',Low:'neutral'}},{key:'risk',label:'Risk',hidden:true,compact:false},
+  {key:'location',label:'Location',hidden:true,compact:false},{key:'supervisor',label:'Supervisor',hidden:true,compact:false},
+  {key:'department',label:'Department',hidden:true,compact:false},{key:'type',label:'Work type',hidden:true,compact:false},{key:'updated_at',label:'Updated',type:'datetime',hidden:true,compact:false,groupable:false}
 ]};}
 function href(id,mode,company,linked){
   var url=new URL(deepLinkRecordUrl({module:'workschedule',id:id,table:'work_schedule',company_id:company||ccid()}));
@@ -49,17 +52,91 @@ function href(id,mode,company,linked){
 }
 function mount(host,rows,options){
   options=options||{};var current=session(),data=project(rows,current,options);
-  return root.AurisViewEngine.mount(host,data,{moduleKey:'work-schedule',label:'Work Schedule',definition:definition(),context:function(){return assertSession(current);},filters:filters(options.filters),
+  return root.AurisViewEngine.mount(host,data,{moduleKey:'work-schedule',label:'Work Schedule',toolbarStyle:'work-schedule',definition:definition(),context:function(){return assertSession(current);},filters:filters(options.filters),
     actions:['view','edit','manage'].map(function(key){return {key:key,label:{view:'View work order',edit:'Edit work order',manage:'Manage work'}[key],icon:{view:'ti-eye',edit:'ti-pencil',manage:'ti-clipboard-check'}[key],when:function(){return key==='view'||options.canEdit===true;}};}),
-    onAction:async function(key,row){assertSession(current);await wsRecordWindow(row.id,key);},
+    onAction:async function(key,row,origin){assertSession(current);await wsRecordWindow(row.id,key,{origin:origin,returnFocus:origin});},
     onApplyFilters:function(value){assertSession(current);options.onApplyFilters(filters(value));}
   });
 }
 root.AurisWorkScheduleWorkspace=Object.freeze({mount:mount,project:project,definition:definition,filters:filters,session:session,assertSession:assertSession,href:href,overdue:overdue,onDay:onDay,localDay:localDay});
 })(typeof window!=='undefined'?window:globalThis);
 
+function wsDateKey(value){
+  var raw=String(value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(raw))return '';
+  var year=Number(raw.slice(0,4)),month=Number(raw.slice(5,7)),day=Number(raw.slice(8,10)),date=new Date(0);
+  date.setUTCFullYear(year,month-1,day);date.setUTCHours(0,0,0,0);
+  return year>0&&date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day?raw:'';
+}
+function wsDateLabel(value){var day=wsDateKey(value);return day?Number(day.slice(8,10))+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(day.slice(5,7))-1]+' '+day.slice(0,4):value?'Invalid recorded date':'Not scheduled';}
+function wsCurrentFilters(){return {search:document.getElementById('ws-search')?.value||'',status:document.getElementById('ws-filter-status')?.value||'',priority:document.getElementById('ws-filter-priority')?.value||''};}
+function wsFilteredOrders(){var current=AurisWorkScheduleWorkspace.session(),ids=new Set(AurisWorkScheduleWorkspace.project(wsAllData,current,{filters:wsCurrentFilters()}).map(function(row){return String(row.id);}));return wsAllData.filter(function(row){return String(row.company_id)===current.companyId&&ids.has(String(row.id));});}
+function wsFormValues(){var result={};document.querySelectorAll('#ws-form3view input[id],#ws-form3view select[id],#ws-form3view textarea[id]').forEach(function(node){result[node.id]=node.type==='checkbox'?node.checked:node.multiple?Array.from(node.selectedOptions).map(function(option){return option.value;}):node.value;});return result;}
+function wsFormDirty(){return wsFormBaseline!==null&&JSON.stringify(wsFormValues())!==wsFormBaseline;}
+function wsFormVisible(){var form=document.getElementById('ws-form3view');return !!(document.getElementById('page-workschedule')?.classList.contains('active')&&form&&form.style.display!=='none'&&form.getClientRects().length);}
+async function wsConfirmFormLeave(){
+  if(wsSavePending){toast('Wait for this work order to finish saving.',false);return false;}
+  if(!wsFormVisible()||!wsFormDirty())return true;
+  var scope=AurisWorkScheduleWorkspace.session(),id=wsEditingId;
+  var leave=await appConfirmAction({title:'Discard unsaved work-order changes?',message:'Your entered changes have not been saved.',confirmText:'Discard changes',cancelText:'Keep editing'});
+  AurisWorkScheduleWorkspace.assertSession(scope);return !!leave&&id===wsEditingId;
+}
+function wsFormTab(name){
+  var form=document.getElementById('ws-form3view');if(!form)return;name=['details','schedule','hse'].includes(name)?name:'details';form.dataset.tab=name;
+  form.querySelectorAll('[data-ws-form-panel]').forEach(function(panel){panel.hidden=panel.dataset.wsFormPanel!==name;});
+  form.querySelectorAll('[data-ws-form-tab]').forEach(function(button){var active=button.dataset.wsFormTab===name;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;});
+}
+function wsFormError(id,message){var node=document.getElementById(id),out=document.getElementById(id+'-error');if(node){node.setAttribute('aria-invalid',String(!!message));if(message){wsFormTab(node.closest('[data-ws-form-panel]')?.dataset.wsFormPanel);node.focus();}}if(out)out.textContent=message||'';var summary=document.getElementById('ws-form-feedback');if(summary){summary.textContent=message||'';summary.hidden=!message;}}
+function wsFormDateHints(){['wsf-start','wsf-end'].forEach(function(id){var input=document.getElementById(id),out=document.getElementById(id+'-label');if(out)out.textContent=input?.value?wsDateLabel(input.value):'No date set';});}
+function wsInitFormWorkspace(){
+  var form=document.getElementById('ws-form3view');if(!form)return;wsFormTab('details');wsFormDateHints();['wsf-title','wsf-start','wsf-end'].forEach(function(id){wsFormError(id,'');});
+  var more=document.getElementById('ws-form-more');if(more){more.hidden=!wsEditingId||!isMgr();more.open=false;}
+  if(!form.dataset.wsBound){form.dataset.wsBound='true';form.addEventListener('click',function(event){var button=event.target.closest('[data-ws-form-tab]');if(button)wsFormTab(button.dataset.wsFormTab);});form.addEventListener('keydown',function(event){var tab=event.target.closest('[data-ws-form-tab]');if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();var tabs=Array.from(form.querySelectorAll('[data-ws-form-tab]')),index=tabs.indexOf(tab);index=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:tabs.length-1))%tabs.length;wsFormTab(tabs[index].dataset.wsFormTab);tabs[index].focus();});form.addEventListener('input',wsFormDateHints);form.addEventListener('change',wsFormDateHints);}
+  wsFormBaseline=JSON.stringify(wsFormValues());
+}
 var wsOpeningLinkedRecord=false,wsEditContext=null;
 var wsRecordGeneration=0,wsRecordPending=null,wsRecordViewer=null;
+var wsSurfaceGeneration=0,wsSurfaceCurrent=null,wsRegisterContext=null;
+var WS_SURFACE_IDS=['ws-list-view','ws-week-view','ws-gantt-view','ws-detail-view','ws-form3view','ws-tbt-form','ws-te-form','ws-te-checklist-view'];
+function wsCaptureRegisterContext(origin){
+  var page=document.getElementById('page-workschedule'),list=document.getElementById('ws-list'),main=page?.closest?.('.main');
+  var focus=origin||document.activeElement;
+  wsRegisterContext={current:AurisWorkScheduleWorkspace.session(),view:typeof wsScheduleView==='string'?wsScheduleView:'list',weekOffset:typeof wsWeekOffset==='number'?wsWeekOffset:0,
+    filters:{},scroll:[['page',page],['main',main],['list',list],['table',list?.querySelector?.('.ave-table-wrap')]].filter(function(pair){return !!pair[1];}).map(function(pair){return {kind:pair[0],node:pair[1],top:pair[1].scrollTop||0,left:pair[1].scrollLeft||0};}),focus:focus,
+    focusId:focus?.id||'',row:focus?.getAttribute?.('data-view-row')||'',action:focus?.getAttribute?.('data-view-action')||''};
+  ['ws-search','ws-filter-status','ws-filter-priority'].forEach(function(id){var node=document.getElementById(id);if(node)wsRegisterContext.filters[id]=node.value;});
+  return wsRegisterContext;
+}
+function wsRestoreRegisterContext(snapshot,options){
+  snapshot=snapshot||wsRegisterContext;options=options||{};if(!snapshot)return 'list';AurisWorkScheduleWorkspace.assertSession(snapshot.current);
+  Object.keys(snapshot.filters).forEach(function(id){var node=document.getElementById(id);if(node)node.value=snapshot.filters[id];});
+  if(typeof wsScheduleView!=='undefined')wsScheduleView=snapshot.view;if(typeof wsWeekOffset!=='undefined')wsWeekOffset=snapshot.weekOffset;
+  snapshot.scroll.forEach(function(value){var node=value.node;if(node.isConnected===false){var page=document.getElementById('page-workschedule'),list=document.getElementById('ws-list');node=value.kind==='table'?list?.querySelector?.('.ave-table-wrap'):value.kind==='main'?page?.closest?.('.main'):value.kind==='page'?page:list;}if(node&&node.isConnected!==false){node.scrollTop=value.top;node.scrollLeft=value.left;}});
+  if(options.focus!==false){var focus=snapshot.focus?.isConnected!==false?snapshot.focus:null;
+    if(!focus&&snapshot.focusId)focus=document.getElementById(snapshot.focusId);
+    if(!focus&&snapshot.row&&document.getElementById('ws-list')?.querySelectorAll)focus=Array.from(document.getElementById('ws-list').querySelectorAll('[data-view-row]')).find(function(node){return node.getAttribute('data-view-row')===snapshot.row&&node.getAttribute('data-view-action')===snapshot.action;});
+    if(!focus)focus=document.getElementById('ws-add-btn')||document.getElementById('ws-btn-list');focus?.focus?.({preventScroll:true});
+  }
+  return snapshot.view;
+}
+function wsDisposeRecordViewer(){
+  var viewer=wsRecordViewer;wsRecordViewer=null;if(viewer){viewer.dispose();viewer.host.remove();}else document.getElementById('ws-record-view')?.remove();
+}
+function wsSurfaceStart(mode,options){
+  options=options||{};mode=mode==='view'?'preview':mode;
+  if(!['register','preview','create','edit','manage','toolbox','equipment','checklist'].includes(mode))throw wsRecordFailure('Unsupported work-order screen.');
+  var current=AurisWorkScheduleWorkspace.session(),recordId=options.recordId==null?null:String(options.recordId),origin=options.origin||document.activeElement;
+  if(options.ticket){options.ticket.check();if(options.ticket.mode!==mode||options.ticket.recordId!==recordId)throw wsRecordFailure('The work-order screen changed.',true);return options.ticket;}
+  if(mode!=='register'&&(!wsSurfaceCurrent||wsSurfaceCurrent.mode==='register'||wsSurfaceCurrent.mode==='preview'&&origin&&!wsRecordViewer?.host?.contains?.(origin)))wsCaptureRegisterContext(origin);
+  wsSurfaceCurrent?.observer?.disconnect();wsSurfaceGeneration++;wsCancelRecordRequest();wsDisposeRecordViewer();
+  WS_SURFACE_IDS.forEach(function(id){var node=document.getElementById(id);if(node?.style)node.style.display='none';});
+  var page=document.getElementById('page-workschedule'),wasActive=!!page?.classList?.contains('active');
+  var ticket={mode:mode,recordId:recordId,generation:wsSurfaceGeneration,current:current};wsSurfaceCurrent=ticket;
+  ticket.check=function(){if(wsSurfaceCurrent!==ticket||ticket.generation!==wsSurfaceGeneration)throw wsRecordFailure('A newer work-order screen replaced this one.',true);AurisWorkScheduleWorkspace.assertSession(current);if(wasActive&&page?.classList&&!page.classList.contains('active'))throw wsRecordFailure('The schedule view changed. Reopen the work order.',true);return current;};
+  page?.setAttribute?.('data-ws-surface',mode);
+  if(mode==='register'||mode==='preview'){var view=options.view||wsRegisterContext?.view||(typeof wsScheduleView==='string'?wsScheduleView:'list'),node=document.getElementById(({week:'ws-week-view',gantt:'ws-gantt-view'})[view]||'ws-list-view');if(node?.style)node.style.display='block';}
+  if(page?.classList&&typeof MutationObserver==='function'){ticket.observer=new MutationObserver(function(){if(page.classList.contains('active')){wasActive=true;return;}if(wasActive&&wsSurfaceCurrent===ticket){wsSurfaceGeneration++;wsCancelRecordRequest();wsDisposeRecordViewer();ticket.observer.disconnect();wsSurfaceCurrent=null;}});ticket.observer.observe(page,{attributes:true,attributeFilter:['class']});}
+  return ticket;
+}
 function wsRecordFailure(message,cancelled){var error=Error(message);error.wsRecordSafe=true;error.wsRecordCancelled=!!cancelled;return error;}
 function wsSafeRecordFailure(error){
   if(error&&error.wsRecordSafe)return error;
@@ -71,7 +148,7 @@ function wsRecordFeedback(request,message,failed){
   var page=document.getElementById('page-workschedule');if(!page||typeof page.appendChild!=='function')return;
   var box=request.feedback;if(!box){box=document.createElement('div');box.id='ws-record-open-status';box.className='card ws-record-open-status';request.feedback=box;page.appendChild(box);}
   box.setAttribute('role',failed?'alert':'status');box.innerHTML='<p>'+escH(message)+'</p><button type="button" class="btn btn-sm">'+(failed?'Dismiss':'Cancel opening')+'</button>';
-  box.querySelector('button').addEventListener('click',function(){if(failed)box.remove();else wsCancelRecordRequest();});
+  box.querySelector('button').addEventListener('click',function(){if(failed)box.remove();else wsCloseRecordViewer(true);});
 }
 function wsCancelRecordRequest(){
   wsRecordGeneration++;
@@ -82,13 +159,14 @@ function wsBeginRecordRequest(options){
   options=options||{};wsCancelRecordRequest();document.getElementById('ws-record-open-status')?.remove();
   var page=document.getElementById('page-workschedule'),origin=options.origin||document.activeElement;
   var pageWasActive=!!(page&&page.classList&&page.classList.contains('active'));
-  var request={generation:wsRecordGeneration,current:AurisWorkScheduleWorkspace.session(),origin:origin,returnFocus:options.returnFocus||origin,guard:options.guard,feedback:null,cancelled:null};
+  var request={generation:wsRecordGeneration,current:AurisWorkScheduleWorkspace.session(),surface:options.surface,origin:origin,returnFocus:options.returnFocus||origin,guard:options.guard,feedback:null,cancelled:null};
   request.aborted=new Promise(function(resolve,reject){request.cancel=function(error){if(!request.cancelled){request.cancelled=error;reject(error);}};});
   request.check=function(){
     if(request.cancelled)throw request.cancelled;
+    request.surface?.check();
     if(request.generation!==wsRecordGeneration)throw wsRecordFailure('A newer work-order request replaced this one.',true);
     AurisWorkScheduleWorkspace.assertSession(request.current);
-    if(origin&&origin.isConnected===false||pageWasActive&&(page.isConnected===false||!page.classList.contains('active')))throw wsRecordFailure('The schedule view changed. Reopen the work order.',true);
+    if(origin&&origin.isConnected===false&&!options.allowDetachedOrigin||pageWasActive&&(page.isConnected===false||!page.classList.contains('active')))throw wsRecordFailure('The schedule view changed. Reopen the work order.',true);
     if(typeof request.guard==='function')try{if(request.guard()===false)throw Error('View changed');}catch(_){throw wsRecordFailure('The schedule view changed. Reopen the work order.',true);}
   };
   wsRecordPending=request;
@@ -97,9 +175,8 @@ function wsBeginRecordRequest(options){
   return request;
 }
 function wsCloseRecordViewer(restoreFocus){
-  wsCancelRecordRequest();var viewer=wsRecordViewer;wsRecordViewer=null;
-  if(viewer){viewer.dispose();viewer.host.remove();if(restoreFocus!==false&&viewer.opener&&viewer.opener.isConnected!==false&&typeof viewer.opener.focus==='function')viewer.opener.focus({preventScroll:true});}
-  else document.getElementById('ws-record-view')?.remove();
+  if(restoreFocus!==false){try{wsSurfaceStart('register',{view:wsRegisterContext?.view});wsRestoreRegisterContext();return;}catch(_){/* A changed account never restores another company's register focus. */}}
+  wsSurfaceGeneration++;wsSurfaceCurrent?.observer?.disconnect();wsSurfaceCurrent=null;wsCancelRecordRequest();wsDisposeRecordViewer();
 }
 function wsMaySave(){
   try{if(!isMgr()||!wsEditContext)throw Error('Reopen the work order with manager access before saving.');AurisWorkScheduleWorkspace.assertSession(wsEditContext);return true;}
@@ -157,10 +234,18 @@ async function wsReadRecordLinks(row,current,guard){
 }
 function wsRecordFields(row,fields){
   function readable(value){if(Array.isArray(value))return value.map(readable).filter(Boolean).join(', ');if(value&&typeof value==='object')return value.full_name||value.name||value.person_name||value.employee_name||[value.first_name,value.last_name].filter(Boolean).join(' ')||'Name not recorded';return value;}
-  return '<dl class="ws-record-fields">'+fields.map(function(field){var value=readable(row[field[0]]);if(typeof value==='boolean')value=value?'Yes':'No';if(value&&['planned_start','planned_end','talk_date','event_date'].includes(field[0])){var raw=String(value),date=new Date(raw);value=Number.isNaN(date.getTime())?'Invalid recorded date':/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw.slice(8,10)+'/'+raw.slice(5,7)+'/'+raw.slice(0,4):date.toLocaleString('en-GB',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});}if(value&&['work_type','status','priority','risk_level','category','permit_type'].includes(field[0]))value=String(value).replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();});return '<div><dt>'+escH(field[1])+'</dt><dd>'+escH(value==null||value===''?'Not recorded':String(value))+'</dd></div>';}).join('')+'</dl>';
+  return '<dl class="ws-record-fields">'+fields.map(function(field){var value=readable(row[field[0]]);if(typeof value==='boolean')value=value?'Yes':'No';if(value&&['planned_start','planned_end','talk_date','event_date'].includes(field[0])){var raw=String(value),date=new Date(raw);value=Number.isNaN(date.getTime())?'Invalid recorded date':/^\d{4}-\d{2}-\d{2}$/.test(raw)?typeof wsDateLabel==='function'?wsDateLabel(raw):Number(raw.slice(8,10))+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(raw.slice(5,7))-1]+' '+raw.slice(0,4):date.toLocaleString('en-GB',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});}if(value&&['work_type','status','priority','risk_level','category','permit_type'].includes(field[0]))value=String(value).replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();});return '<div><dt>'+escH(field[1])+'</dt><dd>'+escH(value==null||value===''?'Not recorded':String(value))+'</dd></div>';}).join('')+'</dl>';
 }
 function wsReadOnlyHtml(row){
-  return '<section><h3>Work details</h3>'+wsRecordFields(row,[['description','Description'],['location','Location'],['department','Department'],['work_type','Work type'],['notes','Notes']])+'</section><section><h3>Schedule & people</h3>'+wsRecordFields(row,[['planned_start','Planned start'],['planned_end','Planned end'],['estimated_duration','Estimated duration'],['supervisor_name','Supervisor'],['team_members','Team members']])+'</section><section><h3>Readiness</h3>'+wsRecordFields(row,[['status','Status'],['priority','Priority'],['risk_level','Risk level'],['requires_ra','Risk assessment required'],['requires_permit','Permit required']])+'</section>';
+  return '<section><h3>Work details</h3>'+wsRecordFields(row,[['description','Description'],['location','Location'],['department','Department'],['work_type','Work type'],['notes','Notes']])+'</section><section><h3>Schedule & people</h3>'+wsRecordFields(row,[['planned_start','Planned start'],['planned_end','Planned end'],['estimated_duration','Estimated duration'],['supervisor_name','Supervisor'],['team_members','Team members']])+'</section><section><h3>Planning status</h3>'+wsRecordFields(row,[['status','Status'],['priority','Priority'],['risk_level','Recorded risk']])+'</section>';
+}
+function wsRecordHeaderHtml(row,options){
+  options=options||{};var label=function(value){return String(value||'Not recorded').replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();});};
+  var overdue=AurisWorkScheduleWorkspace.overdue(row),timing=!row.planned_start?'Unscheduled':overdue?'Overdue':'Scheduled';
+  return '<div class="ws-record-heading"><p>'+escH(row.ref_number||'Draft')+' · Work order'+(options.readOnly===false?'':' · Read only')+'</p><h2 id="'+escH(options.titleId||'ws-record-title')+'">'+escH(row.title||'Untitled work order')+'</h2><div class="ws-record-badges"><span>Status: '+escH(label(row.status))+'</span><span class="'+(overdue?'ws-badge-overdue':'')+'">'+timing+'</span><span>Priority: '+escH(label(row.priority))+'</span><span>Recorded risk: '+escH(label(row.risk_level))+'</span></div></div>';
+}
+function wsHseRequirementsHtml(row,data){
+  return '<section class="ws-hse-requirements"><h3>HSE requirements</h3><p>Links identify saved records. A linked record does not by itself confirm completion or authorise work.</p><ul>'+[['ra','Risk assessment',row.requires_ra],['ptw','Permit to work',row.requires_permit],['tbt','Toolbox talk'],['prestart','Pre-start check'],['site','Site inspection'],['equipment','Equipment']].map(function(item){var links=(data.links||[]).filter(function(link){return link.kind===item[0];}),required=item[2]===true?'Required':item[2]===false?'Not required':'Applicability not recorded';return '<li><strong>'+item[1]+'</strong><span class="ws-hse-badge">'+required+'</span><span class="ws-hse-badge '+(links.length?'ws-hse-linked':'')+'">'+(links.length?'Linked · '+links.length:'No linked record')+'</span></li>';}).join('')+'</ul></section>';
 }
 function wsLinkedRecordHtml(linked){
   var row=linked.row,info=linked.info;
@@ -177,24 +262,32 @@ function wsLinkedRecordHtml(linked){
 }
 function wsRelatedRecordsHtml(data,linked){
   var links=data.links||[];
-  return '<section class="ws-related-records"><h3>Related HSE records</h3><p>Select Open to view a linked record.</p>'+(data.warning?'<p role="alert">'+escH(data.warning)+'</p>':'')+(links.length?'<div class="ws-linked-table"><table><thead><tr><th>Record type</th><th>Reference</th><th>Action</th></tr></thead><tbody>'+links.map(function(link,index){var active=linked&&linked.info===WS_RECORD_LINKS[link.kind]&&String(linked.row.id)===link.value;return '<tr'+(active?' class="ws-related-active"':'')+'><td>'+escH(WS_RECORD_LINKS[link.kind].label)+'</td><td>'+escH(link.ref)+'</td><td>'+(active?'Current record':'<button type="button" class="btn btn-sm" data-ws-related="'+index+'" aria-label="Open '+escH(WS_RECORD_LINKS[link.kind].label+' '+link.ref)+'"><i class="ti ti-eye" aria-hidden="true"></i> Open</button>')+'</td></tr>';}).join('')+'</tbody></table></div>':'<p>No HSE records linked.</p>')+'</section>';
+  return '<section class="ws-related-records"><h3>Related HSE records</h3><p>Select Open to view the exact linked record and its recorded status.</p>'+(data.warning?'<p role="alert">'+escH(data.warning)+'</p>':'')+(links.length?'<div class="ws-linked-table"><table><thead><tr><th>Record type</th><th>Reference</th><th>Recorded state</th><th>Action</th></tr></thead><tbody>'+links.map(function(link,index){var active=linked&&linked.info===WS_RECORD_LINKS[link.kind]&&String(linked.row.id)===link.value;return '<tr'+(active?' class="ws-related-active"':'')+'><td>'+escH(WS_RECORD_LINKS[link.kind].label)+'</td><td>'+escH(link.ref)+'</td><td>'+escH(active&&linked.row.status?String(linked.row.status).replace(/_/g,' '):'Linked')+'</td><td>'+(active?'Current record':'<button type="button" class="btn btn-sm" data-ws-related="'+index+'" aria-label="Open '+escH(WS_RECORD_LINKS[link.kind].label+' '+link.ref)+'"><i class="ti ti-eye" aria-hidden="true"></i> Open</button>')+'</td></tr>';}).join('')+'</tbody></table></div>':'<p>No HSE records linked.</p>')+'</section>';
 }
 function wsShowReadOnly(row,current,linkData,linked,options){
   options=options||{};
+  options.surface?.check();
   var opener=options.returnFocus||options.origin||wsRecordViewer?.opener||document.activeElement;
   if(wsRecordViewer)wsRecordViewer.dispose();
   document.getElementById('ws-record-view')?.remove();
   var host=document.createElement('div');host.id='ws-record-view';host.className='ws-record-overlay';
   var title=linked?linked.row.title||linked.row.activity||linked.row.permit_number||linked.info.label:row.title||'Work order';
-  var content=linked?wsLinkedRecordHtml(linked):wsReadOnlyHtml(row);
-  host.innerHTML='<section class="ws-record-window" role="dialog" aria-modal="true" aria-labelledby="ws-record-title"><header><div><p>Work Schedule · Read only</p><h2 id="ws-record-title">'+escH(title)+'</h2><p>'+escH(linked?(linked.row[linked.info.ref]||'Reference unavailable'):(row.ref_number||'Draft'))+'</p></div>'+(linked?'<button class="btn" data-ws-back>Back to work order</button>':'')+'<button class="btn" data-ws-close>Close</button></header><nav aria-label="Work order actions">'+(!linked&&isMgr()?'<a class="btn" target="_blank" rel="noopener" href="'+escH(AurisWorkScheduleWorkspace.href(row.id,'edit',current.companyId))+'">Edit work order</a><a class="btn btn-primary" target="_blank" rel="noopener" href="'+escH(AurisWorkScheduleWorkspace.href(row.id,'manage',current.companyId))+'">Manage work & HSE checks</a>':'')+'</nav>'+(!linked&&isMgr()?'<nav class="ws-create-actions" aria-label="Create related records">'+[['tbt','Toolbox talk','meetings'],['prestart','Pre-start check','inspection'],['site','Site inspection','inspection'],['tools','Tools and equipment','tools'],['ra','Risk assessment','risk'],['ptw','Permit to work','permit']].filter(function(action){return canAccessPage(action[2]);}).map(function(action){return '<button type="button" class="btn" data-ws-create="'+action[0]+'">'+action[1]+'</button>';}).join('')+'</nav>':'')+'<div class="ws-record-content">'+content+wsRelatedRecordsHtml(linkData,linked)+'</div></section>';
+  var desktop=typeof window.matchMedia==='function'?window.matchMedia('(min-width: 1024px)'):null,modal=function(){return !desktop?.matches;};
+  var shortcuts=!linked&&isMgr()?'<nav class="ws-create-actions" aria-label="Create related records">'+[['tbt','Toolbox talk','meetings'],['prestart','Pre-start check','inspection'],['site','Site inspection','inspection'],['tools','Tools and equipment','tools'],['ra','Risk assessment','risk'],['ptw','Permit to work','permit']].filter(function(action){return canAccessPage(action[2]);}).map(function(action){return '<button type="button" class="btn" data-ws-create="'+action[0]+'">'+action[1]+'</button>';}).join('')+'</nav>':'';
+  var initialTab=options.tab==='hse'?'hse':'overview',tabs=linked?'':'<nav class="ws-preview-tabs" role="tablist" aria-label="Work order details">'+[['overview','Overview'],['hse','HSE requirements & links']].map(function(tab){return '<button type="button" role="tab" id="ws-preview-tab-'+tab[0]+'" data-ws-tab="'+tab[0]+'" aria-controls="ws-preview-panel-'+tab[0]+'" aria-selected="'+(initialTab===tab[0])+'" tabindex="'+(initialTab===tab[0]?'0':'-1')+'">'+tab[1]+'</button>';}).join('')+'</nav>';
+  var content=linked?wsLinkedRecordHtml(linked)+wsRelatedRecordsHtml(linkData,linked):'<div role="tabpanel" id="ws-preview-panel-overview" data-ws-panel="overview" aria-labelledby="ws-preview-tab-overview"'+(initialTab==='overview'?'':' hidden')+'>'+wsReadOnlyHtml(row)+'</div><div role="tabpanel" id="ws-preview-panel-hse" data-ws-panel="hse" aria-labelledby="ws-preview-tab-hse"'+(initialTab==='hse'?'':' hidden')+'>'+wsHseRequirementsHtml(row,linkData)+wsRelatedRecordsHtml(linkData,null)+shortcuts+'</div>';
+  host.innerHTML='<section class="ws-record-window" role="dialog" aria-modal="'+modal()+'" aria-labelledby="ws-record-title"><header>'+(linked?'<div><p>Work Schedule · '+escH(linked.info.label)+' · Read only</p><h2 id="ws-record-title">'+escH(title)+'</h2><p>'+escH(linked.row[linked.info.ref]||'Reference unavailable')+'</p></div>':wsRecordHeaderHtml(row))+'<div class="ws-preview-close">'+(linked?'<button type="button" class="btn" data-ws-back>Back to work order</button>':'')+'<button type="button" class="btn" data-ws-close>Close</button></div></header>'+tabs+'<div class="ws-record-content">'+content+'</div>'+(!linked&&isMgr()?'<footer class="ws-preview-actions" aria-label="Work order actions"><a class="btn" data-ws-edit data-ws-mode="edit" href="'+escH(AurisWorkScheduleWorkspace.href(row.id,'edit',current.companyId))+'">Edit work order</a><a class="btn btn-primary" data-ws-manage data-ws-mode="manage" href="'+escH(AurisWorkScheduleWorkspace.href(row.id,'manage',current.companyId))+'">Manage work & HSE checks</a></footer>':'')+'</section>';
   var page=document.getElementById('page-workschedule');page.appendChild(host);
   var pageWasActive=!!page.classList?.contains('active'),viewObserver;
-  var focusIn=function(event){if(wsRecordViewer?.host!==host)return;if(pageWasActive&&!page.classList.contains('active')){wsCloseRecordViewer(false);return;}if(host.isConnected!==false&&typeof host.contains==='function'&&!host.contains(event.target))host.querySelector('[data-ws-close]').focus({preventScroll:true});};
+  function viewerCurrent(){if(wsRecordViewer?.host!==host)return false;try{AurisWorkScheduleWorkspace.assertSession(current);options.surface?.check();return true;}catch(_){wsCloseRecordViewer(false);return false;}}
+  var focusIn=function(event){if(!viewerCurrent())return;if(pageWasActive&&!page.classList.contains('active')){wsCloseRecordViewer(false);return;}if(modal()&&host.isConnected!==false&&typeof host.contains==='function'&&!host.contains(event.target))host.querySelector('[data-ws-close]').focus({preventScroll:true});};
   if(typeof document.addEventListener==='function')document.addEventListener('focusin',focusIn);
   if(page.classList&&typeof MutationObserver==='function'){viewObserver=new MutationObserver(function(){if(page.classList.contains('active'))pageWasActive=true;else if(pageWasActive&&wsRecordViewer?.host===host)wsCloseRecordViewer(false);});viewObserver.observe(page,{attributes:true,attributeFilter:['class']});}
-  wsRecordViewer={host:host,opener:opener,dispose:function(){viewObserver?.disconnect();if(typeof document.removeEventListener==='function')document.removeEventListener('focusin',focusIn);}};
-  function requestOptions(origin){return {origin:origin,returnFocus:opener,guard:options.guard};}
+  var mediaChanged=function(){host.querySelector('.ws-record-window')?.setAttribute('aria-modal',String(modal()));};desktop?.addEventListener?.('change',mediaChanged);
+  wsRecordViewer={host:host,opener:opener,tab:initialTab,dispose:function(){viewObserver?.disconnect();desktop?.removeEventListener?.('change',mediaChanged);if(typeof document.removeEventListener==='function')document.removeEventListener('focusin',focusIn);}};
+  function requestOptions(origin,transition){return {origin:origin,returnFocus:opener,guard:transition?undefined:options.guard};}
+  function setTab(tab,focus){if(!['overview','hse'].includes(tab)||!viewerCurrent())return;host.querySelectorAll('[data-ws-tab]').forEach(function(button){var key=button.getAttribute?.('data-ws-tab');if(!key)return;button.setAttribute('aria-selected',String(key===tab));button.tabIndex=key===tab?0:-1;if(focus&&key===tab)button.focus();});host.querySelectorAll('[data-ws-panel]').forEach(function(panel){var key=panel.getAttribute?.('data-ws-panel');if(key)panel.hidden=key!==tab;});if(wsRecordViewer?.host===host)wsRecordViewer.tab=tab;}
+  host.addEventListener('click',function(event){var tab=event.target.closest?.('[data-ws-tab]');if(tab)setTab(tab.getAttribute('data-ws-tab'));});
   var openingRelated=false;
   async function openRelated(event){
     var item=event.target.closest('[data-ws-related]');if(!item||openingRelated)return;
@@ -209,22 +302,26 @@ function wsShowReadOnly(row,current,linkData,linked,options){
       AurisWorkScheduleWorkspace.assertSession(current);
       var action=button.dataset.wsCreate;
       if(!isMgr()||!canAccessPage(({tbt:'meetings',prestart:'inspection',site:'inspection',tools:'tools',ra:'risk',ptw:'permit'})[action]))throw Error('Access to this form changed.');
-      await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:'manage'},requestOptions(button));
+      await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:'manage'},requestOptions(button,true));
       if(action==='tbt')wsOpenToolboxTalk();else if(action==='prestart')wsOpenPreStart();else if(action==='site')wsOpenSiteInspection();
       else if(action==='tools')await wsOpenToolsCheck();else if(action==='ra')await wsOpenRA();else if(action==='ptw')await wsOpenPTW();
     }catch(error){error=wsSafeRecordFailure(error);if(!error.wsRecordCancelled)toast(error.message,false);}finally{button.disabled=false;}
   });
   host.addEventListener('click',openRelated);
   var back=host.querySelector('[data-ws-back]');
-  if(back)back.addEventListener('click',async function(){back.disabled=true;try{AurisWorkScheduleWorkspace.assertSession(current);await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:'view'},requestOptions(back));}catch(e){var error=wsSafeRecordFailure(e);if(!error.wsRecordCancelled)toast(error.message,false);}finally{back.disabled=false;}});
+  if(back)back.addEventListener('click',async function(){back.disabled=true;try{AurisWorkScheduleWorkspace.assertSession(current);await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:'view'},Object.assign(requestOptions(back),{tab:'hse'}));}catch(e){var error=wsSafeRecordFailure(e);if(!error.wsRecordCancelled)toast(error.message,false);}finally{back.disabled=false;}});
   host.querySelector('[data-ws-close]').addEventListener('click',function(){wsCloseRecordViewer(true);});
-  host.addEventListener('keydown',function(event){if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();wsCloseRecordViewer(true);return;}if(event.key==='Tab'){var items=typeof host.querySelectorAll==='function'?Array.from(host.querySelectorAll('button,a[href],input,select,textarea,[tabindex]')).filter(function(item){return !item.disabled&&!item.hidden&&item.getAttribute?.('tabindex')!=='-1'&&(typeof item.getClientRects!=='function'||item.getClientRects().length>0);}):[],first=items[0],last=items[items.length-1];if(!first){event.preventDefault();host.querySelector('[data-ws-close]').focus();}else if(event.shiftKey&&(document.activeElement===first||!host.contains?.(document.activeElement))){event.preventDefault();last.focus();}else if(!event.shiftKey&&(document.activeElement===last||!host.contains?.(document.activeElement))){event.preventDefault();first.focus();}}});
-  host.addEventListener('click',async function(event){var anchor=event.target.closest('a');if(!anchor)return;event.preventDefault();try{AurisWorkScheduleWorkspace.assertSession(current);var params=new URL(anchor.href).searchParams;await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:params.get('wsMode')||'view',linked:params.has('wsLinkedKind')?{kind:params.get('wsLinkedKind'),value:params.get('wsLinkedValue')}:null},requestOptions(anchor));}catch(e){var error=wsSafeRecordFailure(e);if(!error.wsRecordCancelled)toast(error.message,false);}},true);
+  host.addEventListener('keydown',function(event){var tab=event.target.closest?.('[data-ws-tab]');if(tab&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();setTab(event.key==='Home'?'overview':event.key==='End'?'hse':tab.getAttribute('data-ws-tab')==='overview'?'hse':'overview',true);return;}if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();wsCloseRecordViewer(true);return;}if(event.key==='Tab'&&modal()){var items=typeof host.querySelectorAll==='function'?Array.from(host.querySelectorAll('button,a[href],input,select,textarea,[tabindex]')).filter(function(item){return !item.disabled&&!item.hidden&&item.getAttribute?.('tabindex')!=='-1'&&(typeof item.getClientRects!=='function'||item.getClientRects().length>0);}):[],first=items[0],last=items[items.length-1];if(!first){event.preventDefault();host.querySelector('[data-ws-close]').focus();}else if(event.shiftKey&&(document.activeElement===first||!host.contains?.(document.activeElement))){event.preventDefault();last.focus();}else if(!event.shiftKey&&(document.activeElement===last||!host.contains?.(document.activeElement))){event.preventDefault();first.focus();}}});
+  host.addEventListener('click',async function(event){var anchor=event.target.closest?.('a[data-ws-mode]');if(!anchor)return;event.preventDefault();try{AurisWorkScheduleWorkspace.assertSession(current);await wsOpenRecordRequest({record:row.id,company:current.companyId,mode:anchor.getAttribute('data-ws-mode')},requestOptions(anchor,true));}catch(e){var error=wsSafeRecordFailure(e);if(!error.wsRecordCancelled)toast(error.message,false);}},true);
   host.querySelector('[data-ws-close]').focus({preventScroll:true});
 }
 async function wsOpenRecordRequest(req,options){
   options=options||{};
-  var request=wsBeginRecordRequest(options),current=request.current,opened=false;
+  var query=new URLSearchParams(location.search),mode=req.mode||query.get('wsMode')||'view';
+  var origin=options.origin||document.activeElement,detachedOrigin=!!wsRecordViewer?.host?.contains?.(origin),returnFocus=options.returnFocus||(detachedOrigin?wsRecordViewer.opener:origin);
+  if(typeof options.guard==='function')try{if(options.guard()===false)throw Error('View changed');}catch(_){throw wsRecordFailure('The schedule view changed. Reopen the work order.',true);}
+  var surface=wsSurfaceStart(mode==='view'?'preview':mode,{recordId:req.record,origin:origin,ticket:options.surface});
+  var request=wsBeginRecordRequest(Object.assign({},options,{surface:surface,origin:origin,returnFocus:returnFocus,allowDetachedOrigin:detachedOrigin})),current=request.current,opened=false;
   try{return await Promise.race([open(),request.aborted]);}
   catch(error){error=wsSafeRecordFailure(error);if(!error.wsRecordCancelled)wsRecordFeedback(request,error.message,true);throw error;}
   finally{if(typeof clearTimeout==='function')clearTimeout(request.timer);request.observer?.disconnect();if(wsRecordPending===request)wsRecordPending=null;if(opened)request.feedback?.remove();}
@@ -236,16 +333,14 @@ async function wsOpenRecordRequest(req,options){
   request.check();
   var row=(rows||[]).find(function(item){return String(item.id)===String(req.record)&&String(item.company_id)===current.companyId;});
   if(!row)throw wsRecordFailure('This work order is unavailable in the selected company. Refresh the schedule and retry.');
-  var query=new URLSearchParams(location.search),mode=req.mode||query.get('wsMode')||'view';
   function selectRow(){wsAllData=wsAllData.filter(function(item){return String(item.company_id)===current.companyId&&String(item.id)!==String(row.id);});wsAllData.push(row);wsCurrentId=row.id;}
   if(mode==='edit'||mode==='manage'){
     if(!isMgr())throw Error('Manager access is required to change work orders.');
     request.check();selectRow();
     // Existing editor/manage functions own their loading and save lifecycle.
     if(typeof clearTimeout==='function')clearTimeout(request.timer);
-    if(wsRecordViewer){wsRecordViewer.dispose();wsRecordViewer.host.remove();wsRecordViewer=null;}else document.getElementById('ws-record-view')?.remove();
     wsOpeningLinkedRecord=true;
-    try{if(mode==='edit')await wsEdit(row.id);else await wsShowDetail(row.id);}finally{wsOpeningLinkedRecord=false;}
+    try{if(mode==='edit')await wsEdit(row.id,{surface:surface});else await wsShowDetail(row.id,{surface:surface});request.check();}finally{wsOpeningLinkedRecord=false;}
     opened=true;return true;
   }
   var data=await wsReadRecordLinks(row,current,request.check),kind=req.mode?(req.linked&&req.linked.kind):query.get('wsLinkedKind'),linked=null;
@@ -261,6 +356,6 @@ async function wsOpenRecordRequest(req,options){
     if(!records||!records[0]||String(records[0].company_id)!==current.companyId||String(records[0][field])!==selected.value)throw Error('Linked record not found or access denied.');
     linked={info:info,row:records[0]};
   }
-  request.check();selectRow();wsShowReadOnly(row,current,data,linked,{origin:request.origin,returnFocus:request.returnFocus,guard:options.guard});opened=true;return true;
+  request.check();selectRow();wsShowReadOnly(row,current,data,linked,{origin:request.origin,returnFocus:request.returnFocus,guard:options.guard,surface:surface,tab:options.tab});opened=true;return true;
   }
 }

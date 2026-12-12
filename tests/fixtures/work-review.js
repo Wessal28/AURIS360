@@ -1,0 +1,11 @@
+/* Test-only observers. Production Work functions, delegates and role checks remain intact. */
+(function(){
+ 'use strict';
+ const qa={documentId:crypto.randomUUID(),csv:[],surfaces:[],role:()=>typeof activeRole==='function'?activeRole():null};
+ const create=URL.createObjectURL.bind(URL);URL.createObjectURL=function(blob){if(blob.type.includes('csv'))blob.text().then(text=>qa.csv.push(text));return create(blob);};
+ qa.visible=function(id){const node=document.getElementById(id);return !!(node&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden');};
+ qa.cascade=function(){return [...document.querySelectorAll('#ws-form3view input,#ws-form3view select,#ws-form3view textarea,#ws-form3view button,#ws-form3view .form3label,#ws-list td,#ws-list th,#ws-list .ave-actions button,#ws-record-view button,#ws-record-view .btn')].filter(n=>n.getClientRects().length).map(n=>{const css=getComputedStyle(n),box=n.getBoundingClientRect();return {id:n.id,tag:n.tagName,type:n.type,label:n.getAttribute('aria-label')||n.labels?.[0]?.textContent||n.textContent.trim().slice(0,90),fontSize:css.fontSize,minHeight:css.minHeight,height:box.height,width:box.width,transform:css.transform,zoom:css.zoom};});};
+ qa.snapshot=function(){const form=document.getElementById('ws-form3view');return {page:document.querySelector('.page.active')?.id,surface:document.getElementById('page-workschedule')?.dataset.wsSurface,form:qa.visible('ws-form3view'),formDisplay:form&&getComputedStyle(form).display,formStyle:form?.getAttribute('style'),formLoading:form?.dataset.loading,manage:qa.visible('ws-detail-view'),preview:qa.visible('ws-record-view'),list:qa.visible('ws-list-view'),week:qa.visible('ws-week-view'),timeline:qa.visible('ws-gantt-view'),title:document.getElementById('wsf-title')?.value,active:document.activeElement?.id||document.activeElement?.getAttribute('aria-label'),record:typeof wsCurrentId==='undefined'?null:wsCurrentId,editing:typeof wsEditingId==='undefined'?null:wsEditingId};};
+ new MutationObserver(()=>{const value=JSON.stringify(qa.snapshot());if(qa.surfaces.at(-1)!==value)qa.surfaces.push(value);}).observe(document.getElementById('page-workschedule'),{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden']});
+ window.WorkReviewQA=qa;
+})();
