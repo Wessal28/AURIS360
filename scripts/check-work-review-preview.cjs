@@ -2,7 +2,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const {createServer,ids}=require('./serve-work-review-preview.cjs');
-const root=path.resolve(__dirname,'..'),out=path.join(root,'release-evidence','work-review-20261212'),resultName=process.argv.includes('--scroll-only')?'sticky-results.json':'results.json';fs.mkdirSync(out,{recursive:true});
+const root=path.resolve(__dirname,'..'),out=path.join(root,'release-evidence','work-review-20261212'),resultName=process.argv.includes('--phone-return-only')?'phone-return-results.json':process.argv.includes('--scroll-only')?'sticky-results.json':'results.json';fs.mkdirSync(out,{recursive:true});
 const chrome=['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe','C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'].find(file=>fs.existsSync(file));if(!chrome)throw Error('System Chrome unavailable.');
 const pause=ms=>new Promise(done=>setTimeout(done,ms)),profile=path.join(out,'isolated-profile-'+process.pid);
 let browser,socket,server,cdp,sid,contextId,confirmNext=false;
@@ -34,6 +34,7 @@ async function main(){
  await evaluate('showPage("workschedule",null)');await workReady();assert.equal(await evaluate('activeRole()'),'admin');passed('Actual sign-in, module loader and delegated register mounted for the fictional company.');await shot('register-1440-initial');
  if(process.argv.includes('--scaffold')){evidence.scaffoldOnly=true;evidence.snapshot=await snapshot();return;}
  if(process.argv.includes('--scroll-only')){await editorScrollChecks();evidence.passed=true;return;}
+ if(process.argv.includes('--phone-return-only')){await phoneReturnChecks();evidence.passed=true;return;}
  await reviewChecks();evidence.passed=true;
 }
 async function visible(selector){return evaluate('(()=>{const n=document.querySelector('+JSON.stringify(selector)+');return !!(n&&n.getClientRects().length);})()');}
@@ -121,6 +122,10 @@ async function editorScrollChecks(){
  }
  await click('#ws-form3view [data-auris-onclick="h0169"]');await surface('preview');await shot('preview-phone-viewport');await closePreview();await evaluate('document.querySelector(".main").scrollTop=0');await shot('register-phone-viewport');
  assert.equal(server.fixtureState.writeLedger.filter(item=>item.table==='work_schedule').length,0);assert.deepEqual(evidence.exceptions,[]);
+}
+async function phoneReturnChecks(){
+ await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:1000,deviceScaleFactor:1,mobile:false});evidence.uiCondition='Movable assistant closed if open and parked using its existing UI position function, as in compact sticky probing.';await evaluate('if(aiOpen)toggleAI();aiApplyPosition(innerWidth-70,innerHeight-70)');await preview(ids.a);const before=await evaluate('({window:scrollY,main:document.querySelector(".main").scrollTop})');assert.ok(before.window>0,'Phone register scrolls the document before opening an order');await click('#ws-record-view [data-ws-edit]');await surface('edit');await click('#ws-form3view [data-auris-onclick="h0169"]');await surface('preview');await closePreview();const after=await evaluate('({window:scrollY,main:document.querySelector(".main").scrollTop,focus:document.activeElement.getAttribute("data-view-row")})');evidence.phoneReturn={before,after};await shot('phone-return-390');assert.equal(after.focus,ids.a);assert.ok(Math.abs(after.window-before.window)<=1,'Phone Edit → Back → Close preserves document scroll: '+JSON.stringify({before,after}));passed('Phone Edit → Back → Close retains exact initiating row focus and document scroll.');
+ await preview(ids.a);const linkedBefore=await evaluate('scrollY');await click('#ws-record-view [data-ws-manage]');await surface('manage');await click('#ws-act-ra [data-ws-browse="ra"]');await until('document.getElementById("page-risk").classList.contains("active")&&WorkReviewQA.visible("ws-linked-back")','phone Browse Risk');await click('#ws-linked-back');await surface('manage');assert.equal(await evaluate('wsCurrentId'),ids.a);await click('#ws-detail-view [data-auris-onclick="h0154"]');await surface('register');await workReady();await until('Math.abs(scrollY-'+linkedBefore+')<=1','phone linked return document scroll');evidence.linkedPhoneReturn={before:linkedBefore,after:await evaluate('scrollY')};assert.equal(server.fixtureState.writeLedger.filter(item=>item.table==='work_schedule').length,0);await shot('phone-linked-return-390');passed('Phone Browse Risk → contextual Back → register restores the same order and original document scroll without a write.');
 }
 main().catch(async error=>{evidence.passed=false;evidence.error=error.stack;process.exitCode=1;if(cdp&&sid)try{evidence.lastSnapshot=await snapshot();await shot('failure');}catch(_){};}).finally(async()=>{
  if(server)evidence.backend={writeLedger:server.fixtureState.writeLedger,requests:server.fixtureState.requests};fs.writeFileSync(path.join(out,resultName),JSON.stringify(evidence,null,2));console.log(JSON.stringify({passed:evidence.passed,scaffoldOnly:evidence.scaffoldOnly,checks:evidence.checks,error:evidence.error,evidence:path.join(out,resultName)},null,2));

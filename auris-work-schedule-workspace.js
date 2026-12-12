@@ -101,7 +101,7 @@ function wsCaptureRegisterContext(origin){
   var page=document.getElementById('page-workschedule'),list=document.getElementById('ws-list'),main=page?.closest?.('.main');
   var focus=origin||document.activeElement;
   wsRegisterContext={current:AurisWorkScheduleWorkspace.session(),view:typeof wsScheduleView==='string'?wsScheduleView:'list',weekOffset:typeof wsWeekOffset==='number'?wsWeekOffset:0,
-    filters:{},scroll:[['page',page],['main',main],['list',list],['table',list?.querySelector?.('.ave-table-wrap')]].filter(function(pair){return !!pair[1];}).map(function(pair){return {kind:pair[0],node:pair[1],top:pair[1].scrollTop||0,left:pair[1].scrollLeft||0};}),focus:focus,
+    filters:{},scroll:[['document',document.scrollingElement],['page',page],['main',main],['list',list],['table',list?.querySelector?.('.ave-table-wrap')]].filter(function(pair){return !!pair[1];}).map(function(pair){return {kind:pair[0],node:pair[1],top:pair[1].scrollTop||0,left:pair[1].scrollLeft||0};}),focus:focus,
     focusId:focus?.id||'',row:focus?.getAttribute?.('data-view-row')||'',action:focus?.getAttribute?.('data-view-action')||''};
   ['ws-search','ws-filter-status','ws-filter-priority'].forEach(function(id){var node=document.getElementById(id);if(node)wsRegisterContext.filters[id]=node.value;});
   return wsRegisterContext;
@@ -110,7 +110,7 @@ function wsRestoreRegisterContext(snapshot,options){
   snapshot=snapshot||wsRegisterContext;options=options||{};if(!snapshot)return 'list';AurisWorkScheduleWorkspace.assertSession(snapshot.current);
   Object.keys(snapshot.filters).forEach(function(id){var node=document.getElementById(id);if(node)node.value=snapshot.filters[id];});
   if(typeof wsScheduleView!=='undefined')wsScheduleView=snapshot.view;if(typeof wsWeekOffset!=='undefined')wsWeekOffset=snapshot.weekOffset;
-  snapshot.scroll.forEach(function(value){var node=value.node;if(node.isConnected===false){var page=document.getElementById('page-workschedule'),list=document.getElementById('ws-list');node=value.kind==='table'?list?.querySelector?.('.ave-table-wrap'):value.kind==='main'?page?.closest?.('.main'):value.kind==='page'?page:list;}if(node&&node.isConnected!==false){node.scrollTop=value.top;node.scrollLeft=value.left;}});
+  snapshot.scroll.forEach(function(value){var node=value.node;if(node.isConnected===false){var page=document.getElementById('page-workschedule'),list=document.getElementById('ws-list');node=value.kind==='document'?document.scrollingElement:value.kind==='table'?list?.querySelector?.('.ave-table-wrap'):value.kind==='main'?page?.closest?.('.main'):value.kind==='page'?page:list;}if(node&&node.isConnected!==false){node.scrollTop=value.top;node.scrollLeft=value.left;}});
   if(options.focus!==false){var focus=snapshot.focus?.isConnected!==false?snapshot.focus:null;
     if(!focus&&snapshot.focusId)focus=document.getElementById(snapshot.focusId);
     if(!focus&&snapshot.row&&document.getElementById('ws-list')?.querySelectorAll)focus=Array.from(document.getElementById('ws-list').querySelectorAll('[data-view-row]')).find(function(node){return node.getAttribute('data-view-row')===snapshot.row&&node.getAttribute('data-view-action')===snapshot.action;});

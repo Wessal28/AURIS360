@@ -176,3 +176,10 @@ test('return context restores a replaced table scroller and the primary New acti
 test('an already visible preview retires after a role or company change without stealing outside focus',async()=>{
  for(const field of ['role','company']){const h=runtime();await h.open('a');const outside=h.node();outside.isConnected=true;h.doc.activeElement=outside;if(field==='role')h.identity.role='employee';else h.identity.company.id='other';h.documentEvents.get('focusin')({target:outside});assert.equal(h.viewer(),null);assert.equal(h.doc.activeElement,outside);assert.equal(h.documentEvents.has('focusin'),false);}
 });
+
+test('phone return restores document scrolling and refuses a previous company viewport',async()=>{
+ const h=runtime();registerSurfaces(h);const viewport=h.node();viewport.isConnected=true;viewport.scrollTop=1034;viewport.scrollLeft=12;h.doc.scrollingElement=viewport;
+ h.c.wsSurfaceStart('register');await h.open('a');const snapshot=h.c.wsRegisterContext;assert.equal(snapshot.scroll.find(value=>value.kind==='document').top,1034);
+ viewport.scrollTop=0;viewport.scrollLeft=0;h.c.wsCloseRecordViewer(true);assert.equal(viewport.scrollTop,1034);assert.equal(viewport.scrollLeft,12);assert.equal(h.doc.activeElement,h.origin);
+ viewport.scrollTop=0;h.identity.company.id='other';assert.throws(()=>h.c.wsRestoreRegisterContext(snapshot),/Account, company or access changed/);assert.equal(viewport.scrollTop,0);
+});
