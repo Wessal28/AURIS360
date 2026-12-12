@@ -1,5 +1,6 @@
 /* Chemical evidence keeps the same written meaning at every viewport. */
 #page-chemical,#page-chemical .ccu-view,#page-chemical .ccu-panel,#page-chemical .card,#chem3table{min-width:0;max-width:100%;box-sizing:border-box}
+#page-chemical #chem3register-view>.mobile-stack:first-child{display:none!important}
 #page-chemical .ccu-hero,#page-chemical .ccu-actions,#page-chemical .ccu-panel-head{min-width:0;flex-wrap:wrap}
 #page-chemical .ccu-hero>div,#page-chemical .ccu-row>div{min-width:0;overflow-wrap:anywhere}
 body:has(#auris-module-print:not([hidden])) #page-chemical .ccu-hero [data-auris-module-onclick="c0039"]{display:none}

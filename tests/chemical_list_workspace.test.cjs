@@ -50,4 +50,7 @@ test('actual chemical engine click handlers reject changed sessions, denied acce
     assert.equal(event.prevented,true);assert.match(host.notice.textContent,/changed|denied|Sign in|Reconnect/);assert.ok(host.controls.every(node=>!node.disabled));
   }
 });
+test('the actual engine action preserves its initiating button before disabled focus is lost',async()=>{
+ const r=runtime(),origins=[];r.window.chemSetRecordFocusOrigin=(id,current,button)=>origins.push({id,company:current.companyId,button});const host=renderEngine(r,{canEdit:true,openRecord:()=>{},editRecord:()=>{}}),control=host.controls.find(n=>n.attributes['data-view-row']==='chem-1'&&n.attributes['data-view-action']==='open');await click(control);assert.equal(origins.length,1);assert.equal(origins[0].id,'chem-1');assert.equal(origins[0].company,'co-a');assert.equal(origins[0].button,control);
+});
 test('release wiring publishes the Chemical Control register before the core loader',()=>{const html=read('index.html'),core=read('auris-core.js');assert.ok(html.indexOf('auris-chemical-list-workspace.js?')<html.indexOf('auris-core.js?'));assert.match(core,/AurisChemicalListWorkspace\.mount\(el,chemData/);assert.match(read('sw-assets.js'),/auris-chemical-list-workspace\.js/);assert.match(read('scripts/verify-production-smoke.cjs'),/auris-chemical-list-workspace\.js/);assert.match(read('scripts/verify-staging-acceptance.cjs'),/auris-chemical-list-workspace\.js/);assert.doesNotMatch(read('auris-chemical-list-workspace.js'),/\bfetch\(|\bapi\.request\(|\bPOST|\bPATCH|\bDELETE/);});

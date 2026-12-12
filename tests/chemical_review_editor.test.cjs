@@ -155,3 +155,9 @@ test('an inconsistent atomic SDS response cannot confirm card content or permit 
 test('actual core rejects foreign follow-up lookup and confirmation without dropping the pending required action',async()=>{
  for(const outcome of ['lookup','create']){const h=runtime({highRisk:true,api:async(path,request)=>{if(path.startsWith('/action_tracker?'))return outcome==='lookup'?[{id:'other-action',company_id:'other',source_id:'created-1',source_type:'chemical',source_module:'chemical'}]:[];if(path==='/action_tracker'&&request?.m==='POST')return [{...request.b,id:'foreign-action',source_id:'different-product'}];}});h.c.console={...console,warn(){}};await h.initialise();h.c.chemNew();await h.coreSave()();assert.equal(h.c.chemEditId,'created-1');assert.ok(h.c.chemPendingFollowups['co-a:created-1']);assert.match(h.messages.at(-1).message,/corrective action needs attention/i);}
 });
+
+test('Chemical mobile title follows every active section and leaves another module title untouched',async()=>{
+ const h=runtime(),title=h.document.createElement('span');title.id='mobile-page-title';title.textContent='Dashboard';h.document.body.appendChild(title);await h.initialise();assert.equal(title.textContent,'Chemical Control');
+ for(const section of ['dashboard','register','approvals','inventory','emergency','reviews']){title.textContent='Dashboard';h.c.ccuSwitch(section);assert.equal(title.textContent,'Chemical Control',section);}
+ title.textContent='Dashboard';h.c.chemNew();assert.equal(title.textContent,'Chemical Control','Editor shell refresh retains the module title');h.page.classList.remove('active');title.textContent='Training';h.c.ccuSwitch('register');assert.equal(title.textContent,'Training','A background Chemical callback cannot relabel the active module');
+});

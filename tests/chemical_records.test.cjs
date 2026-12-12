@@ -47,6 +47,9 @@ test('in-app View and Edit load the exact current company record before showing 
   assert.equal(await ctx.chemRecordWindow('r',mode),true);assert.equal(requests.length,1);assert.match(requests[0],/^\/chemical_register\?select=\*&id=eq\.r&company_id=eq\.a$/);assert.deepEqual(opened,[[mode,'r','Fresh product','a']]);assert.equal(ctx.chemOpeningRecord,false);
  }
 });
+test('async record loading retains only an origin for its exact record and session',async()=>{
+ for(const originId of ['r','other']){const opener={dataset:{viewRow:originId}},h=runtime({document:{activeElement:{tagName:'BODY'},getElementById:()=>null},api:async url=>url.startsWith('/chemical_register?')?[{id:'r',company_id:'a'}]:[],toast:()=>{}});let actual;h.ctx.chemShowRecord=(row,current,related,button)=>{actual=button;};h.ctx.chemSetRecordFocusOrigin(originId,{...h.state},opener);await h.ctx.chemRecordWindow('r','view');assert.equal(actual,originId==='r'?opener:null);assert.equal(h.ctx.chemRecordFocusOrigin,null);}
+});
 
 test('an account, company or role switch during in-app record loading cannot show or edit a stale chemical',async()=>{
  for(const mode of ['view','edit'])for(const change of [state=>state.companyId='b',state=>state.userId='other',state=>state.role='viewer']){
