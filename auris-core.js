@@ -41585,13 +41585,13 @@ var fireLayoutCustomSymbolsCache = [];
 var fireLayoutSymbolsSharedReady = false;
 
 // -- Load ---------------------------------------------------------
-var fireRecordsPromise;
+var fireRecordsPromise,fireLoadSequence=0,fireDataScope=null,fireDataSources={};
 function fireEnsureRecords(){
-  if(!fireRecordsPromise)fireRecordsPromise=['auris-fire-records.js?v=20261014-1&expanded-audit-20261209-1','auris-fire-workflow.js?v=20261014-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
+  if(!fireRecordsPromise)fireRecordsPromise=['fire-review-status.js?v=20261212-1','fire-review-workspace.js?v=20261212-1','auris-fire-layout-workspace.js?v=20261212-1','auris-fire-records.js?v=20261212-1','auris-fire-workflow.js?v=20261212-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
   return fireRecordsPromise;
 }
 async function loadFire() {
-  try{await fireEnsureRecords();}catch(error){toast(error.message,false);return;}
+  var current,ticket=++fireLoadSequence;try{current=AurisFireListWorkspace.session();await fireEnsureRecords();AurisFireListWorkspace.assertSession(current);if(ticket!==fireLoadSequence||!document.getElementById('page-fire')?.classList.contains('active'))return false;}catch(error){try{if(current)AurisFireListWorkspace.assertSession(current);if(ticket===fireLoadSequence&&document.getElementById('page-fire')?.classList.contains('active'))toast(error.message,false);}catch(_){}return false;}
   var addBtns = ['fire-add-cert-btn','fire-add-insp-btn','fire-add-equip-btn'];
   addBtns.forEach(function(id){
     var el=document.getElementById(id);
@@ -41601,26 +41601,25 @@ async function loadFire() {
     var control=document.getElementById(pair[0]);
     if(control&&!control.dataset.fireWorkspaceBound){control.dataset.fireWorkspaceBound='1';control.addEventListener(pair[1],function(){fireRenderCerts();});}
   });
-  fireSwitchTab(fireCurrentTab, document.getElementById('fire-tab-'+fireCurrentTab));
+  return fireSwitchTab(fireCurrentTab, document.getElementById('fire-tab-'+fireCurrentTab));
 }
 
-async function fireLoadAll() {
-  var cid = (isSA() && sephsCompanyContext) ? sephsCompanyContext : prof.company_id;
-  var [certs, insp, equip] = await Promise.all([
-    api('/fire_certificates?company_id=eq.'+cid+'&order=expiry_date.asc'),
-    api('/fire_inspections?company_id=eq.'+cid+'&order=inspection_date.desc'),
-    api('/fire_equipment?company_id=eq.'+cid+'&order=next_service_date.asc')
-  ]);
-  fireAllCerts  = certs  || [];
-  fireAllInsp   = insp   || [];
-  fireAllEquip  = equip  || [];
+async function fireLoadAll(ticket) {
+  ticket=ticket||AurisFireRecordUI.beginIntent();var current=ticket.context,sequence=++fireLoadSequence,keys=['certs','inspections','equipment'],tables=['fire_certificates','fire_inspections','fire_equipment'],orders=['expiry_date.asc','inspection_date.desc','next_service_date.asc'];AurisFireRecordUI.assertIntent(ticket);
+  if(!fireDataScope||fireDataScope.companyId!==current.companyId||fireDataScope.userId!==current.userId||fireDataScope.role!==current.role){fireAllCerts=[];fireAllInsp=[];fireAllEquip=[];fireDataSources={};['fire-cert-table-wrap','fire-insp-tbody','fire-equip-tbody','fire-overview-content'].forEach(function(id){var region=document.getElementById(id);if(region)region.innerHTML=region.tagName==='TBODY'?'<tr><td colspan="12">Loading current-company Fire records…</td></tr>':'<p role="status">Loading current-company Fire records…</p>';});}fireDataScope=current;
+  var results=await Promise.allSettled(keys.map(function(key,index){if(window.AurisUserAccess&&!AurisUserAccess.sectionAllowed(prof,'fire',key))return Promise.reject(Object.assign(Error('This Fire section is unavailable to your current access.'),{status:403}));return api('/'+tables[index]+'?company_id=eq.'+encodeURIComponent(current.companyId)+'&order='+orders[index]);}));
+  AurisFireRecordUI.assertIntent(ticket);if(sequence!==fireLoadSequence)return false;
+  var values=results.map(function(result,index){if(result.status==='fulfilled'&&Array.isArray(result.value)){fireDataSources[keys[index]]={loaded:true,error:false};return result.value.filter(function(row){return row&&String(row.company_id)===current.companyId;});}var error=result.reason||Error('Invalid Fire source response');fireDataSources[keys[index]]={loaded:false,error:true,denied:error.status===403,failure:typeof AurisSourceRecovery!=='undefined'?AurisSourceRecovery.detail(error):null};var region=document.getElementById(['fire-cert-table-wrap','fire-insp-tbody','fire-equip-tbody'][index]);if(region)region.innerHTML='';return [];});fireAllCerts=values[0];fireAllInsp=values[1];fireAllEquip=values[2];
+  return fireCurrentTab==='layout'||fireCurrentTab==='dashboard'?fireCurrentTab==='layout'||keys.every(function(key){return fireDataSources[key].loaded;}):fireDataSources[fireCurrentTab]?.loaded===true;
 }
 
 // -- Tab switching -------------------------------------------------
 function fireSwitchTab(tab, el) {
+  if(!['certs','inspections','equipment','layout','dashboard'].includes(tab))return false;
   if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'fire',tab)){var permitted=window.AurisUserAccess.firstSection(prof,'fire');if(!permitted)return false;tab=permitted.id;el=document.getElementById(permitted.button);}
-
+  window.AurisFireRecordUI?.sectionChanged(tab);
   fireCurrentTab = tab;
+  var ticket=AurisFireRecordUI.beginIntent();if(document.getElementById('page-fire')?.classList.contains('active')){var mobileTitle=document.getElementById('mobile-page-title');if(mobileTitle)mobileTitle.textContent='Fire Certificates';}
   ['certs','inspections','equipment','layout','dashboard'].forEach(function(t){
     var pane = document.getElementById('fire-pane-'+t);
     var btn  = document.getElementById('fire-tab-'+t);
@@ -41629,13 +41628,7 @@ function fireSwitchTab(tab, el) {
   });
   var addCert = document.getElementById('fire-add-cert-btn');
   if(addCert) addCert.style.display = (tab==='certs' && isMgr()) ? 'inline-flex' : 'none';
-  switch(tab) {
-    case 'certs':        fireLoadAll().then(fireRenderCerts); break;
-    case 'inspections':  fireLoadAll().then(fireRenderInsp); break;
-    case 'equipment':    fireLoadAll().then(fireRenderEquip); break;
-    case 'layout':       fireLoadAll().then(fireRenderLayout); break;
-    case 'dashboard':    fireLoadAll().then(fireRenderDashboard); break;
-  }
+  return fireLoadAll(ticket).then(function(loaded){AurisFireRecordUI.assertIntent(ticket);if(!loaded){var pane=document.getElementById('fire-pane-'+tab);if(pane){pane.querySelector('[data-fire-source-error]')?.remove();var notice=document.createElement('section');notice.setAttribute('data-fire-source-error','');notice.setAttribute('role','alert');notice.innerHTML='<p>Fire records are unavailable. This is not an empty register.</p><button type="button" class="btn">Retry this section</button>';notice.querySelector('button').addEventListener('click',function(){fireSwitchTab(tab);});pane.prepend(notice);}return false;}document.getElementById('fire-pane-'+tab)?.querySelector('[data-fire-source-error]')?.remove();return {certs:fireRenderCerts,inspections:fireRenderInsp,equipment:fireRenderEquip,layout:fireRenderLayout,dashboard:fireRenderDashboard}[tab]();}).catch(function(error){try{AurisFireRecordUI.assertIntent(ticket);toast('Fire records could not be loaded. Retry the intended section.',false);}catch(_){}return false;});
 }
 
 // -- Render Certificates -------------------------------------------
@@ -41822,591 +41815,7 @@ function fireEquipNextServiceHtml(e){
   return '<span style="font-weight:700;color:'+s.color+'">'+date+'</span><div class="muted">'+escH(s.label)+'</div>';
 }
 
-// Site Layout / Fire Map - Supabase-backed shared layout
-function fireLayoutCompanyId(){
-  return (isSA()&&sephsCompanyContext)?sephsCompanyContext:(prof?.company_id||'default');
-}
-function fireLayoutEmptyState(){return {id:null,title:'New fire layout',image:null,image_url:null,image_path:null,markers:[],updated_at:null};}
-function fireLayoutNormalise(row){
-  if(!row)return fireLayoutEmptyState();
-  var markers=Array.isArray(row.markers)?row.markers:[];
-  return {id:row.id||null,title:row.title||'Fire equipment layout',image:row.image_url||row.image||null,image_url:row.image_url||row.image||null,image_path:row.image_path||null,markers:markers,updated_at:row.updated_at||null,local_only:!!row.local_only};
-}
-function fireLayoutLocalKey(){return 'auris360_fire_layout_'+fireLayoutCompanyId();}
-function fireLayoutLocalFallback(){
-  try{return JSON.parse(localStorage.getItem(fireLayoutLocalKey())||'{"image":null,"markers":[]}')||fireLayoutEmptyState();}
-  catch(e){return fireLayoutEmptyState();}
-}
-function fireLayoutHasContent(p){
-  return !!(p&&(p.image_url||p.image||p.image_path||(Array.isArray(p.markers)&&p.markers.length)||(p.title&&p.title!=='New fire layout'&&p.title!=='Fire equipment layout')));
-}
-function fireLayoutPlansWithLocal(rows){
-  var plans=(rows||[]).slice();
-  var local=fireLayoutNormalise(fireLayoutLocalFallback());
-  if(fireLayoutHasContent(local)){
-    local.id='local';
-    local.local_only=true;
-    local.updated_at=local.updated_at||new Date().toISOString();
-    plans=plans.filter(function(p){return p.id!=='local';});
-    plans.unshift(local);
-  }
-  return plans;
-}
-async function fireLoadLayoutState(){
-  if(fireLayoutCreatingNew){
-    fireLayoutPlans=fireLayoutPlansWithLocal(await api('/fire_layouts?company_id=eq.'+fireLayoutCompanyId()+'&layout_type=eq.fire&select=*&order=title.asc').catch(function(){return fireLayoutPlans||[];})||[]);
-    return;
-  }
-  try{
-    var rows=await api('/fire_layouts?company_id=eq.'+fireLayoutCompanyId()+'&layout_type=eq.fire&select=*&order=title.asc');
-    fireLayoutPlans=fireLayoutPlansWithLocal(rows||[]);
-    var selectedId=document.getElementById('fire-layout-plan-select')?.value||localStorage.getItem(fireLayoutLocalKey()+'_selected')||'';
-    var picked=fireLayoutEditorOpen?(fireLayoutPlans||[]).find(function(x){return x.id===selectedId;}):null;
-    if(picked){fireLayoutState=fireLayoutNormalise(picked);if(picked.local_only)fireLayoutState.id='local';return;}
-    if(!fireLayoutEditorOpen){fireLayoutState=fireLayoutEmptyState();return;}
-    var local=fireLayoutLocalFallback();
-    fireLayoutState=fireLayoutNormalise(local);
-  }catch(e){
-    fireLayoutState=fireLayoutNormalise(fireLayoutLocalFallback());
-    if(fireLayoutHasContent(fireLayoutState))fireLayoutState.id='local';
-    fireLayoutPlans=fireLayoutPlansWithLocal([]);
-    var st=document.getElementById('fire-layout-sync-status');
-    if(st)st.innerHTML=isSA()
-      ? '<span style="color:#C2410C;font-weight:700">Shared layout database setup required.</span> Run <code>auris360_production_schema_bundle_CLEAN.sql</code> in Supabase.'
-      : '<span style="color:#C2410C;font-weight:700">Shared layout sync requires setup.</span> Your layout can still be kept as a local draft on this device.';
-  }
-}
-async function fireSaveLayoutState(){
-  fireLayoutCreatingNew=false;
-  var cid=fireLayoutCompanyId();
-  var title=(document.getElementById('fire-layout-title')?.value||fireLayoutState.title||'Fire equipment layout').trim()||'Fire equipment layout';
-  fireLayoutState.title=title;
-  var body={company_id:cid,layout_type:'fire',title:title,image_url:fireLayoutState.image_url||fireLayoutState.image||null,image_path:fireLayoutState.image_path||null,markers:fireLayoutState.markers||[],updated_at:new Date().toISOString()};
-  try{
-    if(fireLayoutState.id&&fireLayoutState.id!=='local'){await api('/fire_layouts?id=eq.'+fireLayoutState.id,{m:'PATCH',p:'return=minimal',b:body});}
-    else{
-      body.created_by=prof?.id||null;
-      var res=await api('/fire_layouts',{m:'POST',p:'return=representation',b:body});
-      if(res&&res[0])fireLayoutState=fireLayoutNormalise(res[0]);
-    }
-    try{localStorage.removeItem(fireLayoutLocalKey());}catch(_){ }
-    if(fireLayoutState.id)localStorage.setItem(fireLayoutLocalKey()+'_selected',fireLayoutState.id);
-    var st=document.getElementById('fire-layout-sync-status');
-    if(st)st.innerHTML='<span style="color:var(--green);font-weight:700">Shared layout saved</span>';
-    return true;
-  }catch(e){
-    try{localStorage.setItem(fireLayoutLocalKey(),JSON.stringify(Object.assign({},fireLayoutState,{id:null,updated_at:new Date().toISOString()})));localStorage.setItem(fireLayoutLocalKey()+'_selected','local');}catch(_){ }
-    var st2=document.getElementById('fire-layout-sync-status');
-    if(st2)st2.innerHTML=isSA()
-      ? '<span style="color:#C2410C;font-weight:700">Not synced:</span> '+escH((e.message||'').substring(0,140))
-      : '<span style="color:#C2410C;font-weight:700">Saved locally only.</span> Shared storage requires setup for this company.';
-    toast(isSA()?'Layout saved locally only. Run auris360_production_schema_bundle_CLEAN.sql for shared storage.':'Layout saved locally on this device. Ask SEPHS admin to enable shared layout storage.',false);
-    return false;
-  }
-}
-function fireEquipIcon(type){
-  var custom=fireLayoutCustomSymbol(type);
-  if(custom)return custom.symbol||'EQ';
-  return {fire_extinguisher:'FE',fire_hose_reel:'HR',fire_alarm_panel:'AL',smoke_detector:'SD',heat_detector:'HD',sprinkler_system:'SP',foam_system:'FS',hydrant:'HY',emergency_lighting:'EL',fire_door:'FD',fire_blanket:'FB',evacuation_sign:'EX',fire_pump:'FP',other:'EQ'}[type||'']||String(type||'EQ').split('_').map(function(x){return x[0]||'';}).join('').slice(0,3).toUpperCase();
-}
-function fireEquipIconHtml(type){
-  var custom=fireLayoutCustomSymbol(type);
-  if(custom){
-    var customImage=aurisSafeMediaUrl(custom.image,'image');
-    if(customImage)return '<img src="'+escH(customImage)+'" alt="" style="width:24px;height:24px;object-fit:contain;display:block"/>';
-    return '<span style="font-size:11px;font-weight:900;letter-spacing:.2px">'+escH(custom.symbol||'EQ')+'</span>';
-  }
-  var initials={smoke_detector:'SD',heat_detector:'HD',other:'EQ'};
-  if(initials[type||''])return '<span style="font-size:11px;font-weight:900;letter-spacing:.2px">'+initials[type||'']+'</span>';
-  var map={fire_extinguisher:'ti-fire-extinguisher',fire_hose_reel:'ti-lifebuoy',fire_alarm_panel:'ti-bell-ringing',sprinkler_system:'ti-droplet',foam_system:'ti-droplet',hydrant:'ti-droplet',emergency_lighting:'ti-bulb',fire_door:'ti-door',fire_blanket:'ti-shield',evacuation_sign:'ti-run',fire_pump:'ti-engine'};
-  var icon=map[type||''];
-  return icon?'<i class="ti '+icon+'" style="font-size:20px;line-height:1"></i>':'<span style="font-size:11px;font-weight:900;letter-spacing:.2px">'+escH(fireEquipIcon(type))+'</span>';
-}
-function fireLayoutSymbolKey(){return 'auris360_fire_layout_symbols_'+fireLayoutCompanyId();}
-function fireLayoutLocalCustomSymbols(){
-  try{return JSON.parse(localStorage.getItem(fireLayoutSymbolKey())||'[]')||[];}catch(e){return [];}
-}
-function fireLayoutCustomSymbols(){return fireLayoutCustomSymbolsCache.length?fireLayoutCustomSymbolsCache:fireLayoutLocalCustomSymbols();}
-function fireSaveLayoutCustomSymbols(rows){fireLayoutCustomSymbolsCache=rows||[];localStorage.setItem(fireLayoutSymbolKey(),JSON.stringify(rows||[]));}
-function fireLayoutCustomSymbol(type){return (fireLayoutCustomSymbols()||[]).find(function(x){return x.type===type;})||null;}
-async function fireLoadCustomSymbols(){
-  var local=fireLayoutLocalCustomSymbols();
-  try{
-    var rows=await api('/fire_layout_symbols?company_id=eq.'+fireLayoutCompanyId()+'&select=*&order=label.asc');
-    fireLayoutSymbolsSharedReady=true;
-    var shared=(rows||[]).map(function(x){return {id:x.id,type:x.item_type,label:x.label,symbol:x.symbol,image:x.image_data||'',shared:true};});
-    var unsynced=local.filter(function(l){return !l.shared&&!shared.some(function(s){return s.type===l.type;});});
-    if(unsynced.length){
-      for(var i=0;i<unsynced.length;i++){
-        var u=unsynced[i];
-        await api('/fire_layout_symbols',{m:'POST',p:'return=minimal',b:{company_id:fireLayoutCompanyId(),item_type:u.type,label:u.label,symbol:u.symbol||'EQ',image_data:u.image||'',created_by:prof?.id||null,updated_at:new Date().toISOString()}}).catch(function(){});
-      }
-      try{localStorage.removeItem(fireLayoutSymbolKey());}catch(_){ }
-      rows=await api('/fire_layout_symbols?company_id=eq.'+fireLayoutCompanyId()+'&select=*&order=label.asc');
-      shared=(rows||[]).map(function(x){return {id:x.id,type:x.item_type,label:x.label,symbol:x.symbol,image:x.image_data||'',shared:true};});
-    }
-    fireLayoutCustomSymbolsCache=shared;
-    var st=document.getElementById('fire-symbol-sync-status');
-    if(st)st.innerHTML='<span style="color:var(--green);font-weight:700">Shared company symbols enabled</span>';
-  }catch(e){
-    fireLayoutSymbolsSharedReady=false;
-    fireLayoutCustomSymbolsCache=local;
-    var st2=document.getElementById('fire-symbol-sync-status');
-    if(st2)st2.innerHTML=isSA()
-      ? '<span style="color:#C2410C;font-weight:700">Custom symbols are local only.</span> Run <code>auris360_production_schema_bundle_CLEAN.sql</code> for shared symbols.'
-      : '<span style="color:#C2410C;font-weight:700">Custom symbols are local only.</span> Ask SEPHS admin to enable shared company symbols.';
-  }
-}
-function fireSymbolFileToDataUrl(file){
-  return new Promise(function(resolve,reject){
-    var r=new FileReader();
-    r.onload=function(){resolve(r.result);};
-    r.onerror=reject;
-    r.readAsDataURL(file);
-  });
-}
-async function fireAddCustomSymbol(){
-  var name=(document.getElementById('fire-symbol-name')?.value||'').trim();
-  var code=(document.getElementById('fire-symbol-code')?.value||'').trim().toUpperCase();
-  var file=document.getElementById('fire-symbol-file')?.files?.[0]||null;
-  if(!name){toast('Enter an item name for the custom symbol',false);return;}
-  if(file&&(!file.type||file.type.indexOf('image/')!==0)){toast('Please upload an image file for the symbol',false);return;}
-  if(file&&file.size>250000){toast('Symbol image is too large. Please use a small PNG/JPG under 250 KB.',false);return;}
-  var image=file?await fireSymbolFileToDataUrl(file):'';
-  var item={type:'custom_'+Date.now(),label:name,symbol:(code||name.replace(/[^A-Za-z0-9]/g,'').slice(0,2)||'EQ').toUpperCase(),image:image};
-  try{
-    var saved=await api('/fire_layout_symbols',{m:'POST',p:'return=representation',b:{company_id:fireLayoutCompanyId(),item_type:item.type,label:item.label,symbol:item.symbol,image_data:item.image,created_by:prof?.id||null,updated_at:new Date().toISOString()}});
-    if(saved&&saved[0])item={id:saved[0].id,type:saved[0].item_type,label:saved[0].label,symbol:saved[0].symbol,image:saved[0].image_data||'',shared:true};
-    fireLayoutSymbolsSharedReady=true;
-  }catch(e){
-    var rows=fireLayoutCustomSymbols();
-    rows.push(item);
-    fireSaveLayoutCustomSymbols(rows);
-    toast(isSA()
-      ? 'Custom symbol saved locally. Run auris360_production_schema_bundle_CLEAN.sql for shared symbols.'
-      : 'Custom symbol saved locally on this device. Ask SEPHS admin to enable shared company symbols.',
-      false);
-  }
-  ['fire-symbol-name','fire-symbol-code','fire-symbol-file'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  await fireLoadCustomSymbols();
-  fireRenderCustomSymbols();fireRenderLayout();
-  if(fireLayoutSymbolsSharedReady)toast('Custom fire layout symbol added');
-}
-async function fireDeleteCustomSymbol(type){
-  var item=fireLayoutCustomSymbol(type);
-  if(item&&item.id){
-    try{await api('/fire_layout_symbols?id=eq.'+item.id,{m:'DELETE',p:'return=minimal'});}catch(e){toast(actionErrorMessage('Delete shared symbol','Fire Certificates',e),false);return;}
-  }
-  fireSaveLayoutCustomSymbols(fireLayoutCustomSymbols().filter(function(x){return x.type!==type;}));
-  await fireLoadCustomSymbols();
-  fireRenderCustomSymbols();fireRenderLayout();
-}
-function fireRenderCustomSymbols(){
-  var el=document.getElementById('fire-symbol-list');if(!el)return;
-  var rows=fireLayoutCustomSymbols();
-  if(!rows.length){
-    el.innerHTML='<div style="font-size:12px;color:var(--text2);padding:10px 0;border-top:1px solid var(--border);margin-top:8px">No custom symbols added yet. Use this when a site has equipment that is not in the standard fire map list.</div>';
-    return;
-  }
-  el.innerHTML='<div style="overflow:auto;margin-top:10px;border:1px solid var(--border);border-radius:8px;background:#fff">'
-    +'<table class="data-table" style="min-width:620px;font-size:12px;margin:0"><thead><tr><th style="width:72px">Symbol</th><th>Item name</th><th>Initials</th><th>Storage</th><th style="text-align:right;width:80px">Action</th></tr></thead><tbody>'
-    +rows.map(function(x){
-      return '<tr>'
-        +'<td><span style="width:36px;height:36px;border-radius:999px;background:#1D9E75;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900">'+fireEquipIconHtml(x.type)+'</span></td>'
-        +'<td><strong>'+escH(x.label||'-')+'</strong><div class="muted">Available in the equipment-to-position list</div></td>'
-        +'<td><span style="font-family:monospace;font-weight:800">'+escH(x.symbol||'EQ')+'</span></td>'
-        +'<td>'+(x.shared?'<span class="badge badge-green">Shared company symbol</span>':'<span class="badge badge-amber">Local only</span>')+'</td>'
-        +'<td style="text-align:right"><button class="btn btn-sm" style="color:var(--red)" data-auris-runtime-onclick="r0137" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([x.type]))+'"><i class="ti ti-trash"></i></button></td>'
-        +'</tr>';
-    }).join('')+'</tbody></table></div>';
-}
-function fireExtinguisherTypeFromNotes(notes){
-  var m=String(notes||'').match(/Extinguisher type:\s*([^\n]+)/i);
-  return m?m[1].trim():'';
-}
-function fireNotesWithoutExtType(notes){
-  return String(notes||'').replace(/\n?Extinguisher type:\s*[^\n]+/i,'').trim();
-}
-function fireLayoutStandardItems(){
-  var base=[
-    ['fire_extinguisher','Fire extinguisher'],
-    ['fire_hose_reel','Fire hose reel'],
-    ['fire_alarm_panel','Fire alarm panel'],
-    ['smoke_detector','Smoke detector'],
-    ['heat_detector','Heat detector'],
-    ['sprinkler_system','Sprinkler system'],
-    ['emergency_lighting','Emergency lighting'],
-    ['fire_door','Fire door'],
-    ['fire_blanket','Fire blanket'],
-    ['evacuation_sign','Evacuation sign'],
-    ['fire_pump','Fire pump']
-  ];
-  return base.concat(fireLayoutCustomSymbols().map(function(x){return [x.type,x.label];}));
-}
-function fireLayoutIsMapOnlyEquipment(e){
-  var txt=[e?.location,e?.notes,e?.description].filter(Boolean).join(' ').toLowerCase();
-  return txt.includes('positioned on site layout')||txt.includes('created from site layout map');
-}
-async function fireCreateLayoutEquipment(type,x,y){
-  var cid=fireLayoutCompanyId();
-  var body={
-    company_id:cid,
-    equipment_type:type,
-    description:fireEquipTypeLabel(type),
-    location:'Positioned on site layout',
-    status:'operational',
-    notes:'Created from Site Layout map at '+Number(x).toFixed(1)+'%, '+Number(y).toFixed(1)+'%',
-    created_at:new Date().toISOString(),
-    updated_at:new Date().toISOString()
-  };
-  var res=await api('/fire_equipment',{m:'POST',p:'return=representation',b:body});
-  var row=res&&res[0];
-  if(row){fireAllEquip.push(row);return row;}
-  await fireLoadAll();
-  return fireAllEquip[fireAllEquip.length-1]||null;
-}
-async function fireRenderLayout(){
-  await fireLoadLayoutState();
-  var listView=document.getElementById('fire-layout-list-view'), editor=document.getElementById('fire-layout-editor');
-  if(listView)listView.style.display=fireLayoutEditorOpen?'none':'block';
-  if(editor)editor.style.display=fireLayoutEditorOpen?'block':'none';
-  fireRenderLayoutPlanList();
-  if(!fireLayoutEditorOpen)return;
-  await fireLoadCustomSymbols();fireRenderCustomSymbols();
-  var planSel=document.getElementById('fire-layout-plan-select');
-  if(planSel){
-    planSel.innerHTML='<option value="">New unsaved plan</option>'+(fireLayoutPlans||[]).map(function(p){return '<option value="'+escH(p.id)+'">'+escH(p.title||'Untitled plan')+'</option>';}).join('');
-    planSel.value=fireLayoutState.id||'';
-  }
-  var title=document.getElementById('fire-layout-title');
-  if(title)title.value=fireLayoutState.title||'Fire equipment layout';
-  var sel=document.getElementById('fire-layout-equipment-select');
-  if(sel){
-    var placedIds=(fireLayoutState.markers||[]).map(function(m){return String(m.equipment_id||'');});
-    var available=(fireAllEquip||[]).filter(function(e){
-      return placedIds.indexOf(String(e.id||''))===-1&&!fireLayoutIsMapOnlyEquipment(e);
-    });
-    var existing=available.map(function(e){
-      var label=(e.description||fireEquipTypeLabel(e.equipment_type)||'Fire equipment')+' - '+(e.location||'No location')+(e.serial_number?' - '+e.serial_number:'');
-      return '<option value="'+escH(e.id)+'">'+escH(label)+'</option>';
-    }).join('');
-    var existingGroup=existing?'<optgroup label="Registered equipment not yet on this plan">'+existing+'</optgroup>':'<optgroup label="Registered equipment not yet on this plan"><option value="" disabled>No unpositioned registered fire equipment available</option></optgroup>';
-    var quick='<optgroup label="Create new equipment and place it">'+fireLayoutStandardItems().map(function(x){
-      return '<option value="quick:'+escH(x[0])+'">+ '+escH(x[1])+'</option>';
-    }).join('')+'</optgroup>';
-    sel.innerHTML='<option value="">Select equipment to place...</option>'+existingGroup+quick;
-  }
-  var img=document.getElementById('fire-layout-img'), empty=document.getElementById('fire-layout-empty');
-  if(img){img.src=fireLayoutState.image_url||fireLayoutState.image||'';img.style.display=(fireLayoutState.image_url||fireLayoutState.image)?'block':'none';}
-  if(empty)empty.style.display=(fireLayoutState.image_url||fireLayoutState.image)?'none':'flex';
-  var st=document.getElementById('fire-layout-sync-status');
-  if(st&&!st.innerHTML)st.innerHTML=fireLayoutState.id?'<span style="color:var(--green);font-weight:700">Shared layout loaded</span>':'<span style="color:var(--text2)">No shared layout saved yet.</span>';
-  fireRenderLayoutMarkers();fireRenderLayoutDetails(null);fireRenderLayoutLegend();
-}
-function fireRenderLayoutPlanList(){
-  var el=document.getElementById('fire-layout-plan-list');if(!el)return;
-  if(!fireLayoutPlans.length){el.innerHTML='<div style="padding:28px;color:var(--text2);font-size:13px;text-align:center;border:1px dashed var(--border);border-radius:8px"><i class="ti ti-map-pin" style="font-size:32px;opacity:.35"></i><div style="margin-top:8px;font-weight:800;color:var(--text)">No saved layout plans yet</div><div style="margin-top:4px">Click New plan, upload a floor/site plan, place the equipment and save it here.</div></div>';return;}
-  el.innerHTML='<div style="overflow-x:auto"><table class="data-table" style="min-width:920px"><thead><tr><th>Preview</th><th>Plan title</th><th>Markers</th><th>Plan image</th><th>Updated</th><th style="text-align:right">Action</th></tr></thead><tbody>'
-    +fireLayoutPlans.map(function(p){
-      var active=(p.id===fireLayoutState.id)||(p.local_only&&fireLayoutEditorOpen&&!fireLayoutState.id);
-      var markers=Array.isArray(p.markers)?p.markers.length:0;
-      var img=p.image_url||p.image||'';
-      return '<tr data-id="'+escH(p.id)+'" data-auris-generated-onclick="g0370" style="cursor:pointer;background:'+(active?'#ECFDF5':'#fff')+'">'
-        +'<td style="width:92px">'+(img?'<img src="'+escH(img)+'" alt="Layout preview" style="width:72px;height:48px;object-fit:cover;border:1px solid var(--border);border-radius:6px;background:#fff"/>':'<div style="width:72px;height:48px;border:1px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text2);background:#fff"><i class="ti ti-map"></i></div>')+'</td>'
-        +'<td><strong>'+escH(p.title||'Untitled plan')+'</strong>'+(p.local_only?' <span class="badge badge-amber">Local draft</span>':'')+(active&&fireLayoutEditorOpen?' <span class="badge badge-green">Open</span>':'')+'<div class="muted">Click row to open this layout</div></td>'
-        +'<td>'+markers+'</td>'
-        +'<td>'+((p.image_url||p.image)?'<span class="badge badge-green">Uploaded</span>':'<span class="badge badge-grey">No image</span>')+'</td>'
-        +'<td>'+(p.updated_at?new Date(p.updated_at).toLocaleString():'--')+'</td>'
-        +'<td style="text-align:right;white-space:nowrap"><button class="btn btn-sm btn-primary" data-id="'+escH(p.id)+'" data-auris-generated-onclick="g0371"><i class="ti ti-folder-open"></i>Open</button> <button class="btn btn-sm" data-id="'+escH(p.id)+'" data-auris-generated-onclick="g0372"><i class="ti ti-printer"></i>Print</button> <button class="btn btn-sm" data-id="'+escH(p.id)+'" data-auris-generated-onclick="g0373" style="color:var(--red)"><i class="ti ti-trash"></i></button></td>'
-        +'</tr>';
-    }).join('')+'</tbody></table></div>';
-}
-function fireRenderLayoutMarkers(){
-  var layer=document.getElementById('fire-layout-marker-layer');if(!layer)return;
-  layer.innerHTML=(fireLayoutState.markers||[]).map(function(m,i){
-    var e=(fireAllEquip||[]).find(function(x){return x.id===m.equipment_id;})||{};
-    var overdue=e.next_service_date&&new Date(e.next_service_date)<new Date();
-    var due=e.next_service_date&&new Date(e.next_service_date)<=new Date(Date.now()+30*86400000);
-    var color=overdue?'#DC2626':due?'#EF9F27':'#1D9E75';
-    var selected=m.id===fireLayoutSelectedMarkerId;
-    return '<button type="button" data-mid="'+escH(m.id)+'" data-auris-generated-onclick="g0374" title="'+escH(e.description||e.location||'Fire equipment')+'" style="position:absolute;left:'+m.x+'%;top:'+m.y+'%;transform:translate(-50%,-50%);width:40px;height:40px;border-radius:999px;border:'+(selected?'3px solid #111827':'2px solid #fff')+';background:'+color+';color:#fff;box-shadow:0 3px 12px rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:'+(selected?3:2)+';padding:0;pointer-events:auto">'+fireEquipIconHtml(e.equipment_type)+'<span style="position:absolute;right:-6px;top:-7px;min-width:18px;height:18px;border-radius:999px;background:#111827;color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;line-height:1">'+(i+1)+'</span></button>';
-  }).join('');
-}
-function fireRenderLayoutLegend(){
-  var el=document.getElementById('fire-layout-legend');if(!el)return;
-  var markers=fireLayoutState.markers||[];
-  if(!markers.length){el.innerHTML='<div style="font-size:12px;color:var(--text2);padding:10px 0">No equipment positioned yet.</div>';return;}
-  el.innerHTML=markers.map(function(m,i){
-    var e=(fireAllEquip||[]).find(function(x){return x.id===m.equipment_id;})||{};
-    var st=fireLayoutMarkerStatus(e);
-    var selected=m.id===fireLayoutSelectedMarkerId;
-    return '<button type="button" data-mid="'+escH(m.id)+'" data-auris-generated-onclick="g0375" style="width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:8px;border:1px solid '+(selected?'#1D9E75':'var(--border)')+';border-radius:8px;background:'+(selected?'#ECFDF5':'#fff')+';margin-bottom:6px;cursor:pointer">'
-      +'<span style="width:24px;height:24px;border-radius:999px;background:'+st.color+';color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;flex:none">'+(i+1)+'</span>'
-      +'<span style="min-width:0;flex:1"><span style="display:block;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escH(e.description||fireEquipTypeLabel(e.equipment_type)||'Fire equipment')+'</span><span style="display:block;font-size:11px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escH(st.label+' - '+(e.location||'No location'))+'</span></span>'
-      +'</button>';
-  }).join('');
-}
-function fireLayoutMarkerStatus(e){
-  var st=fireServiceStatusForEquip(e||{});
-  if(st.key==='overdue'||st.key==='due_soon')return {label:st.label,color:st.color};
-  if(e&&e.status&&String(e.status).toLowerCase()!=='operational'){
-    return {label:String(e.status).replace(/_/g,' '),color:'#6B7280'};
-  }
-  return {label:'OK',color:'#1D9E75'};
-}
-function fireLayoutPrintHtml(){
-  var img=fireLayoutState.image_url||fireLayoutState.image||'';
-  var title=(document.getElementById('fire-layout-title')?.value||fireLayoutState.title||'Fire equipment layout').trim();
-  var markers=fireLayoutState.markers||[];
-  var markerHtml=markers.map(function(m,i){
-    var e=(fireAllEquip||[]).find(function(x){return x.id===m.equipment_id;})||{};
-    var st=fireLayoutMarkerStatus(e);
-    return '<div style="position:absolute;left:'+m.x+'%;top:'+m.y+'%;transform:translate(-50%,-50%);width:32px;height:32px;border-radius:999px;border:2px solid #fff;background:'+st.color+';color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:8pt;font-weight:900">'+fireEquipIconHtml(e.equipment_type)+'<span style="position:absolute;right:-6px;top:-7px;min-width:16px;height:16px;border-radius:999px;background:#111827;color:#fff;border:1px solid #fff;display:flex;align-items:center;justify-content:center;font-size:7pt;font-weight:900;line-height:1">'+(i+1)+'</span></div>';
-  }).join('');
-  var legend=markers.map(function(m,i){
-    var e=(fireAllEquip||[]).find(function(x){return x.id===m.equipment_id;})||{};
-    var st=fireLayoutMarkerStatus(e);
-    var next=e.next_service_date?new Date(e.next_service_date).toLocaleDateString('en-GB'):'-';
-    var ext=fireExtinguisherTypeFromNotes(e.notes);
-    return '<tr><td>'+(i+1)+'</td><td>'+escH(e.description||fireEquipTypeLabel(e.equipment_type)||'Fire equipment')+'</td><td>'+escH(fireEquipTypeLabel(e.equipment_type))+'</td><td>'+escH(ext||'-')+'</td><td>'+escH(e.location||'-')+'</td><td>'+escH(next)+'</td><td><span style="display:inline-block;border-radius:12px;padding:2px 7px;background:'+st.color+';color:#fff;font-weight:700;font-size:7.5pt">'+st.label+'</span></td></tr>';
-  }).join('');
-  return '<link rel="stylesheet" href="/auris-print-fire-layout.css">'
-    +'<div class="report-page">'
-    +aurisHeader('Fire Equipment Layout Plan',title,fireLayoutState.id||'DRAFT')
-    +(img?'<div class="fire-print-map"><img src="'+escH(img)+'" alt="Fire equipment layout"/>'+markerHtml+'</div>':'<div style="padding:30px;text-align:center;color:#6b7280;border:1px dashed #d1d5db">No layout image uploaded.</div>')
-    +'<div class="rpt-section"><div class="rpt-section-title">Equipment Legend</div><table><thead><tr><th style="width:32px">No.</th><th>Equipment</th><th>Type</th><th>Extinguisher agent</th><th>Location</th><th>Next service</th><th>Status</th></tr></thead><tbody>'
-    +(legend||'<tr><td colspan="7" style="text-align:center;color:#6b7280">No equipment positioned on this layout.</td></tr>')
-    +'</tbody></table></div>'
-    +aurisFooter('Fire Equipment Layout Plan')
-    +'</div>';
-}
-function firePrintLayoutPlan(){
-  if(!(fireLayoutState.image_url||fireLayoutState.image)){toast('Upload or open a layout plan before printing',false);return;}
-  aurisPrint(fireLayoutPrintHtml(),'Fire Layout - '+((document.getElementById('fire-layout-title')?.value||fireLayoutState.title||'Plan')));
-}
-async function firePrintLayoutPlanById(id){
-  var plan=(fireLayoutPlans||[]).find(function(p){return p.id===id;});
-  if(!plan){toast('Layout plan not found',false);return;}
-  var previous=fireLayoutState;
-  fireLayoutState=fireLayoutNormalise(plan);
-  await fireLoadCustomSymbols();
-  if(!(fireLayoutState.image_url||fireLayoutState.image)){toast('This layout has no uploaded plan image to print',false);fireLayoutState=previous;return;}
-  aurisPrint(fireLayoutPrintHtml(),'Fire Layout - '+(fireLayoutState.title||'Plan'));
-  fireLayoutState=previous;
-}
-async function fireUploadLayout(input){
-  var file=input?.files?.[0];if(!file)return;
-  if(!file.type.startsWith('image/')){toast('Please upload an image layout plan such as PNG or JPG',false);return;}
-  if(file.size>5*1024*1024){toast('Please compress the plan image below 5 MB',false);return;}
-  var cid=fireLayoutCompanyId();
-  var ext=(file.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'')||'png';
-  var path=cid+'/fire-layout-'+Date.now()+'.'+ext;
-  try{
-    var r=await fetch(SB+'/storage/v1/object/layouts/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Authorization':'Bearer '+tok,'apikey':KEY,'Content-Type':file.type,'x-upsert':'true'},body:file});
-    if(!r.ok){var t='';try{t=await r.text();}catch(_){}throw new Error(t||'Storage upload failed');}
-    fireLayoutState.image_path=path;
-    fireLayoutState.image_url=SB+'/storage/v1/object/public/layouts/'+path.split('/').map(encodeURIComponent).join('/');
-    fireLayoutState.image=fireLayoutState.image_url;
-    var saved=await fireSaveLayoutState();fireRenderLayout();toast(saved?'Shared layout plan uploaded':'Layout plan kept as local draft',saved);
-  }catch(e){
-    var reader=new FileReader();
-    reader.onload=async function(){
-      fireLayoutState.image=reader.result;
-      fireLayoutState.image_url=reader.result;
-      fireLayoutState.image_path=null;
-      var saved=await fireSaveLayoutState();
-      fireRenderLayout();
-      toast(isSA()
-        ? 'Layout upload could not sync to shared storage, so it was kept as a local draft. Check the layouts bucket / SQL setup.'
-        : 'Layout plan kept as a local draft on this device. Ask SEPHS admin to enable shared layout storage.',
-        false);
-    };
-    reader.readAsDataURL(file);
-  }
-}
-function fireNewLayoutPlan(){if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'fire','layout')){toast('You do not have access to this section',false);return;}
-
-  fireLayoutCreatingNew=true;
-  fireLayoutEditorOpen=true;
-  fireLayoutState=fireLayoutEmptyState();
-  fireLayoutSelectedMarkerId=null;
-  fireLayoutMoveMarkerId=null;
-  try{localStorage.removeItem(fireLayoutLocalKey()+'_selected');}catch(_){}
-  var st=document.getElementById('fire-layout-sync-status');if(st)st.innerHTML='<span style="color:var(--text2)">New plan not saved yet.</span>';
-  fireRenderLayout();
-}
-function fireBackToLayoutList(){
-  fireLayoutEditorOpen=false;
-  fireLayoutCreatingNew=false;
-  fireLayoutSelectedMarkerId=null;
-  fireLayoutMoveMarkerId=null;
-  fireRenderLayout();
-}
-async function fireSelectLayoutPlan(id){
-  fireLayoutCreatingNew=!id;
-  fireLayoutEditorOpen=!!id||fireLayoutCreatingNew;
-  if(!id){fireLayoutState=fireLayoutEmptyState();fireLayoutSelectedMarkerId=null;}
-  var sel=document.getElementById('fire-layout-plan-select');if(sel)sel.value=id||'';
-  if(id)localStorage.setItem(fireLayoutLocalKey()+'_selected',id);
-  else localStorage.removeItem(fireLayoutLocalKey()+'_selected');
-  await fireRenderLayout();
-}
-async function fireSaveLayoutPlan(){
-  await fireSaveLayoutState();
-  fireLayoutCreatingNew=false;
-  fireLayoutEditorOpen=false;
-  fireLayoutSelectedMarkerId=null;
-  fireLayoutMoveMarkerId=null;
-  await fireLoadLayoutState();
-  await fireRenderLayout();
-  toast('Layout plan saved and listed');
-}
-async function fireDeleteLayoutPlan(id){
-  if(!id)return;
-  if(!(await appConfirmAction({title:'Delete layout plan',message:'Delete this saved fire layout plan?',detail:'This removes the plan image reference and positioned markers from the layout register. Fire equipment records remain in the equipment tab.',confirmText:'Delete plan',cancelText:'Cancel',variant:'danger'})))return;
-  try{
-    if(id==='local'){
-      localStorage.removeItem(fireLayoutLocalKey());
-      localStorage.removeItem(fireLayoutLocalKey()+'_selected');
-    }else{
-      await api('/fire_layouts?id=eq.'+id,{m:'DELETE',p:'return=minimal'});
-      if(localStorage.getItem(fireLayoutLocalKey()+'_selected')===id)localStorage.removeItem(fireLayoutLocalKey()+'_selected');
-    }
-    fireLayoutEditorOpen=false;fireLayoutCreatingNew=false;fireLayoutState=fireLayoutEmptyState();
-    await fireLoadLayoutState();await fireRenderLayout();toast('Layout plan deleted');
-  }catch(e){toast(actionErrorMessage('Delete layout plan','Fire Certificates',e.message),false);}
-}
-async function fireAddLayoutMarker(ev){
-  if(!(fireLayoutState.image_url||fireLayoutState.image)){toast('Upload a layout plan first',false);return;}
-  var rect=ev.currentTarget.getBoundingClientRect();
-  var x=Math.max(0,Math.min(100,((ev.clientX-rect.left)/rect.width)*100));
-  var y=Math.max(0,Math.min(100,((ev.clientY-rect.top)/rect.height)*100));
-  if(fireLayoutMoveMarkerId){
-    var moveMarker=(fireLayoutState.markers||[]).find(function(m){return m.id===fireLayoutMoveMarkerId;});
-    if(moveMarker){
-      moveMarker.x=Number(x.toFixed(2));moveMarker.y=Number(y.toFixed(2));
-      fireLayoutMoveMarkerId=null;
-      await fireSaveLayoutState();fireRenderLayoutMarkers();fireRenderLayoutLegend();fireSelectLayoutMarker(moveMarker.id);toast('Marker moved');
-      return;
-    }
-    fireLayoutMoveMarkerId=null;
-  }
-  var equipId=document.getElementById('fire-layout-equipment-select')?.value||'';
-  if(!equipId){toast('Select equipment to place on the plan',false);return;}
-  var createdFromMap=false;
-  if(equipId.indexOf('quick:')===0){
-    try{
-      var created=await fireCreateLayoutEquipment(equipId.slice(6),x,y);
-      if(!created||!created.id){toast('Could not create fire equipment record',false);return;}
-      equipId=created.id;
-      createdFromMap=true;
-      var sel=document.getElementById('fire-layout-equipment-select');
-      if(sel)sel.value=equipId;
-      toast('Fire equipment created');
-    }catch(e){
-      toast(actionErrorMessage('Create fire equipment','Fire Certificates',e.message),false);
-      return;
-    }
-  }
-  var existing=(fireLayoutState.markers||[]).find(function(m){return m.equipment_id===equipId;});
-  if(existing){existing.x=Number(x.toFixed(2));existing.y=Number(y.toFixed(2));}
-  else fireLayoutState.markers.push({id:'m'+Date.now(),equipment_id:equipId,x:Number(x.toFixed(2)),y:Number(y.toFixed(2))});
-  await fireSaveLayoutState();fireRenderLayoutMarkers();fireRenderLayoutLegend();fireSelectLayoutMarker(existing?existing.id:fireLayoutState.markers[fireLayoutState.markers.length-1].id);
-  if(createdFromMap){
-    toast('Complete the equipment details, service dates and type.');
-    fireShowEquipForm(equipId);
-  }
-}
-function fireSelectLayoutMarker(id){
-  fireLayoutSelectedMarkerId=id;
-  fireLayoutMoveMarkerId=null;
-  var m=(fireLayoutState.markers||[]).find(function(x){return x.id===id;});
-  fireRenderLayoutMarkers();fireRenderLayoutDetails(m);fireRenderLayoutLegend();
-}
-function fireStartMoveLayoutMarker(){
-  if(!fireLayoutSelectedMarkerId){toast('Select a marker first',false);return;}
-  fireLayoutMoveMarkerId=fireLayoutSelectedMarkerId;
-  var st=document.getElementById('fire-layout-sync-status');
-  if(st)st.innerHTML='<span style="color:var(--blue);font-weight:700">Move mode:</span> click the new position on the plan.';
-  toast('Click the new position on the plan');
-}
-function fireRenderLayoutDetails(marker){
-  var el=document.getElementById('fire-layout-details');if(!el)return;
-  if(!marker){el.innerHTML='<div style="color:var(--text2);font-size:13px">Click an item on the plan to view its service details and linked HSE records for that area.</div>';return;}
-  var e=(fireAllEquip||[]).find(function(x){return x.id===marker.equipment_id;})||{};
-  var next=e.next_service_date?new Date(e.next_service_date).toLocaleDateString('en-GB'):'--';
-  var last=e.last_service_date?new Date(e.last_service_date).toLocaleDateString('en-GB'):'--';
-  var overdue=e.next_service_date&&new Date(e.next_service_date)<new Date();
-  var ext=fireExtinguisherTypeFromNotes(e.notes);
-  var area=fireLayoutAreaName(e,marker);
-  el.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="min-width:38px;height:38px;border-radius:999px;background:#1D9E75;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900">'+fireEquipIconHtml(e.equipment_type)+'</div><div><div style="font-weight:800">'+escH(e.description||fireEquipTypeLabel(e.equipment_type)||'Fire equipment')+'</div><div style="font-size:12px;color:var(--text2)">'+escH(e.location||'No location recorded')+'</div></div></div>'
-    +'<table style="width:100%;font-size:12px;border-collapse:collapse"><tbody>'
-    +'<tr><td style="padding:6px;color:var(--text2)">Type</td><td style="padding:6px;font-weight:700">'+escH(fireEquipTypeLabel(e.equipment_type))+'</td></tr>'
-    +(e.equipment_type==='fire_extinguisher'?'<tr><td style="padding:6px;color:var(--text2)">Extinguisher agent</td><td style="padding:6px;font-weight:700">'+escH(ext||'--')+'</td></tr>':'')
-    +'<tr><td style="padding:6px;color:var(--text2)">Serial / tag</td><td style="padding:6px;font-family:monospace">'+escH(e.serial_number||'--')+'</td></tr>'
-    +'<tr><td style="padding:6px;color:var(--text2)">Last service</td><td style="padding:6px">'+last+'</td></tr>'
-    +'<tr><td style="padding:6px;color:var(--text2)">Next service</td><td style="padding:6px;font-weight:800;color:'+(overdue?'var(--red)':'var(--green)')+'">'+next+(overdue?' overdue':'')+'</td></tr>'
-    +'<tr><td style="padding:6px;color:var(--text2)">Status</td><td style="padding:6px">'+fireEquipStatusBadge(e.status)+'</td></tr>'
-    +'</tbody></table><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-sm" data-auris-generated-onclick="g0376"><i class="ti ti-arrows-move"></i>Move marker</button><button class="btn btn-sm" data-auris-runtime-onclick="r0135" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([e.id||'']))+'"><i class="ti ti-edit"></i>Edit equipment</button><button class="btn btn-sm" style="color:var(--red)" data-auris-generated-onclick="g0377"><i class="ti ti-trash"></i>Remove marker</button></div>'
-    +'<div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px"><div style="font-weight:900;font-size:13px;margin-bottom:6px"><i class="ti ti-map-search"></i> Area HSE records</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">Matching records for: <b>'+escH(area||'this location')+'</b></div><div id="fire-layout-area-records"><div style="font-size:12px;color:var(--text2)">Loading linked records...</div></div></div>';
-  fireLoadAreaRecords(area);
-}
-function fireLayoutAreaName(e,marker){
-  var vals=[e.location,e.description,e.premises,e.site,e.area,marker&&marker.area,marker&&marker.label].filter(Boolean).map(String);
-  return (vals[0]||'').trim();
-}
-function fireAreaMatch(row,term){
-  if(!term)return false;
-  term=String(term).toLowerCase();
-  var vals=[row.location,row.site,row.area,row.department,row.title,row.description,row.activity,row.site_location,row.work_location,row.premises,row.process_use,row.source_ref,row.event_ref,row.reference_no,row.ra_ref,row.permit_ref,row.chemical_ref].filter(Boolean).join(' ').toLowerCase();
-  return vals.indexOf(term)!==-1||term.split(/\s+/).some(function(t){return t.length>3&&vals.indexOf(t)!==-1;});
-}
-function fireRecordLabel(row,keys){
-  for(var i=0;i<keys.length;i++){if(row&&row[keys[i]])return row[keys[i]];}
-  return displayRecordRef(row,['reference_no','event_ref','incident_number','ra_ref','permit_ref','chemical_ref','source_ref'],'Record');
-}
-function fireRecordDate(row){
-  var d=row.event_date||row.inspection_date||row.assessment_date||row.created_at||row.updated_at||row.review_date;
-  if(!d)return '--';
-  try{return new Date(d).toLocaleDateString('en-GB');}catch(_){return String(d).slice(0,10);}
-}
-async function fireAreaApi(path){try{return await api(path);}catch(e){console.warn('Area records:',e.message);return [];}}
-async function fireLoadAreaRecords(area){
-  var el=document.getElementById('fire-layout-area-records');if(!el)return;
-  if(!area){el.innerHTML='<div style="font-size:12px;color:var(--text2)">No location recorded for this marker. Add a location in the equipment record to link site records.</div>';return;}
-  var rows=await Promise.all([
-    fireAreaApi('/events?select=id,event_ref,event_type,event_date,severity,status,location,description'+cf()+'&order=event_date.desc,created_at.desc&limit=80'),
-    fireAreaApi('/inspections?select=id,reference_no,inspection_type,inspection_date,status,site,location,overall_observations,negative_observations'+cf()+'&order=inspection_date.desc,created_at.desc&limit=80'),
-    fireAreaApi('/risk_assessments?select=id,ra_ref,title,activity,status,overall_risk_level,site,location,department,created_at'+cf()+'&order=created_at.desc&limit=80'),
-    fireAreaApi('/permit_to_work?select=id,permit_ref,work_description,location,status,created_at'+cf()+'&order=created_at.desc&limit=80'),
-    fireAreaApi('/chemical_register?select=id,chemical_ref,product_name,risk_level,status,location,department,process_use'+cf()+'&order=product_name.asc&limit=80'),
-    fireAreaApi('/action_tracker?select=id,title,source_ref,status,priority,due_date,target_date,location,department,created_at'+cf()+'&order=created_at.desc&limit=80')
-  ]);
-  var sections=[
-    {name:'Incidents',icon:'ti-alert-triangle',rows:rows[0],keys:['event_ref','event_type','description'],meta:function(r){return [r.severity,r.status,fireRecordDate(r)].filter(Boolean).join(' - ');}},
-    {name:'Inspections',icon:'ti-clipboard-check',rows:rows[1],keys:['reference_no','inspection_type','site'],meta:function(r){return [r.status,fireRecordDate(r)].filter(Boolean).join(' - ');}},
-    {name:'Risk assessments',icon:'ti-shield-check',rows:rows[2],keys:['ra_ref','title','activity'],meta:function(r){return [r.overall_risk_level,r.status].filter(Boolean).join(' - ');}},
-    {name:'Permits',icon:'ti-key',rows:rows[3],keys:['permit_ref','work_description'],meta:function(r){return [r.status,fireRecordDate(r)].filter(Boolean).join(' - ');}},
-    {name:'Chemicals',icon:'ti-flask',rows:rows[4],keys:['chemical_ref','product_name'],meta:function(r){return [r.risk_level,r.status].filter(Boolean).join(' - ');}},
-    {name:'Actions',icon:'ti-list-check',rows:rows[5],keys:['title','source_ref'],meta:function(r){return [r.priority,r.status,r.due_date||r.target_date].filter(Boolean).join(' - ');}}
-  ].map(function(s){s.rows=(s.rows||[]).filter(function(r){return fireAreaMatch(r,area);}).slice(0,6);return s;});
-  var total=sections.reduce(function(n,s){return n+s.rows.length;},0);
-  if(!total){el.innerHTML='<div style="font-size:12px;color:var(--text2);padding:8px;border:1px dashed var(--border);border-radius:8px">No linked HSE records found for this area yet. Records will appear when their site/location text matches this marker location.</div>';return;}
-  el.innerHTML=sections.filter(function(s){return s.rows.length;}).map(function(s){
-    return '<div style="margin-bottom:10px"><div style="font-size:12px;font-weight:900;margin-bottom:5px"><i class="ti '+s.icon+'"></i> '+escH(s.name)+' <span class="badge badge-grey">'+s.rows.length+'</span></div>'
-      +s.rows.map(function(r){return '<div style="padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:#fff;margin-bottom:5px"><div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escH(fireRecordLabel(r,s.keys))+'</div><div style="font-size:11px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escH(s.meta(r)||'--')+'</div></div>';}).join('')
-      +'</div>';
-  }).join('');
-}
-async function fireRemoveLayoutMarker(){
-  if(!fireLayoutSelectedMarkerId)return;
-  fireLayoutState.markers=(fireLayoutState.markers||[]).filter(function(m){return m.id!==fireLayoutSelectedMarkerId;});
-  fireLayoutSelectedMarkerId=null;fireLayoutMoveMarkerId=null;await fireSaveLayoutState();fireRenderLayoutMarkers();fireRenderLayoutDetails(null);fireRenderLayoutLegend();
-}
-async function fireClearLayout(){
-  if(!(await appConfirmAction({title:'Clear layout plan',message:'Remove the uploaded layout and all positioned fire equipment markers?',confirmText:'Clear layout',cancelText:'Keep layout',variant:'danger'})))return;
-  fireLayoutState=Object.assign(fireLayoutEmptyState(),{id:fireLayoutState.id});await fireSaveLayoutState();fireRenderLayout();
-}
+// Fire layout functions are loaded by fireEnsureRecords().
 async function fireRenderDashboard() {
   var el = document.getElementById('fire-overview-content');
   if (!el) return;
@@ -42557,13 +41966,13 @@ function fireShowCertForm(id) {
 }
 
 async function fireSaveCert() {
-  try{fireAssertEditor();}catch(error){toast(error.message,false);return;}
+  var editor;try{editor=fireAssertCertificateEditor();if(editor.busy)return false;if(editor.uncertain)throw Error('The last save was not confirmed. Reopen exact history before retrying.');}catch(error){toast(error.message,false);return false;}
   var premises = document.getElementById('fc-premises').value.trim();
   var expiry   = document.getElementById('fc-expiry-date').value;
   if (!premises) { toast('Premises name is required', false); return; }
   if (!expiry)   { toast('Expiry date is required', false); return; }
 
-  var cid = fireRecordContext.companyId;
+  var cid = editor.ticket.context.companyId;
   var body = {
     company_id:          cid,
     cert_number:         document.getElementById('fc-number').value.trim()||null,
@@ -42587,44 +41996,26 @@ async function fireSaveCert() {
     updated_at:          new Date().toISOString()
   };
 
-  try {
-    if (fireEditCertId) {
-      await api('/fire_certificates?id=eq.'+fireEditCertId+'&company_id=eq.'+encodeURIComponent(fireRecordContext.companyId), {m:'PATCH', p:'return=minimal', b:body});
-      toast('Certificate updated');
-    } else {
-      body.created_by = prof.id;
-      body.created_at = new Date().toISOString();
-      await api('/fire_certificates', {m:'POST', p:'return=minimal', b:body});
-      toast('Certificate added');
-    }
-    document.getElementById('fire-cert-modal').style.display = 'none';
-    await fireLoadAll();
-    fireRenderCerts();
-  } catch(e) { toast(actionErrorMessage('Save fire certificate','Fire Certificates',e.message), false); }
+  var savedId=editor.id,company=editor.ticket.context.companyId;body.company_id=company;editor.operationAction=savedId?'edit':'create';editor.busy=true;var saveControls=Array.from(document.querySelectorAll('#fire-cert-modal input,#fire-cert-modal select,#fire-cert-modal textarea,#fire-cert-modal button')).filter(function(node){return node.getAttribute('data-auris-onclick')!=='h1253';}).map(function(node){var prior=node.disabled;node.disabled=true;return [node,prior];});function releaseControls(){saveControls.forEach(function(pair){if(pair[0].isConnected)pair[0].disabled=pair[1]||!!editor.uncertain&&pair[0].getAttribute('data-auris-onclick')==='h1256';});}
+  try{
+    fireAssertCertificateEditor(editor);editor.uncertain=true;
+    var rows;if(savedId)rows=await api('/fire_certificates?id=eq.'+encodeURIComponent(savedId)+'&company_id=eq.'+encodeURIComponent(company),{m:'PATCH',p:'return=representation',b:body});else{body.created_by=editor.ticket.context.userId;body.created_at=new Date().toISOString();rows=await api('/fire_certificates',{m:'POST',p:'return=representation',b:body});}
+    fireAssertCertificateEditor(editor);if(!Array.isArray(rows)||rows.length!==1||!rows[0].id||String(rows[0].company_id)!==company||savedId&&String(rows[0].id)!==String(savedId))throw Error('The exact certificate save was not confirmed. Entries are retained.');editor.uncertain=false;fireEditCertId=String(rows[0].id);editor.id=fireEditCertId;fireAllCerts=(fireAllCerts||[]).filter(function(row){return String(row.id)!==fireEditCertId&&String(row.company_id)===company;}).concat(rows[0]);
+    if(!await fireLoadAll(editor.ticket))throw Error('Certificate saved, but its register could not reload. Its confirmed ID is retained.');fireAssertCertificateEditor(editor);fireRenderCerts();releaseControls();toast(savedId?'Certificate updated':'Certificate added');fireEndCertificateEditor(editor);document.getElementById('fire-cert-modal').style.display='none';return rows[0];
+  }catch(error){try{fireAssertCertificateEditor(editor);toast(actionErrorMessage('Save fire certificate','Fire Certificates',error.message),false);}catch(_){}return false;}finally{try{fireAssertCertificateEditor(editor);releaseControls();}catch(_){}editor.busy=false;editor.operationAction=null;}
 }
 
 async function fireDeleteCert(id) {
-  try {
-    var rows=await api('/fire_certificates?id=eq.'+id+'&select=status,notes');
-    var current=rows?.[0]||{};
-    if(String(current.status||'').toLowerCase()!=='archived'||!ohIsArchivedText(current.notes)){
-      var ok=await appConfirm({title:'Archive fire certificate',message:'Archive this fire certificate instead of deleting it?',detail:'Fire certificates are compliance evidence and should remain traceable for renewals, audits and authority checks.',confirmText:'Archive certificate',cancelText:'Keep certificate',danger:true});
-      if(!ok)return;
-      await api('/fire_certificates?id=eq.'+id, {m:'PATCH', p:'return=minimal', b:{status:'archived',notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()}});
-      toast('Certificate archived');
-      await fireLoadAll();
-      fireRenderCerts();
-      return;
-    }
-    if(!(await appConfirmDelete('archived fire certificate','Permanent deletion should be used only for duplicate/test certificates.')))return;
-    await api('/fire_certificates?id=eq.'+id, {m:'DELETE', p:'return=minimal'});
-    toast('Certificate deleted');
-    await fireLoadAll();
-    fireRenderCerts();
-  } catch(e) { toast(actionErrorMessage('Delete fire certificate','Fire Certificates',e.message), false); }
+  var operation;try{
+    operation=fireBeginRecordMutation("certs",id);fireAssertRecordMutation(operation,'view');var company=operation.ticket.context.companyId,rows=await api('/fire_certificates?select=id,company_id,status,notes,updated_at&id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+'&limit=2');fireAssertRecordMutation(operation,'view');
+    if(!Array.isArray(rows)||rows.length!==1||String(rows[0].id)!==operation.id||String(rows[0].company_id)!==company)throw Error('The exact Fire record is unavailable. No change was made.');var current=rows[0],permanent=String(current.status||'').toLowerCase()==="archived"&&ohIsArchivedText(current.notes),action=permanent?'delete':'edit';fireAssertRecordMutation(operation,action);
+    var confirmed=permanent?await appConfirmDelete("archived fire certificate","Permanent deletion should be used only for duplicate/test certificates."):await appConfirm({title:"Archive fire certificate",message:"Archive this fire certificate instead of deleting it?",detail:"Certificate and renewal history should remain available as compliance evidence.",confirmText:"Archive certificate",cancelText:"Keep certificate",danger:true});fireAssertRecordMutation(operation,action);if(!confirmed)return false;
+    var query='/fire_certificates?id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+(current.updated_at?'&updated_at=eq.'+encodeURIComponent(current.updated_at):'&updated_at=is.null'),body=permanent?null:{status:"archived",notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()};
+    var saved=await api(query,permanent?{m:'DELETE',p:'return=representation'}:{m:'PATCH',p:'return=representation',b:body});fireAssertRecordMutation(operation,action);
+    if(!Array.isArray(saved)||saved.length!==1||String(saved[0].id)!==operation.id||String(saved[0].company_id)!==company||!permanent&&(saved[0].status!==body.status||saved[0].notes!==body.notes))throw Error('The exact Fire record change was not confirmed. Reopen saved history before retrying.');
+    if(!await fireLoadAll(operation.ticket))throw Error('The record change was confirmed, but its register is unavailable. Reopen the intended section.');fireAssertRecordMutation(operation,action);fireRenderCerts();toast(permanent?"Certificate deleted":"Certificate archived");return true;
+  }catch(error){try{if(operation)fireAssertRecordMutation(operation,'view');toast(actionErrorMessage('Change Fire record','Fire Certificates',error.message),false);}catch(_){}return false;}finally{if(operation)fireFinishRecordMutation(operation);}
 }
-
-// -- Inspection Form -----------------------------------------------
 function fireShowInspForm(id) {
   fireEditInspId = id;
   var modal = document.getElementById('fire-insp-modal');
@@ -42685,11 +42076,12 @@ function fireAddFindingRow() {
 }
 
 async function fireSaveInsp() {
+  var editor;try{editor=fireAssertLinkedEditor('inspection');if(editor.busy)return false;if(editor.uncertain)throw Error('The last save was not confirmed. Reopen exact history before retrying.');}catch(error){toast(error.message,false);return false;}
   var date = document.getElementById('fi-date').value;
   if (!date) { toast('Inspection date is required', false); return; }
   if(document.getElementById('fi-result').value==='pending'&&document.getElementById('fi-status').value==='closed'){toast('Select an inspection result before closing.',false);return;}
   for(var finding of document.querySelectorAll('#fire-findings-rows > div')){if(finding.querySelector('.fi-finding-action')?.value?.trim()&&(!finding.querySelector('.fi-finding-owner')?.value?.trim()||!finding.querySelector('.fi-finding-due')?.value)){toast('Give each finding action an owner and deadline.',false);return;}}
-  var cid = (isSA() && sephsCompanyContext) ? sephsCompanyContext : prof.company_id;
+  var cid = editor.ticket.context.companyId;
   var certId = document.getElementById('fi-cert-id').value || null;
 
   var body = {
@@ -42707,68 +42099,26 @@ async function fireSaveInsp() {
     updated_at:         new Date().toISOString()
   };
 
-  try {
-    var inspId;
-    if (fireEditInspId) {
-      await api('/fire_inspections?id=eq.'+fireEditInspId, {m:'PATCH', p:'return=minimal', b:body});
-      inspId = fireEditInspId;
-      toast('Inspection updated');
-    } else {
-      body.created_by = prof.id;
-      body.created_at = new Date().toISOString();
-      var res = await api('/fire_inspections', {m:'POST', p:'return=representation', b:body});
-      inspId = res && res[0] ? res[0].id : null;
-      if (!inspId) throw new Error('The saved inspection could not be reopened.');
-      fireEditInspId = inspId;
-    }
-    // Save findings rows
-    if (inspId) {
-      var rows = document.querySelectorAll('#fire-findings-rows > div');
-      for (var r = 0; r < rows.length; r++) {
-        var text = rows[r].querySelector('.fi-finding-text')?.value?.trim();
-        var sev  = rows[r].querySelector('.fi-finding-sev')?.value;
-        var act  = rows[r].querySelector('.fi-finding-action')?.value?.trim();
-        var owner= rows[r].querySelector('.fi-finding-owner')?.value?.trim();
-        var due  = rows[r].querySelector('.fi-finding-due')?.value;
-        if (text && rows[r].dataset.saved !== '1') {
-          await api('/fire_inspection_findings', {m:'POST', p:'return=minimal', b:{
-            inspection_id: inspId, company_id: cid,
-            finding: text, severity: sev, action_required: act||null,responsible_person:owner||null,due_date:due||null,
-            created_at: new Date().toISOString()
-          }});
-          rows[r].dataset.saved = '1';
-        }
-      }
-    }
-    document.getElementById('fire-insp-modal').style.display = 'none';
-    await fireLoadAll();
-    fireRenderInsp();
-    toast('Inspection and findings saved');
-  } catch(e) { toast(actionErrorMessage('Save fire inspection','Fire Certificates',e.message), false); }
+  var savedId=editor.id,findings=Array.from(document.querySelectorAll('#fire-findings-rows > div')).filter(function(node){return node.dataset.saved!=='1'&&node.querySelector('.fi-finding-text')?.value?.trim();}).map(function(node){var owner=node.querySelector('.fi-finding-owner')?.value?.trim(),due=node.querySelector('.fi-finding-due')?.value;return {node:node,body:{company_id:cid,finding:node.querySelector('.fi-finding-text').value.trim(),severity:node.querySelector('.fi-finding-sev')?.value,action_required:node.querySelector('.fi-finding-action')?.value?.trim()||null,responsible_person:owner||null,due_date:due||null,created_at:new Date().toISOString()}};});editor.operationAction=savedId?'edit':'create';fireSetLinkedEditorBusy('inspection',editor,true);
+  try{
+    fireAssertLinkedEditor('inspection',editor);var rows;editor.uncertain=true;if(savedId)rows=await api('/fire_inspections?id=eq.'+encodeURIComponent(savedId)+'&company_id=eq.'+encodeURIComponent(cid),{m:'PATCH',p:'return=representation',b:body});else{body.created_by=editor.ticket.context.userId;body.created_at=new Date().toISOString();rows=await api('/fire_inspections',{m:'POST',p:'return=representation',b:body});}
+    fireAssertLinkedEditor('inspection',editor);if(!Array.isArray(rows)||rows.length!==1||!rows[0].id||String(rows[0].company_id)!==cid||savedId&&String(rows[0].id)!==String(savedId))throw Error('The exact inspection save was not confirmed. Entries are retained.');editor.uncertain=false;fireEditInspId=String(rows[0].id);editor.id=fireEditInspId;fireAllInsp=(fireAllInsp||[]).filter(function(row){return String(row.id)!==fireEditInspId&&String(row.company_id)===cid;}).concat(rows[0]);
+    for(var finding of findings){fireAssertLinkedEditor('inspection',editor);finding.body.inspection_id=editor.id;editor.uncertain=true;var saved=await api('/fire_inspection_findings',{m:'POST',p:'return=representation',b:finding.body});fireAssertLinkedEditor('inspection',editor);if(!Array.isArray(saved)||saved.length!==1||!saved[0].id||String(saved[0].company_id)!==cid||String(saved[0].inspection_id)!==editor.id||saved[0].finding!==finding.body.finding||finding.body.action_required&&!saved[0].action_id)throw Error('A finding save was not confirmed. Saved findings and the parent ID are retained; reopen history before retrying.');editor.uncertain=false;if(finding.node.isConnected)finding.node.dataset.saved='1';}
+    if(!await fireLoadAll(editor.ticket))throw Error('Inspection saved, but its register could not reload. Its confirmed ID is retained.');fireAssertLinkedEditor('inspection',editor);if(fireCurrentTab==='inspections')fireRenderInsp();toast('Inspection and findings saved');fireEndLinkedEditor('inspection',editor);return rows[0];
+  }catch(error){try{fireAssertLinkedEditor('inspection',editor);toast(actionErrorMessage('Save fire inspection','Fire Certificates',error.message),false);}catch(_){}return false;}finally{try{fireAssertLinkedEditor('inspection',editor);fireSetLinkedEditorBusy('inspection',editor,false);}catch(_){}editor.busy=false;editor.operationAction=null;}
 }
 
 async function fireDeleteInsp(id) {
-  try {
-    var rows=await api('/fire_inspections?id=eq.'+id+'&select=status,findings');
-    var current=rows?.[0]||{};
-    if(String(current.status||'').toLowerCase()!=='closed'||!ohIsArchivedText(current.findings)){
-      var ok=await appConfirm({title:'Close fire inspection',message:'Close/archive this fire inspection instead of deleting it?',detail:'Fire inspection history supports statutory compliance and trend review.',confirmText:'Close inspection',cancelText:'Keep inspection',danger:true});
-      if(!ok)return;
-      await api('/fire_inspections?id=eq.'+id, {m:'PATCH', p:'return=minimal', b:{status:'closed',findings:ohArchivedText(current.findings),updated_at:new Date().toISOString()}});
-      toast('Inspection closed/archived');
-      await fireLoadAll();
-      fireRenderInsp();
-      return;
-    }
-    if(!(await appConfirmDelete('closed fire inspection','Permanent deletion should be used only for duplicate/test inspection records.')))return;
-    await api('/fire_inspections?id=eq.'+id, {m:'DELETE', p:'return=minimal'});
-    toast('Inspection deleted');
-    await fireLoadAll();
-    fireRenderInsp();
-  } catch(e) { toast(actionErrorMessage('Delete fire inspection','Fire Certificates',e.message), false); }
+  var operation;try{
+    operation=fireBeginRecordMutation("inspections",id);fireAssertRecordMutation(operation,'view');var company=operation.ticket.context.companyId,rows=await api('/fire_inspections?select=id,company_id,status,notes,updated_at&id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+'&limit=2');fireAssertRecordMutation(operation,'view');
+    if(!Array.isArray(rows)||rows.length!==1||String(rows[0].id)!==operation.id||String(rows[0].company_id)!==company)throw Error('The exact Fire record is unavailable. No change was made.');var current=rows[0],permanent=String(current.status||'').toLowerCase()==="closed"&&ohIsArchivedText(current.notes),action=permanent?'delete':'edit';fireAssertRecordMutation(operation,action);
+    var confirmed=permanent?await appConfirmDelete("closed fire inspection","Permanent deletion should be used only for duplicate/test inspection records."):await appConfirm({title:"Close and archive fire inspection",message:"Close and archive this fire inspection instead of deleting it?",detail:"Inspection findings and corrective-action history should remain available as audit evidence.",confirmText:"Archive inspection",cancelText:"Keep inspection",danger:true});fireAssertRecordMutation(operation,action);if(!confirmed)return false;
+    var query='/fire_inspections?id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+(current.updated_at?'&updated_at=eq.'+encodeURIComponent(current.updated_at):'&updated_at=is.null'),body=permanent?null:{status:"closed",notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()};
+    var saved=await api(query,permanent?{m:'DELETE',p:'return=representation'}:{m:'PATCH',p:'return=representation',b:body});fireAssertRecordMutation(operation,action);
+    if(!Array.isArray(saved)||saved.length!==1||String(saved[0].id)!==operation.id||String(saved[0].company_id)!==company||!permanent&&(saved[0].status!==body.status||saved[0].notes!==body.notes))throw Error('The exact Fire record change was not confirmed. Reopen saved history before retrying.');
+    if(!await fireLoadAll(operation.ticket))throw Error('The record change was confirmed, but its register is unavailable. Reopen the intended section.');fireAssertRecordMutation(operation,action);fireRenderInsp();toast(permanent?"Inspection deleted":"Inspection closed and archived");return true;
+  }catch(error){try{if(operation)fireAssertRecordMutation(operation,'view');toast(actionErrorMessage('Change Fire record','Fire Certificates',error.message),false);}catch(_){}return false;}finally{if(operation)fireFinishRecordMutation(operation);}
 }
-
-// -- Equipment Form ------------------------------------------------
 function fireEnsureEquipTypeOption(type,label){
   var sel=document.getElementById('fe-type');
   if(!sel||!type)return;
@@ -42830,12 +42180,13 @@ function fireShowEquipForm(id) {
 }
 
 async function fireSaveEquip() {
+  var editor;try{editor=fireAssertLinkedEditor('equipment');if(editor.busy)return false;if(editor.uncertain)throw Error('The last save was not confirmed. Reopen exact history before retrying.');}catch(error){toast(error.message,false);return false;}
   var type = document.getElementById('fe-type').value;
   var loc  = document.getElementById('fe-location').value.trim();
   if (!type) { toast('Equipment type is required', false); return; }
   if (!loc)  { toast('Location is required', false); return; }
 
-  var cid = (isSA() && sephsCompanyContext) ? sephsCompanyContext : prof.company_id;
+  var cid = editor.ticket.context.companyId;
   var rawNotes = document.getElementById('fe-notes').value.trim();
   var extAgent = document.getElementById('fe-ext-agent')?.value||'';
   var cleanNotes = fireNotesWithoutExtType(rawNotes);
@@ -42858,45 +42209,26 @@ async function fireSaveEquip() {
     updated_at:       new Date().toISOString()
   };
 
-  try {
-    if (fireEditEquipId) {
-      delete body.last_service_date;delete body.next_service_date;
-      await api('/fire_equipment?id=eq.'+fireEditEquipId, {m:'PATCH', p:'return=minimal', b:body});
-      toast('Equipment updated');
-    } else {
-      body.created_at = new Date().toISOString();
-      await api('/fire_equipment', {m:'POST', p:'return=minimal', b:body});
-      toast('Equipment added');
-    }
-    document.getElementById('fire-equip-modal').style.display = 'none';
-    await fireLoadAll();
-    if(fireCurrentTab==='layout')await fireRenderLayout();
-    else fireRenderEquip();
-  } catch(e) { toast(actionErrorMessage('Save fire equipment','Fire Certificates',e.message), false); }
+  var savedId=editor.id;editor.operationAction=savedId?'edit':'create';fireSetLinkedEditorBusy('equipment',editor,true);
+  try{
+    fireAssertLinkedEditor('equipment',editor);var rows;editor.uncertain=true;
+    if(savedId){delete body.last_service_date;delete body.next_service_date;rows=await api('/fire_equipment?id=eq.'+encodeURIComponent(savedId)+'&company_id=eq.'+encodeURIComponent(cid),{m:'PATCH',p:'return=representation',b:body});}else{body.created_by=editor.ticket.context.userId;body.created_at=new Date().toISOString();rows=await api('/fire_equipment',{m:'POST',p:'return=representation',b:body});}
+    fireAssertLinkedEditor('equipment',editor);if(!Array.isArray(rows)||rows.length!==1||!rows[0].id||String(rows[0].company_id)!==cid||savedId&&String(rows[0].id)!==String(savedId))throw Error('The exact equipment save was not confirmed. Entries are retained.');editor.uncertain=false;fireEditEquipId=String(rows[0].id);editor.id=fireEditEquipId;fireAllEquip=(fireAllEquip||[]).filter(function(row){return String(row.id)!==fireEditEquipId&&String(row.company_id)===cid;}).concat(rows[0]);
+    if(!await fireLoadAll(editor.ticket))throw Error('Equipment saved, but its register could not reload. Its confirmed ID is retained.');fireAssertLinkedEditor('equipment',editor);if(fireCurrentTab==='equipment')fireRenderEquip();toast(savedId?'Equipment updated':'Equipment added');fireEndLinkedEditor('equipment',editor);return rows[0];
+  }catch(error){try{fireAssertLinkedEditor('equipment',editor);toast(actionErrorMessage('Save fire equipment','Fire Certificates',error.message),false);}catch(_){}return false;}finally{try{fireAssertLinkedEditor('equipment',editor);fireSetLinkedEditorBusy('equipment',editor,false);}catch(_){}editor.busy=false;editor.operationAction=null;}
 }
 
 async function fireDeleteEquip(id) {
-  try {
-    var rows=await api('/fire_equipment?id=eq.'+id+'&select=status,notes');
-    var current=rows?.[0]||{};
-    if(String(current.status||'').toLowerCase()!=='out_of_service'||!ohIsArchivedText(current.notes)){
-      var ok=await appConfirm({title:'Take fire equipment out of service',message:'Take this fire equipment out of service instead of deleting it?',detail:'Equipment servicing and replacement history should remain available for inspection evidence.',confirmText:'Out of service',cancelText:'Keep equipment',danger:true});
-      if(!ok)return;
-      await api('/fire_equipment?id=eq.'+id, {m:'PATCH', p:'return=minimal', b:{status:'out_of_service',notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()}});
-      toast('Equipment marked out of service');
-      await fireLoadAll();
-      fireRenderEquip();
-      return;
-    }
-    if(!(await appConfirmDelete('out-of-service fire equipment','Permanent deletion should be used only for duplicate/test equipment records.')))return;
-    await api('/fire_equipment?id=eq.'+id, {m:'DELETE', p:'return=minimal'});
-    toast('Equipment deleted');
-    await fireLoadAll();
-    fireRenderEquip();
-  } catch(e) { toast(actionErrorMessage('Delete fire equipment','Fire Certificates',e.message), false); }
+  var operation;try{
+    operation=fireBeginRecordMutation("equipment",id);fireAssertRecordMutation(operation,'view');var company=operation.ticket.context.companyId,rows=await api('/fire_equipment?select=id,company_id,status,notes,updated_at&id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+'&limit=2');fireAssertRecordMutation(operation,'view');
+    if(!Array.isArray(rows)||rows.length!==1||String(rows[0].id)!==operation.id||String(rows[0].company_id)!==company)throw Error('The exact Fire record is unavailable. No change was made.');var current=rows[0],permanent=String(current.status||'').toLowerCase()==="out_of_service"&&ohIsArchivedText(current.notes),action=permanent?'delete':'edit';fireAssertRecordMutation(operation,action);
+    var confirmed=permanent?await appConfirmDelete("out-of-service fire equipment","Permanent deletion should be used only for duplicate/test equipment records."):await appConfirm({title:"Take fire equipment out of service",message:"Take this fire equipment out of service instead of deleting it?",detail:"Equipment servicing and replacement history should remain available for inspection evidence.",confirmText:"Out of service",cancelText:"Keep equipment",danger:true});fireAssertRecordMutation(operation,action);if(!confirmed)return false;
+    var query='/fire_equipment?id=eq.'+encodeURIComponent(operation.id)+'&company_id=eq.'+encodeURIComponent(company)+(current.updated_at?'&updated_at=eq.'+encodeURIComponent(current.updated_at):'&updated_at=is.null'),body=permanent?null:{status:"out_of_service",notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()};
+    var saved=await api(query,permanent?{m:'DELETE',p:'return=representation'}:{m:'PATCH',p:'return=representation',b:body});fireAssertRecordMutation(operation,action);
+    if(!Array.isArray(saved)||saved.length!==1||String(saved[0].id)!==operation.id||String(saved[0].company_id)!==company||!permanent&&(saved[0].status!==body.status||saved[0].notes!==body.notes))throw Error('The exact Fire record change was not confirmed. Reopen saved history before retrying.');
+    if(!await fireLoadAll(operation.ticket))throw Error('The record change was confirmed, but its register is unavailable. Reopen the intended section.');fireAssertRecordMutation(operation,action);fireRenderEquip();toast(permanent?"Equipment deleted":"Equipment marked out of service");return true;
+  }catch(error){try{if(operation)fireAssertRecordMutation(operation,'view');toast(actionErrorMessage('Change Fire record','Fire Certificates',error.message),false);}catch(_){}return false;}finally{if(operation)fireFinishRecordMutation(operation);}
 }
-
-// -- PDF Report ----------------------------------------------------
 function firePrintReport() {
   var expSoon  = fireAllCerts.filter(function(c){ return fireValidity(c)==='Expiring soon'; });
   var expired  = fireAllCerts.filter(function(c){ return fireValidity(c)==='Expired'; });
@@ -42917,7 +42249,7 @@ function firePrintReport() {
   function statusText(v){return cell(String(v||'-').replace(/_/g,' '));}
   var certRows=(fireAllCerts||[]).map(function(c){
     var validity=fireValidity(c),bg=validity==='Expired'?'#FEE2E2':validity==='Expiring soon'?'#FEF3C7':'';
-    return row([cell(c.premises_name),cell(c.cert_number),cell(fireCertTypeLabel(c.cert_type)),fireSafeDate(c.issue_date),fireSafeDate(c.expiry_date),cell(c.renewal_submitted?'Yes':'No'),cell(validity)],bg);
+    return row([cell(c.premises_name),cell(c.cert_number),cell(fireCertTypeLabel(c.cert_type)),fireSafeDate(c.issue_date),fireSafeDate(c.expiry_date),cell(window.AurisFireStatus?AurisFireStatus.describe(c).renewal:c.renewal_submitted||c.status==='pending_renewal'?'Submitted / pending':'Not submitted'),cell(validity)],bg);
   });
   var equipRows=(fireAllEquip||[]).map(function(e){
     var svc=fireServiceStatusForEquip(e);

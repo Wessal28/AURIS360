@@ -466,6 +466,16 @@
       "order": 93,
       "file": "20261212020000_chemical_sds_conflict_response.sql",
       "sha256": "125602e9cf4851501f334d769182b132af868093995ef49651568a66a3576972"
+    },
+    {
+      "order": 94,
+      "file": "20261212030000_fire_reference_scope_repair.sql",
+      "sha256": "bf460069d2c167411e0426279cd6ef5c3c51c18f53ae74fdd74cd314237e133f"
+    },
+    {
+      "order": 95,
+      "file": "20261212040000_fire_followup_workflow_repair.sql",
+      "sha256": "0330bbef018581a578fd67e6e8c9ba82744124d30a966480d2f9e2670a261c1b"
     }
   ]
 }
