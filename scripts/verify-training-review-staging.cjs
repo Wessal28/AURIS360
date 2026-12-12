@@ -88,7 +88,7 @@ async function verify(options = {}) {
     actor.company = profile.company_id; actor.role = profile.role; return actor;
   }
   async function rest(actor, resource, method = 'GET', body) {
-    return request(`${settings.db}/rest/v1/${resource}`, { method, headers: actor.headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, 'Training REST fixture operation');
+    return request(`${settings.db}/rest/v1/${resource}`, { method, headers: actor.headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, 'Training '+method+' '+resource.split('?')[0]+' fixture operation');
   }
   async function read(actor, table, id) { return one(await rest(actor, `${table}?select=*&id=eq.${encodeURIComponent(id)}&company_id=eq.${actor.company}`)); }
   async function create(actor, table, body, markerField, markerValue) {

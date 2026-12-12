@@ -17,9 +17,9 @@ class Element {
     this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.style = {}; this.attributes = {}; this.listeners = {}; this._text = ''; this.value = ''; this.hidden = false;
     this.classList = { contains: name => (this.className || '').split(/\s+/).includes(name), add: (...names) => { this.className = [...new Set((this.className || '').split(/\s+/).filter(Boolean).concat(names))].join(' '); }, remove: name => { this.className = (this.className || '').split(/\s+/).filter(value => value !== name).join(' '); }, toggle: (name, force) => { const next = force === undefined ? !this.classList.contains(name) : force; this.classList[next ? 'add' : 'remove'](name); return next; } };
   }
-  appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
+  appendChild(child) { child.remove(); child.parentElement = this; this.children.push(child); return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
-  before(child) { const parent = this.parentElement; child.parentElement = parent; parent.children.splice(parent.children.indexOf(this), 0, child); }
+  before(child) { const parent = this.parentElement; child.remove(); child.parentElement = parent; parent.children.splice(parent.children.indexOf(this), 0, child); }
   remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(node => node !== this); this.parentElement = null; }
   get textContent() { return this._text + this.children.map(node => node.textContent).join(''); }
   set textContent(value) { this._text = String(value); this.children.forEach(node => { node.parentElement = null; }); this.children = []; }
@@ -30,7 +30,7 @@ class Element {
     const tag = selector.match(/^[a-z][\w-]*/i); if (tag && this.tagName !== tag[0].toUpperCase()) return false;
     const id = selector.match(/#([\w-]+)/); if (id && this.id !== id[1]) return false;
     for (const name of selector.matchAll(/\.([\w-]+)/g)) if (!this.classList.contains(name[1])) return false;
-    for (const attr of selector.matchAll(/\[([\w-]+)(?:(\*?=)"([^"]*)")?\]/g)) { const value = this.getAttribute(attr[1]); if (value === null || attr[2] === '=' && value !== attr[3] || attr[2] === '*=' && !value.includes(attr[3])) return false; }
+    for (const attr of selector.matchAll(/\[([\w-]+)(?:([*$]?=)"([^"]*)")?\]/g)) { const value = this.getAttribute(attr[1]); if (value === null || attr[2] === '=' && value !== attr[3] || attr[2] === '*=' && !value.includes(attr[3]) || attr[2] === '$=' && !value.endsWith(attr[3])) return false; }
     return true;
   }
   querySelectorAll(selector) {
@@ -41,7 +41,7 @@ class Element {
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   get isConnected() { return this === this.document.body || Boolean(this.parentElement?.isConnected); }
-  getClientRects() { for (let node = this; node; node = node.parentElement) if (node.hidden || node.style.display === 'none') return []; return this.isConnected ? [{}] : []; }
+  getClientRects() { for (let node = this; node; node = node.parentElement) { if (node.hidden || node.style.display === 'none') return []; if (node.tagName === 'DETAILS' && !node.open && node !== this) { let inSummary = false; for (let child = this; child && child !== node; child = child.parentElement) if (child.tagName === 'SUMMARY' && child.parentElement === node) inSummary = true; if (!inSummary) return []; } } return this.isConnected ? [{}] : []; }
   focus(options) { this.document.activeElement = this; this.document.focusCalls.push({ node: this, options }); }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   dispatchEvent(event) { this.document.events.push({ node: this, type: event.type }); for (const fn of this.listeners[event.type] || []) fn({ ...event, target: this }); return true; }
@@ -66,26 +66,31 @@ function runtime(options = {}) {
   const type = add('select', 'tp-filter-type', page); type.value = 'external';
   const status = add('select', 'tp-filter-status', page); status.value = 'planned';
   add('div', 'tp-table', page);
-  const forms = {};
-  for (const id of ['tp-form', 'tf-form', 'ind-form', 'auth-form', 'elc-form']) { forms[id] = add('form', id, page); forms[id].style.display = 'none'; }
+  const forms = {}, formParts = {};
+  for (const id of ['tp-form', 'tf-form', 'ind-form', 'auth-form', 'elc-form', 'ele-form']) {
+    const form = forms[id] = add('form', id, page), header = add('header', '', form), save = add('button', id.replace('-form', '-save-btn'), header), destructive = add('button', id.replace('-form', '-del-btn'), header);
+    form.style.display = 'none'; save.textContent = 'Save'; destructive.textContent = 'Delete'; destructive.style.display = 'none'; destructive.addEventListener('click', () => baseCalls.push(['originalDelete', id]));
+    formParts[id] = { header, save, destructive };
+  }
   const row = add('button', 'origin-row', page); row.dataset.viewRow = 'saved-row'; row.dataset.viewAction = 'open';
   const other = add('button', 'current-row', page); other.dataset.viewRow = 'new-row'; other.dataset.viewAction = 'open';
   row.focus(); main.scrollTop = 240;
   const scope = { URL, Object, Event: class { constructor(type, options) { this.type = type; Object.assign(this, options); } }, Date, document, console, setTimeout, clearTimeout, requestAnimationFrame: fn => { frames.push(fn); }, prof: { id: 'user-a', company_id: 'company-a' }, ccid: () => identity.company, activeRole: () => identity.role, trainYear: 2026, L: {}, authAllData: [{ id: 'certificate-a', company_id: 'company-a', reference: 'SAVED-AUTHORITY' }], location: { href: options.url || 'https://example.test/?goto=training&trainingView=' + state.tab }, history: { state: { retained: true }, replaceState(value, _unused, url) { assert.equal(value.retained, true); scope.location.href = new URL(url, scope.location.href).href; routeCalls.push(scope.location.href); } }, toast: message => notices.push(message), AurisUserAccess: { currentProfile: () => scope.prof, sectionAllowed: (profile, module, section) => { policyCalls.push({ profile, module, section }); return !denied.has(section); } }, AurisModuleHeader: { refresh: () => headers.push(state.tab) }, AurisNavigationTrail: { sectionChange: module => baseCalls.push(['sectionChange', module]) }, AurisTrainingReportState: () => ({ tab: state.tab, company: identity.company }), lcuSwitch: tab => { switches.push(tab); state.tab = tab; return tab; }, loadTraining: async () => { baseCalls.push(['load']); if (options.load) await options.load.promise; }, tpLoad: () => baseCalls.push(['tpLoad']) };
   for (const [kind, prefix] of [['plan', 'tp'], ['record', 'tf']]) {
-    for (const name of [prefix + 'New', prefix + 'Open']) scope[name] = (...args) => { baseCalls.push([name, ...args]); forms[prefix + '-form'].style.display = 'block'; return name; };
+    for (const name of [prefix + 'New', prefix + 'Open']) scope[name] = (...args) => { baseCalls.push([name, ...args]); forms[prefix + '-form'].style.display = 'block'; formParts[prefix + '-form'].destructive.style.display = name.endsWith('New') ? 'none' : 'inline-flex'; return name; };
     scope[prefix + 'Back'] = () => { forms[prefix + '-form'].style.display = 'none'; const pending = deferred(); backs.push({ kind, ...pending }); return pending.promise; };
   }
   scope.lcuNewExternal = () => { scope.lcuSwitch('sessions'); return scope.tpNew(); };
   scope.lcuOpenPlan = id => { scope.lcuSwitch('sessions'); return scope.tpOpen(id); };
-  scope.authOpen = id => { baseCalls.push(['authOpen', id]); return 'opened-certificate'; };
-  scope.authNew = () => { baseCalls.push(['authNew', forms['auth-form'].querySelector('.training-record-assurance')]); return 'new-certificate'; };
+  scope.authOpen = id => { baseCalls.push(['authOpen', id]); forms['auth-form'].style.display = 'block'; formParts['auth-form'].destructive.style.display = 'inline-flex'; return 'opened-certificate'; };
+  scope.authNew = () => { baseCalls.push(['authNew', forms['auth-form'].querySelector('.training-record-assurance')]); forms['auth-form'].style.display = 'block'; formParts['auth-form'].destructive.style.display = 'none'; return 'new-certificate'; };
+  for (const prefix of ['ind', 'elc', 'ele']) for (const mode of ['New', 'Edit']) scope[prefix + mode] = (...args) => { baseCalls.push([prefix + mode, ...args]); forms[prefix + '-form'].style.display = 'block'; formParts[prefix + '-form'].destructive.style.display = mode === 'New' ? 'none' : 'inline-flex'; return prefix + mode; };
   scope.eleRenderWatchSummary = () => 'watch-summary';
   scope.TrainingWorkflow = { appendAssurance: (host, kind, record) => { host.querySelector('.training-record-assurance')?.remove(); const section = add('div', '', host, 'training-record-assurance'); section.textContent = kind + ' ' + record.reference; } };
   scope.window = scope; vm.createContext(scope); vm.runInContext(workspace, scope);
   function flush() { while (frames.length) frames.shift()(); }
   function event(type, detail) { for (const fn of listeners[type] || []) fn({ detail }); }
-  return { scope, document, add, page, main, tabs, toolbar, moduleReport, report, primary, duplicates, custom, forms, search, type, status, row, other, identity, denied, state, switches, notices, policyCalls, headers, backs, baseCalls, frames, routeCalls, flush, event };
+  return { scope, document, add, page, main, tabs, toolbar, moduleReport, report, primary, duplicates, custom, forms, formParts, search, type, status, row, other, identity, denied, state, switches, notices, policyCalls, headers, backs, baseCalls, frames, routeCalls, flush, event };
 }
 
 test('invalid or prototype-like training routes cannot invoke a section and valid deep links retain exact record parameters', async () => {
@@ -130,7 +135,7 @@ test('a stale initial load cannot apply a previous account/company/role deep lin
 for (const [prefix, kind] of [['tp', 'plan'], ['tf', 'record']]) {
   test(`${prefix}Back restores the captured origin after its real reload promise resolves, including filters, scroll and replacement row focus`, async () => {
     const r = runtime({ tab: kind === 'plan' ? 'external' : 'records' }), origin = r.scope.AurisTrainingRoute.captureOrigin();
-    r.scope.lcuSwitch('sessions'); r.scope[prefix + 'New'](); r.scope.AurisTrainingRoute.setOrigin(kind, origin);
+    r.scope.lcuSwitch('sessions'); r.scope[prefix + 'New'](); r.flush(); r.scope.AurisTrainingRoute.setOrigin(kind, origin);
     r.search.value = 'Edited while reviewing'; r.type.value = 'internal'; r.status.value = 'completed'; r.main.scrollTop = 12; r.other.focus(); r.row.remove();
     const replacement = r.add('button', '', r.page); replacement.dataset.viewRow = 'saved-row'; replacement.dataset.viewAction = 'open';
     const back = r.scope[prefix + 'Back'](); assert.equal(back, r.backs[0].promise); assert.equal(r.frames.length, 0); assert.equal(r.main.scrollTop, 12);
@@ -153,7 +158,7 @@ for (const [prefix, kind] of [['tp', 'plan'], ['tf', 'record']]) {
 
   test(`queued ${prefix}Back animation frame cannot steal scroll or focus after a later section, company or role change`, async () => {
     for (const change of ['section', 'company', 'role', 'user', 'inactive']) {
-      const r = runtime({ tab: 'external' }); r.scope[prefix + 'New'](); r.main.scrollTop = 11; r.other.focus();
+      const r = runtime({ tab: 'external' }); r.scope[prefix + 'New'](); r.flush(); r.main.scrollTop = 11; r.other.focus();
       const back = r.scope[prefix + 'Back'](); r.backs[0].resolve(); await back; assert.equal(r.frames.length, 1);
       if (change === 'section') r.scope.lcuSwitch('records'); else if (change === 'inactive') r.page.classList.remove('active'); else if (change === 'user') r.scope.prof.id = 'user-b'; else r.identity[change] = change + '-b';
       r.main.scrollTop = 777; r.other.focus(); const routes = r.routeCalls.length, focusCalls = r.document.focusCalls.length; r.flush();
@@ -183,6 +188,27 @@ test('authNew removes previous saved authority assurance before invoking the ori
   const previous = r.forms['auth-form'].querySelector('.training-record-assurance'); assert.ok(previous.textContent.includes('SAVED-AUTHORITY'));
   assert.equal(r.scope.authNew(), 'new-certificate'); assert.equal(previous.isConnected, false); assert.equal(r.forms['auth-form'].querySelector('.training-record-assurance'), null); assert.deepEqual(r.baseCalls.at(-1), ['authNew', null]);
   r.scope.authNew(); assert.equal(r.forms['auth-form'].querySelector('.training-record-assurance'), null);
+});
+
+test('real form decorators move the original destructive button away from Save and reveal its menu only while editing', () => {
+  const routes = [['tp-form', 'tpNew', 'tpOpen'], ['tf-form', 'tfNew', 'tfOpen'], ['auth-form', 'authNew', 'authOpen'], ['ind-form', 'indNew', 'indEdit'], ['elc-form', 'elcNew', 'elcEdit'], ['ele-form', 'eleNew', 'eleEdit']];
+  for (const [id, create, edit] of routes) {
+    const r = runtime(), form = r.forms[id], { header, save, destructive } = r.formParts[id];
+    const note = r.add('div', id + '-assurance-note', form, 'training-record-assurance'); note.textContent = 'Saved evidence information';
+    assert.equal(save.matches('[id$="-del-btn"]'), false); assert.equal(note.matches('[id$="-del-btn"]'), false); assert.equal(destructive.matches('[id$="-del-btn"]'), true);
+    assert.equal(header.querySelector('[id$="-del-btn"]'), destructive);
+    r.scope[create]();
+    const menu = form.querySelector('.training-record-actions'); assert.equal(menu.tagName, 'DETAILS', id); assert.equal(menu.querySelector('summary').textContent, 'More record actions');
+    assert.equal(menu.hidden, true, 'New records have no destructive menu: ' + id); assert.equal(menu.getClientRects().length, 0);
+    assert.equal(destructive.parentElement, menu); assert.equal(header.querySelector('[id$="-del-btn"]'), null); assert.equal(save.parentElement, header); assert.equal(header.children.includes(destructive), false);
+    assert.equal(form.all().filter(node => node === destructive).length, 1, 'Moving a native button cannot leave a duplicate in its old header');
+    r.scope[edit]('certificate-a');
+    assert.equal(form.querySelector('.training-record-actions'), menu, 'The same menu is reused across modes'); assert.equal(menu.hidden, false); assert.equal(menu.getClientRects().length, 1);
+    assert.equal(destructive.getClientRects().length, 0, 'The destructive action remains inside collapsed disclosure'); menu.open = true; assert.equal(destructive.getClientRects().length, 1);
+    destructive.dispatchEvent({ type: 'click' }); assert.deepEqual(r.baseCalls.at(-1), ['originalDelete', id], 'Moving preserves the original governed event handler');
+    r.scope[create](); assert.equal(menu.hidden, true, 'Returning to a new record hides previously visible destructive actions'); assert.equal(destructive.style.display, 'none');
+    r.scope.AurisTrainingRoute.sync('sessions'); assert.equal(form.querySelectorAll('.training-record-actions').length, 1); assert.equal(form.all().filter(node => node === destructive).length, 1); assert.equal(header.querySelector('button'), save);
+  }
 });
 
 test('repeated section sync keeps one reachable create/report command and correct selected navigation', () => {
