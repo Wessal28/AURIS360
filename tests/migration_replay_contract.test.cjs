@@ -10,7 +10,7 @@ const replay = path.join(root, 'scripts', 'replay-migrations.cjs');
 const expectations = JSON.parse(fs.readFileSync(path.join(root, 'supabase', 'migrations', 'replay-expectations.json'), 'utf8'));
 
 test('reviewed migration inventory includes current controls, training matrix settings and the risk approval guard', () => {
-  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1219, routines: 273 });
+  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1220, routines: 275 });
 });
 
 function run(databaseUrl) {
@@ -32,6 +32,17 @@ test('migration replay verifies exact meeting-action identity and retained closu
   assert.match(source,/20261129010000_meeting_action_link_identity\.sql/);
   assert.match(source,/'tests', 'sql', 'meeting_action_link_identity\.sql'/);
   assert.match(fs.readFileSync(path.join(root,'tests/sql/meeting_action_link_identity.sql'),'utf8'),/rollback;/i);
+});
+
+test('migration replay executes the Audits rollback fixture before its independent-session identity proof',()=>{
+  const source=fs.readFileSync(replay,'utf8');
+  const fixture=fs.readFileSync(path.join(root,'tests/sql/audits_inspections_review.sql'),'utf8');
+  const portable=source.indexOf("'audits_inspections_review.sql'");
+  const concurrency=source.indexOf("'scripts/verify-audits-action-concurrency.cjs'");
+  assert.ok(portable>source.indexOf("'tools_equipment_review.sql'"));
+  assert.ok(concurrency>portable);
+  assert.match(fixture,/rollback;\s*[\s\S]*audits_inspections_review_staging_rollback_verification/i);
+  assert.match(fixture,/verified_with_fictional_independent_CI_actor/);
 });
 
 test('migration replay runs the exact risk command fixture after inventory and restores its CI caller compatibility',()=>{

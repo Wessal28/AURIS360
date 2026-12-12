@@ -148,7 +148,8 @@ async function verifyProduction(options, evidence) {
   const lazyAssets = new Map([
     ['incident-management-upgrade.js', { moduleKey: 'events', requiredVersion: 'incident-ui-20261128-1' }],
     ['incident-record-reports.js', { moduleKey: 'events', requiredVersion: 'record-views-20261128-1' }],
-    ['inspection-print-reports.js', { moduleKey: 'inspection', requiredVersion: 'record-views-20261128-1' }],
+    ['inspection-print-reports.js', { moduleKey: 'inspection', requiredVersion: 'audits-review-20261212-1' }],
+    ['auris-audit-records.js', { moduleKey: 'inspection', requiredVersion: 'audits-review-20261212-1' }],
     ['tools-equipment-upgrade.js', { moduleKey: 'tools', requiredVersion: 'tools-review-20261212-1' }],
     ['tools-print-reports.js', { moduleKey: 'tools', requiredVersion: 'tools-review-20261212-1' }]
   ]);
@@ -188,6 +189,8 @@ async function verifyProduction(options, evidence) {
     ['auris-module-extraction.js', ["version:'1.0.0'", 'prepare:prepare', 'isolateFailure:isolateFailure']],
     ['tools-equipment-upgrade.js', ['AurisToolsWorkflow', 'teuReadinessSummary']],
     ['tools-print-reports.js', ['AurisToolsPrint', 'data-tools-report-summary']],
+    ['auris-audit-records.js', ['AurisAuditRecords','beginIntent:beginIntent','assertView:assertView','beginEditor:beginEditor','syncWorkspace:syncWorkspace']],
+    ['auris-audit-records.css', ['#page-inspection','#audit-register-list','audit-review-filters']],
     ['auris-emergency-records.js', ['emEqOpenRecordRequest','emEqAssertEditor']],
     ['auris-chemical-records.js', ['chemOpenRecordRequest','chemAssertEditor']],
     ['chemical-review-status.js', ['AurisChemicalStatus', 'provenance:provenance', 'evidence:evidence']],
@@ -206,6 +209,7 @@ async function verifyProduction(options, evidence) {
     ['auris-ppe-records.js', ['AurisPpeRecords', 'ppeBeginEditor', 'ppeAssertEditor']],
     ['ppe-review-workspace.css', ['#page-ppe', 'ppe-stock-dialog', 'ppe-filter-sheet']],
     ['module-print-catalogue.js', ['AurisPrintCatalogue', 'scopeHeading', 'data-ppe-report-summary']],
+    ['operational-print-catalogue.js', ['AurisPrintCatalogue', 'inspection', 'prestart']],
     ['auris-atex-records.js', ['atexOpenRecordRequest','atexAssertEditor']],
     ['auris-atex-records.css', ['atex-record-dialog']],
     ['auris-fleet-records.js', ['fleetOpenLinkedRecord','fleetAssertEditor']],
@@ -252,6 +256,7 @@ async function verifyProduction(options, evidence) {
     evidence.checking_asset = fileName;
     const lazy = lazyAssets.get(fileName);
     const url = lazy ? deployedLazyAssetUrl({ registrySource: assetSources.get('auris-module-registry.js'), extractionSource: assetSources.get('auris-module-extraction.js'), base, fileName, ...lazy }) : fileName === 'sw.js' ? new URL('/sw.js', base).href : deployedAssetUrl(shell.text, base, fileName);
+    if (['auris-work-schedule-workspace.js', 'module-print-catalogue.js', 'operational-print-catalogue.js'].includes(fileName) && !new URL(url).search.includes('audits-review-20261212-1')) fail(`${fileName} is missing its Audits release version in the production shell.`);
     const result = await requestAsset(url, fileName);
     if (result.text.length < 100) fail(`${fileName} was returned without usable application code.`);
     requireMarkers(result.text, fileName, markers);

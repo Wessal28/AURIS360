@@ -72,7 +72,9 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.equal(result.status, 'passed');
   assert.equal(result.stage, 'complete');
   assert.equal(result.deployed_release_sha, releaseSha);
-  assert.equal(result.assets.length, 93);
+  assert.equal(result.assets.length, 96);
+  for(const file of ['auris-audit-records.js','auris-audit-records.css','module-print-catalogue.js','operational-print-catalogue.js']) assert.ok(response.requests.includes('/'+file));
+  for(const file of ['auris-work-schedule-workspace.js','auris-audit-records.js','inspection-print-reports.js','module-print-catalogue.js','operational-print-catalogue.js']) assert.equal(response.requestUrls.find(url=>url.pathname==='/'+file).search.includes('audits-review-20261212-1'),true);
   assert.ok(response.requests.includes('/tools-equipment-upgrade.js'));
   assert.ok(response.requests.includes('/tools-print-reports.js'));
   const extractionIndex=response.requests.indexOf('/auris-module-extraction.js');
@@ -126,6 +128,17 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.ok(response.requests.includes('/kpi-definition-editor.js'));
   assert.equal(JSON.parse(fs.readFileSync(report, 'utf8')).status, 'passed');
   assert.doesNotMatch(fs.readFileSync(report, 'utf8'), /do-not-retain-runtime-key/);
+});
+
+test('Audits shared report checks reject a stale published URL before fetching the asset',async(t)=>{
+  for(const file of ['auris-work-schedule-workspace.js','module-print-catalogue.js','operational-print-catalogue.js']){
+    const original=read('index.html'),escaped=file.replace(/\./g,'\\.'),html=original.replace(new RegExp('(href="'+escaped+'[^"\\n]*)'+'&audits-review-20261212-1'), '$1');
+    assert.notEqual(html,original,'Only the shared report URL marker is removed');
+    const response=fixture({html}),report=evidenceFile(t);
+    await assert.rejects(main({env:productionEnv,fetchImpl:response.fetchImpl,logger:quiet,args:['--report',report]}),/missing its Audits release version/);
+    assert.equal(JSON.parse(fs.readFileSync(report,'utf8')).checking_asset,file);
+    assert.ok(!response.requests.includes('/'+file),'No stale shared asset fallback');
+  }
 });
 
 test('public smoke never treats an anonymous guard response as installed or invokes the protected database',async()=>{

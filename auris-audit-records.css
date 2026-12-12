@@ -1,0 +1,112 @@
+/* Audits-only presentation; shared final mobile stylesheet remains last. */
+#page-inspection,#page-inspection :is(.card,.form3group,[id$="-view"]){box-sizing:border-box;min-width:0;max-width:100%}
+#page-inspection :is(input,select,textarea){box-sizing:border-box;min-width:0;max-width:100%}
+#page-inspection [hidden]{display:none!important}
+#page-inspection .audit-review-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
+#page-inspection .audit-review-filters label{display:grid;gap:5px;min-width:130px;flex:1 1 140px;font-size:12px;font-weight:650}
+#page-inspection .audit-review-filters label:has(#audit-search){flex:2 1 240px}
+#page-inspection #audit-search{display:block!important;width:100%!important}
+#page-inspection .ave-toolbar{align-items:end;gap:8px}
+#page-inspection #audit-register-list .ave-table-wrap{min-width:0;max-width:100%;overflow:auto}
+#page-inspection #audit-register-list table{min-width:0!important;width:100%;table-layout:fixed}
+#page-inspection #audit-register-list :is(th,td){min-width:0;padding:10px!important;white-space:normal;word-break:normal;overflow-wrap:break-word;vertical-align:top}
+#page-inspection #audit-register-list [data-view-field="reference"]{width:21%}
+#page-inspection #audit-register-list [data-view-field="title"]{width:23%}
+#page-inspection #audit-register-list [data-view-field="inspection_date"]{width:110px;white-space:nowrap}
+#page-inspection #audit-register-list [data-view-field="score"]{width:65px}
+#page-inspection #audit-register-list :is(th:last-child,td:last-child){width:145px!important;min-width:145px!important;position:sticky;right:0;background:var(--card,#fff);z-index:2}
+#page-inspection .audit-reference-context{display:block;margin-top:6px;font-size:12px;line-height:1.4;font-weight:400;color:#496358}
+#page-inspection .ave-actions{display:flex;align-items:start;flex-wrap:wrap;gap:6px}
+#page-inspection .ave-icon-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:60px!important;min-height:40px!important;padding:8px!important;white-space:nowrap!important}
+#page-inspection .audit-row-more{position:relative}
+#page-inspection .audit-row-more>summary{box-sizing:border-box;cursor:pointer;list-style:none;border:1px solid #c5d8cf;border-radius:7px;padding:10px;min-height:40px;min-width:62px;font-size:12px;font-weight:650;background:#fff}
+#page-inspection .audit-row-more[open]{z-index:8}
+#page-inspection .audit-row-more[open]>[data-view-action]{display:flex;width:100%;margin-top:5px}
+#page-inspection :is(.btn,button),body:has(#page-inspection.active) .inspection-report-overlay .btn{min-height:40px;white-space:normal;word-break:normal}
+#page-inspection :is(#audit-form3view,#ps-form3view){scroll-margin-top:150px;outline-offset:5px}
+#page-inspection.audit-editor-active>:is(.auris-audit-s-0b8cad26ad,.auris-audit-s-0904085f3d),#page-inspection.audit-editor-active #insp-header-btns{display:none!important}
+body:has(#page-inspection.audit-editor-active) #auris-module-print{display:none!important}
+#page-inspection :is(#audit-form3title,#ps-form3title){scroll-margin-top:150px;outline-offset:5px}
+#page-inspection #audit-form3view>.auris-audit-s-fb0b03cf30{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,310px);gap:16px}
+#page-inspection #audit-form3view>.auris-audit-s-fb0b03cf30>div{min-width:0}
+#page-inspection #audit-type-grid{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))!important;max-width:100%}
+#page-inspection .audit-type-btn{min-width:0;box-sizing:border-box;transform:none!important;overflow-wrap:break-word}
+#page-inspection .audit-type-btn{background:#fff!important;border:1px solid #c9dcd2!important;color:#183a2c!important}
+#page-inspection .audit-type-btn>div{color:inherit!important}
+#page-inspection .audit-type-btn[aria-pressed="true"]{background:#e9f7ef!important;border-color:#158461!important;box-shadow:0 0 0 2px #15846126!important}
+#page-inspection #audit-form3banner{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}
+#page-inspection #audit-form3banner{background:#edf7f1!important;color:#183a2c!important;border-bottom:1px solid #c9dcd2}
+#page-inspection #audit-form3banner>div{min-width:0;max-width:100%}
+#page-inspection #audit-form3banner .auris-audit-s-c9dc9b5648{display:flex;gap:8px;flex-wrap:wrap}
+#page-inspection #audit-form3banner .btn{color:#183a2c!important;background:#fff!important;border-color:#bdd4c7!important}
+#page-inspection #audit-form3banner #audit-submit-review-btn{background:#158461!important;border-color:#158461!important;color:#fff!important}
+#page-inspection #audit-template-select{max-width:100%;width:260px}
+#page-inspection #audit-form3view .auris-audit-s-e2c857d54b{min-width:0;max-width:100%;overflow:auto}
+#page-inspection #audit-form3view table{width:100%;min-width:0!important;table-layout:fixed}
+#page-inspection #if-checklist td{min-width:0;white-space:normal;overflow-wrap:break-word;vertical-align:top}
+#page-inspection #if-checklist input[type="text"]{width:100%;min-width:0;box-sizing:border-box}
+#page-inspection #if-checklist :is(td:nth-child(3),td:nth-child(4),td:nth-child(5)){width:45px}
+#page-inspection #if-checklist td:nth-child(6){width:70px}
+#page-inspection #if-checklist :is(input[type="radio"],input[type="checkbox"]){width:22px!important;min-width:22px!important;height:22px!important}
+#page-inspection .audit-date-caption{display:block;font-size:13px;line-height:1.4;margin-top:5px;color:#496358}
+#page-inspection #findings-list .card>div:last-child{flex-wrap:wrap}
+.audit-editor-uncertain{padding:12px;background:#fff1d5;color:#714900;line-height:1.5}
+body:has(#page-inspection.active) .inspection-report-overlay{position:fixed;inset:0;z-index:10040;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55);box-sizing:border-box}
+body:has(#page-inspection.active) .inspection-report-dialog{display:flex;flex-direction:column;width:min(1000px,100%);max-height:92dvh;min-width:0;background:#fff;color:#19352c;border-radius:14px;overflow:hidden;box-shadow:0 24px 64px #0f172a40}
+body:has(#page-inspection.active) .inspection-report-dialog>header{display:flex;align-items:start;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid #d4e0da}
+body:has(#page-inspection.active) .inspection-report-dialog>header>div{min-width:0;display:flex;flex-wrap:wrap;align-items:start;gap:8px}
+body:has(#page-inspection.active) .inspection-report-body{padding:18px 22px;overflow:auto;min-height:0;overflow-wrap:anywhere}
+body:has(#page-inspection.active) .inspection-report-dialog :is(input,select,textarea){box-sizing:border-box;min-width:0;max-width:100%}
+body:has(#page-inspection.active) :is(#app-confirm3modal,#app-prompt-modal){z-index:13050!important}
+#audit-inspection-report .inspection-report-dialog>header>div:first-child{display:block}
+#audit-inspection-report .inspection-report-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+#audit-inspection-report :is(h2,p,dd){overflow-wrap:anywhere}
+#mrp-options [data-audit-report-summary]{padding:10px;border:1px solid #c6ddd2;border-radius:8px;background:#f0f7f3;font-weight:650}
+@media(max-width:1100px){
+ #page-inspection>.auris-audit-s-0b8cad26ad{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ #page-inspection #audit-form3view>.auris-audit-s-fb0b03cf30{grid-template-columns:minmax(0,1fr)}
+ #page-inspection #audit-register-list [data-view-field="site"],#page-inspection #audit-register-list [data-view-field="inspection_date"]{display:none}
+ #page-inspection #audit-register-list [data-view-field="reference"]{width:28%}
+ #page-inspection #audit-register-list [data-view-field="title"]{width:auto}
+}
+@media(max-width:600px){
+ #page-inspection>.auris-audit-s-0b8cad26ad{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #page-inspection :is(.form3row,.form3row3){grid-template-columns:minmax(0,1fr)!important}
+ #page-inspection #audit-register-list .ave-table-wrap{overflow:visible;max-height:none}
+ #page-inspection #audit-register-list :is(table,tbody,tr){display:block;width:100%!important;min-width:0!important;max-width:100%;box-sizing:border-box}
+ #page-inspection #audit-register-list thead{display:none}
+ #page-inspection #audit-register-list tr{padding:10px;border:1px solid #d0e0d7;border-radius:10px;background:#fff;margin-bottom:12px}
+ #page-inspection #audit-register-list td{display:grid;grid-template-columns:105px minmax(0,1fr);gap:8px;box-sizing:border-box;width:100%!important;min-width:0!important;max-width:100%;padding:8px!important;border:0;position:static!important}
+ #page-inspection #audit-register-list td:before{content:attr(data-view-label);font-size:12px;font-weight:650;color:#496358}
+ #page-inspection #audit-register-list :is(td[data-view-field="reference"],td[data-view-field="title"],td:last-child){grid-template-columns:minmax(0,1fr)}
+ #page-inspection #audit-register-list :is(td[data-view-field="site"],td[data-view-field="inspection_date"]){display:none}
+ #page-inspection #audit-type-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #page-inspection #audit-form3view .auris-audit-s-a219ea00cb{flex-wrap:wrap;gap:12px}
+ #page-inspection #audit-form3view table,#page-inspection #if-checklist{display:block;width:100%!important;min-width:0!important;max-width:100%}
+ #page-inspection #audit-form3view table thead{display:none}
+ #page-inspection #if-checklist tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;box-sizing:border-box;width:100%;padding:10px 0;border-bottom:1px solid #d0e0d7}
+ #page-inspection #if-checklist td{display:block;box-sizing:border-box;width:auto!important;min-width:0!important;padding:7px!important;border:0}
+ #page-inspection #if-checklist :is(td:nth-child(1),td:nth-child(2),td:nth-child(6),td:nth-child(7)){grid-column:1/-1}
+ #page-inspection #if-checklist td:not(:nth-child(2)):before{display:block;font-size:12px;font-weight:650;color:#496358;margin-bottom:6px}
+ #page-inspection #if-checklist td:nth-child(1):before{content:"Category"}
+ #page-inspection #if-checklist td:nth-child(3):before{content:"Good"}
+ #page-inspection #if-checklist td:nth-child(4):before{content:"Insufficient"}
+ #page-inspection #if-checklist td:nth-child(5):before{content:"N/A"}
+ #page-inspection #if-checklist td.audit-choice:before{content:none}
+ #page-inspection #if-checklist .audit-choice label{display:flex;flex-direction:column;align-items:start;gap:7px}
+ #page-inspection #if-checklist td:nth-child(6):before{content:"Evidence"}
+ #page-inspection #if-checklist td:nth-child(7):before{content:"Observation / notes"}
+ #page-inspection #if-checklist :is(input[type="text"],textarea){width:100%;min-width:0;box-sizing:border-box}
+ #page-inspection #ps-form3view>.auris-audit-s-5571af1e74{grid-template-columns:minmax(0,1fr)!important}
+ body:has(#page-inspection.active) .inspection-report-overlay{padding:7px}
+ body:has(#page-inspection.active) .inspection-report-dialog{max-height:96dvh}
+ body:has(#page-inspection.active) .inspection-report-dialog>header{padding:14px;flex-wrap:wrap}
+ body:has(#page-inspection.active) .inspection-report-body{padding:14px}
+ body:has(#page-inspection.active) .inspection-report-dialog .form3row{grid-template-columns:minmax(0,1fr)!important}
+ #audit-inspection-report .inspection-report-fields{grid-template-columns:minmax(0,1fr)}
+ #audit-inspection-report .inspection-report-table{min-width:0!important;table-layout:auto}
+ #audit-inspection-report .inspection-report-table :is(tbody,tr){display:block;width:100%;box-sizing:border-box}
+ #audit-inspection-report .inspection-report-table thead{display:none}
+ #audit-inspection-report .inspection-report-table tr{padding:10px;border-bottom:1px solid #d0e0d7}
+ #audit-inspection-report .inspection-report-table :is(th,td){display:block;width:100%!important;box-sizing:border-box;border:0;padding:6px!important}
+}

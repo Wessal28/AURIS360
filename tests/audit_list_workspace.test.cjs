@@ -37,9 +37,27 @@ test('inspection print actions are optional and reject changed sessions and fore
 });
 test('audit register starts with essential columns and leaves optional columns selectable',()=>{
   const r=runtime(),fields=r.api.definition().fields;
-  assert.deepEqual(Array.from(fields.filter(x=>!x.hidden),x=>x.key),['reference','title','type','site','inspection_date','score','status']);
+  assert.deepEqual(Array.from(fields.filter(x=>!x.hidden),x=>x.key),['reference','title','site','inspection_date','score','status']);
   assert.ok(fields.some(x=>x.key==='inspector'&&x.hidden));
-  const html=read('index.html');assert.doesNotMatch(html,/placeholder="Search ref, site, type/);assert.match(html,/type="hidden" id="audit-search"/);
+  assert.equal(r.api.definition().viewLabels.calendar,'Agenda');assert.equal(fields.find(x=>x.key==='inspection_date').dateDisplay,'long');
+});
+test('duplicate display references retain exact identities and distinguish date and location',async()=>{
+  const h=runtime(),opened=[],duplicates=[{...rows[0],id:'first',site:'North workshop',inspection_date:'2026-05-31'},{...rows[0],id:'second',site:'South workshop',inspection_date:'2026-06-01'}];
+  h.api.mount({},duplicates,{openRecord:id=>opened.push(id)});const view=h.mounted();assert.equal(view.data[0].reference,view.data[1].reference);assert.match(view.data[0].reference_context,/31 May 2026.*North workshop/);assert.match(view.data[1].reference_context,/1 Jun 2026.*South workshop/);await view.options.onAction('open',view.data[1]);await view.options.onAction('open',view.data[0]);assert.deepEqual(opened,['second','first']);
+});
+test('calendar dates remain date-only, reject invalid days and distinguish recorded local time',()=>{
+  const h=runtime();assert.equal(h.api.dateText('2026-05-31'),'31 May 2026');assert.equal(h.api.dateText('2026-05-31T23:30:00-11:00'),'31 May 2026');assert.equal(h.api.dateText('2026-02-30'),'Not recorded');assert.equal(h.api.dateText('2024-02-29'),'29 Feb 2024');assert.equal(h.api.localDateTime('2026-05-31','05:20'),'31 May 2026 · 05:20 (recorded local time)');assert.equal(h.api.localDateTime('2026-05-31','25:20'),'31 May 2026 (time not recorded)');
+  const projected=h.api.project([{...rows[0],planned_date:'2026-05-31'}],current,{},new Date(2026,4,31,23,59));assert.equal(projected[0].attention,'Due soon');
+});
+test('completion, N/A, saved score and independent approval stay separate',()=>{
+  const h=runtime(),item={...rows[0],score_good:0,score_insuf:0,review_status:'pending_review',items:[{result:'good'},{result:'na'},{result:''},{result:'legacy'},'unsupported']},data=h.api.project([item],current,{});
+  assert.equal(data[0].score,null);assert.equal(data[0].review,'Pending independent review');assert.equal(data[0].completion,'2 of 5 answered · 1 N/A · 2 unrecognised');assert.equal(h.api.scoreSummary({score_good:4,score_insuf:null}).percent,null);assert.equal(h.api.scoreSummary({score_good:'',score_insuf:2}).percent,null);assert.equal(h.api.findingStatusLabel('in_progress'),'In progress');assert.equal(h.api.findingStatusLabel('accepted'),'Accepted');
+});
+test('effective permission changes invalidate callbacks without an actor or role change',async()=>{
+  const h=runtime();let allowed=true;h.window.AurisUserAccess={allowed:()=>allowed,sectionAllowed:()=>allowed};h.api.mount({},rows,{openRecord:()=>assert.fail('revoked access callback')});const view=h.mounted();allowed=false;await assert.rejects(view.options.onAction('open',view.data[0]),/changed/);
+});
+test('the actual shared engine accepts every declared Audit layout and compound record identity',()=>{
+  const h=runtime();vm.runInNewContext(read('auris-view-engine.js'),h.window);const projected=h.api.project(rows,current,{});for(const mode of ['list','card','board','calendar']){const view=h.window.AurisViewEngine.model(projected,h.api.definition(),{mode},current);assert.equal(view.rows.length,3);assert.equal(view.state.mode,mode);assert.equal(view.definition.subtitleField,'reference_context');assert.ok(view.definition.fields.some(field=>field.key===view.definition.subtitleField));assert.equal(view.definition.viewLabels.calendar,'Agenda');}
 });
 test('release wiring publishes the audit register before the core loader',()=>{
   const html=read('index.html'),core=read('auris-core.js');assert.ok(html.indexOf('auris-audit-list-workspace.js?')<html.indexOf('auris-core.js?'));assert.match(core,/AurisAuditListWorkspace\.mount\(el,auditAllData/);for(const file of ['sw-assets.js','scripts/verify-production-smoke.cjs','scripts/verify-staging-acceptance.cjs'])assert.match(read(file),/auris-audit-list-workspace\.js/);assert.doesNotMatch(read('auris-audit-list-workspace.js'),/\bfetch\(|\bapi\.request\(|\bPOST|\bPATCH|\bDELETE/);

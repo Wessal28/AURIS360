@@ -1,100 +1,19 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const test=require('node:test'),assert=require('node:assert/strict');
+const {runtime,inspection,finding,ids}=require('./helpers/audit_review_runtime.cjs');
+function fixture(t,options){const h=runtime(options);t.after(()=>h.dispose());return h;}
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'auris-core.js'), 'utf8');
-function load(start, end, context) {
-  const from = source.indexOf(start), to = source.indexOf(end, from);
-  assert.ok(from >= 0 && to > from);
-  vm.createContext(context);
-  vm.runInContext(source.slice(from, to), context);
-}
-
-test('only open inspections inside their reminder window appear with exact record links', () => {
-  const panel = { hidden: true, innerHTML: '', dataset: {}, addEventListener() {} };
-  const context = {
-    document: { getElementById: id => id === 'audit-due-reminders' ? panel : null },
-    auditLocalDate: () => '2026-10-12', escH: String,
-    auditAllData: [
-      { id: 'due', reference_no: 'WI-2026-001', site: 'Site A', planned_date: '2026-10-15', reminder_days: 7, status: 'open' },
-      { id: 'later', planned_date: '2026-11-12', reminder_days: 7, status: 'open' },
-      { id: 'done', planned_date: '2026-10-12', reminder_days: 7, status: 'completed' }
-    ]
-  };
-  load('function auditRenderDueReminders()', 'function auditFilter()', context);
-  context.auditRenderDueReminders();
-  assert.equal(panel.hidden, false);
-  assert.match(panel.innerHTML, /data-id="due"/);
-  assert.doesNotMatch(panel.innerHTML, /data-id="later"|data-id="done"/);
+test('only open inspections inside their reminder window appear with exact record links',async t=>{
+ const h=fixture(t,{data:{inspections:[inspection({planned_date:'2026-10-15',reminder_days:7}),inspection({id:ids.second,planned_date:'2026-11-12',reminder_days:7}),inspection({id:ids.reviewer,planned_date:'2026-10-12',status:'completed'})]}});h.c.auditLocalDate=()=> '2026-10-12';await h.load();const panel=h.get('#audit-due-reminders');assert.equal(panel.hidden,false);assert.equal(!!panel.querySelector('[data-id="'+ids.inspection+'"]'),true);assert.equal(!!panel.querySelector('[data-id="'+ids.second+'"]'),false);assert.equal(!!panel.querySelector('[data-id="'+ids.reviewer+'"]'),false);assert.match(panel.textContent,/15 Oct 2026/);assert.equal(panel.textContent.includes('2026-10-15'),false);assert.equal(h.data.inspections[0].planned_date,'2026-10-15');
 });
-
-test('repeat finding review shows the previous corrective action and can stop saving', async () => {
-  let confirmation;
-  const context = {
-    auditEditId: null, auditAllData: [{ id: 'previous', site: 'Site A', equipment_asset_id: 'asset-a' }],
-    ccid: () => 'company-a', encodeURIComponent, auditFormFeedback() {},
-    api: async () => [{ id: 'finding-a', inspection_id: 'previous', finding_ref: 'F001', clause: '8.1', description: 'Missing guard', corrective_action: 'Install guard', status: 'in_progress' }],
-    appConfirmAction: async options => { confirmation = options; return false; }
-  };
-  load('async function auditReviewPossibleRepeats(', '// Save inspection', context);
-  const accepted = await context.auditReviewPossibleRepeats([{ description: 'Missing guard', clause: '8.1' }], 'Site A', 'asset-a');
-  assert.equal(accepted, false);
-  assert.match(confirmation.detail, /Install guard/);
+test('repeat finding review shows the prior corrective action and can stop the exact current editor save',async t=>{
+ let confirmation;const h=fixture(t,{confirm:async options=>{confirmation=options;return false;},data:{inspections:[inspection({site:'Site A',equipment_asset_id:'asset-a'})],audit_findings:[finding({description:'Missing guard',clause:'8.1',corrective_action:'Install guard'})]}});await h.load();await h.c.auditNew('equipment');const state=h.activeEditor(),accepted=await h.c.auditReviewPossibleRepeats([{description:'Missing guard',clause:'8.1'}],'Site A','asset-a',state,state.ticket);assert.equal(accepted,false);assert.match(confirmation.detail,/Install guard/);assert.equal(h.requests.some(x=>x.path.startsWith('/audit_findings?select=')&&x.path.includes('company_id=eq.company-a')),true);assert.equal(h.requests.some(x=>x.request.m==='POST'&&x.path==='/inspections'),false);
 });
-
-test('review queue shows only inspections assigned to the current independent reviewer', () => {
-  const panel = { hidden: true, innerHTML: '', dataset: {}, addEventListener() {} };
-  const context = {
-    document: { getElementById: id => id === 'audit-review-queue' ? panel : null },
-    auditAllData: [
-      { id: 'mine', reference_no: 'INSP-001', site: 'Site A', review_status: 'pending_review', reviewer_profile_id: 'reviewer', created_by: 'inspector' },
-      { id: 'self', review_status: 'pending_review', reviewer_profile_id: 'reviewer', created_by: 'reviewer' },
-      { id: 'other', review_status: 'pending_review', reviewer_profile_id: 'other', created_by: 'inspector' },
-      { id: 'done', review_status: 'approved', reviewer_profile_id: 'reviewer', created_by: 'inspector' }
-    ],
-    prof: { id: 'reviewer' }, escH: String
-  };
-  load('function auditRenderReviewQueue()', 'function auditFilter()', context);
-  context.auditRenderReviewQueue();
-  assert.equal(panel.hidden, false);
-  assert.match(panel.innerHTML, /data-id="mine"/);
-  assert.doesNotMatch(panel.innerHTML, /data-id="self"|data-id="other"|data-id="done"/);
+test('review queue shows only pending inspections assigned to the current independent reviewer',async t=>{
+ const h=fixture(t,{data:{inspections:[inspection({review_status:'pending_review',reviewer_profile_id:'user-a',created_by:'other-author'}),inspection({id:ids.second,review_status:'pending_review',reviewer_profile_id:'user-a',created_by:'user-a'}),inspection({id:ids.finding,review_status:'pending_review',reviewer_profile_id:'other-reviewer',created_by:'other-author'}),inspection({id:ids.action,review_status:'approved',reviewer_profile_id:'user-a',created_by:'other-author'})]}});await h.load();const panel=h.get('#audit-review-queue');assert.equal(panel.hidden,false);assert.equal(!!panel.querySelector('[data-id="'+ids.inspection+'"]'),true);for(const id of [ids.second,ids.finding,ids.action])assert.equal(!!panel.querySelector('[data-id="'+id+'"]'),false,id);
 });
-
-test('submission saves first and sends the selected reviewer identity to the review RPC', async () => {
-  let call;
-  const context = {
-    auditSaving: false,
-    document: { getElementById: id => id === 'audit-reviewer-profile' ? { value: 'reviewer-2' } : null },
-    auditSave: async options => { assert.equal(options.stay, true); return 'inspection-1'; },
-    api: async (path, options) => { call = { path, options }; return { id: 'inspection-1' }; },
-    auditBackToList() {}, toast() {}, auditFormFeedback() {}
-  };
-  load('async function auditSubmitForReview()', 'async function auditReviewDecision(', context);
-  await context.auditSubmitForReview();
-  assert.equal(call.path, '/rpc/submit_inspection_for_review');
-  assert.equal(call.options.b.p_inspection_id, 'inspection-1');
-  assert.equal(call.options.b.p_reviewer_profile_id, 'reviewer-2');
+test('submission saves first and sends the selected independent reviewer and confirmed inspection UUID',async t=>{
+ const h=fixture(t,{data:{audit_findings:[]}});await h.load();await h.c.auditNew('environmental');h.get('#if-site').value='Fictional submit site';h.c.fillPersonSelect('if-by','Fictional Inspector');for(let i=0;i<h.c.chkItems.length;i++)h.get('#cg-'+i).checked=true;h.get('#audit-reviewer-profile').value=ids.reviewer;assert.equal(await h.c.auditSubmitForReview(),true);const primary=h.requests.find(x=>x.path==='/inspections'&&x.request.m==='POST'),submit=h.requests.find(x=>x.path==='/rpc/submit_inspection_for_review');assert.equal(!!primary,true);assert.equal(!!submit,true);assert.equal(h.requests.indexOf(primary)<h.requests.indexOf(submit),true);assert.equal(submit.request.b.p_reviewer_profile_id,ids.reviewer);assert.equal(h.data.inspections.some(row=>row.id===submit.request.b.p_inspection_id&&row.review_status==='pending_review'),true);
 });
-
-test('reviewer selector offers only designated independent reviewers', async () => {
-  const select = { options: [], value: '', appendChild(option) { this.options.push(option); } };
-  const context = {
-    document: {
-      getElementById: id => id === 'audit-reviewer-profile' ? select : null,
-      createElement: () => ({ value: '', textContent: '' })
-    },
-    ccid: () => 'company-a', prof: { id: 'author' }, encodeURIComponent, escH: String,
-    api: async () => [
-      { id: 'reviewer', full_name: 'Reviewer', role: 'employee', enabled: true },
-      { id: 'author', full_name: 'Author', role: 'manager', enabled: true },
-      { id: 'ordinary', full_name: 'Ordinary', role: 'manager', enabled: false }
-    ]
-  };
-  load('async function auditLoadReviewers(', 'async function auditManageReviewers(', context);
-  await context.auditLoadReviewers('reviewer');
-  assert.deepEqual(select.options.map(option => option.value), ['reviewer']);
-  assert.equal(select.value, 'reviewer');
+test('reviewer selector offers only designated independent reviewers while retaining a saved unavailable identity honestly',async t=>{
+ const h=fixture(t,{data:{reviewers:[{id:ids.reviewer,full_name:'Reviewer',role:'employee',enabled:true},{id:'user-a',full_name:'Author',role:'manager',enabled:true},{id:ids.second,full_name:'Ordinary',role:'manager',enabled:false}]}});await h.load();await h.c.auditNew('environmental');const select=h.get('#audit-reviewer-profile');assert.deepEqual(select.options.map(option=>option.value),['',ids.reviewer]);const state=h.activeEditor();await h.c.auditLoadReviewers(ids.second,state,state.ticket);assert.equal(select.value,ids.second);assert.match(select.options.find(option=>option.value===ids.second).textContent,/not currently available/);assert.equal(state.reviewers.some(row=>row.id===ids.second),false);
 });

@@ -90,7 +90,9 @@ for (const name of ['raApproveCurrent', 'raRejectCurrent', 'raReleaseForEdit']) 
 assert.match(functionSource('mapEditorWorkflow'), /coreWorkflowRequireTransition\(['"]actions['"]/);
 assert.match(functionSource('mapEditorCommit'), /map_activity_log[\s\S]*mapAudit[\s\S]*mapQueueActionNotice/);
 assert.match(functionSource('evSave'), /source_module:['"]event['"][\s\S]*source_id:savedId/);
-assert.match(functionSource('auditSave'), /source_module:['"]inspection['"][\s\S]*source_id:savedId/);
+assert.match(functionSource('auditSave'), /await auditSaveFollowups\(state,ticket,plan\)/);
+assert.match(functionSource('auditSaveFollowups'), /source_module:['"]inspection['"][\s\S]*source_id:state\.id/);
+assert.match(functionSource('auditWriteStep'), /row\.source_module!==['"]inspection['"][\s\S]*row\.source_id[\s\S]*state\.id/);
 assert.match(functionSource('raApproveCurrent'), /raWorkflowCommand\(['"]approve['"][\s\S]*raApplyWorkflowRecord\(result.record\)[\s\S]*raQueueStatusNotice/);
 assert.match(functionSource('raRejectCurrent'), /raWorkflowCommand\(['"]reject['"][\s\S]*raApplyWorkflowRecord\(result.record\)[\s\S]*raQueueStatusNotice/);
 

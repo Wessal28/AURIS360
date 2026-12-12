@@ -93,3 +93,18 @@ test('control re-renders retain keyboard focus and table scroll',()=>{
   r.click('[data-view-direction]');assert.equal(r.element('.ave-table-wrap').scrollLeft,250);
   assert.equal(r.document.activeElement,r.element('[data-view-direction]'));
 });
+test('Agenda label retains the saved calendar layout and stable long calendar dates',()=>{
+  const r=runtime();r.def.viewLabels={calendar:'Agenda'};r.def.dateField='due';r.def.fields.find(field=>field.key==='due').dateDisplay='long';
+  r.rows[0].due='2026-05-31';r.rows[1].due='';r.mount({toolbarStyle:'compact'});
+  assert.match(r.host.innerHTML,/<option value="calendar"[^>]*>Agenda<\/option>/);
+  r.change('[data-view-mode]','calendar');r.mount();
+  assert.equal(r.element('[data-view-mode]').value,'calendar');
+  assert.match(r.host.innerHTML,/<time>31 May 2026<\/time>/);assert.match(r.host.innerHTML,/<time>No date<\/time>/);
+  assert.doesNotMatch(r.host.innerHTML,/<time>2026-05-31<\/time>/);
+});
+test('custom layout labels are escaped and other modules retain their original calendar labels and dates',()=>{
+  const r=runtime();r.def.viewLabels={calendar:'<img onerror=alert(1)>'};r.def.dateField='due';r.mount();
+  assert.match(r.host.innerHTML,/&lt;img onerror=alert\(1\)&gt;/);assert.doesNotMatch(r.host.innerHTML,/<img/);
+  r.change('[data-view-mode]','calendar');assert.match(r.host.innerHTML,/<time>2026-09-01<\/time>/);
+  const plain=runtime();plain.mount();assert.match(plain.host.innerHTML,/<option value="calendar"[^>]*>Calendar<\/option>/);
+});

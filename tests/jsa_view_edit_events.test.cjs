@@ -44,7 +44,7 @@ function runtime(options={}){
   vm.runInContext(part('async function raLoadJSAList(){','function raFilterList(){'),c);
   vm.runInContext(part('// -- JSA / JHA Builder','// -- Bowtie button'),c);
   vm.runInContext(part('function aurisReadOnlyRecordModal(','function aurisRowRecordId('),c);
-  vm.runInContext(part('function jsaOpenReadOnly(','function auditOpenReadOnly('),c);
+  vm.runInContext(part('function jsaOpenReadOnly(','async function auditOpenReadOnly('),c);
   c.raListTab=()=>c.raRenderJSAList();
   // Execute both real document delegates. Their ordering must never turn Edit
   // into the row's read-only action, including a click on the nested icon.

@@ -72,7 +72,11 @@ test('linked toolbox form renders attendance without internal metadata or JSON',
  assert.match(html,/<table>/);assert.match(html,/Ada/);assert.match(html,/Not confirmed/);assert.doesNotMatch(html,/PRIVATE|SECRET|person_id|created_at|updated_at/);
 });
 test('linked inspections use the existing inspection report form',()=>{
- const r=runtime();let received;r.context.auditInspectionReportHTML=row=>{received=row;return 'Inspection form';};const row={reference_no:'WI-001',items:[]};assert.equal(r.context.wsLinkedRecordHtml({info:{table:'inspections'},row}),'Inspection form');assert.equal(received,row);
+ const r=runtime(),core=fs.readFileSync(path.join(__dirname,'../auris-core.js'),'utf8');
+ for(const file of ['auris-audit-list-workspace.js','inspection-print-reports.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),r.context);
+ const start=core.indexOf('function auditInspectionReportHTML('),end=core.indexOf('\n',start);vm.runInContext(core.slice(start,end),r.context);
+ const row={reference_no:'WI-001',inspection_date:'2026-12-12',items:[{item:'Saved linked prompt',result:'insufficient',observation:'Exact saved observation'}]},html=r.context.wsLinkedRecordHtml({info:{table:'inspections'},row});
+ assert.equal(html,r.context.AurisAuditReportMarkup.report(row));assert.match(html,/WI-001/);assert.match(html,/Saved linked prompt/);assert.match(html,/Exact saved observation/);assert.match(html,/12 Dec 2026/);
 });
 
 test('linked dialog Back returns to parent work order in read-only mode',async()=>{

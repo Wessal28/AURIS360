@@ -354,6 +354,7 @@ async function wsOpenRecordRequest(req,options){
     request.check();
     if(!canAccessPage(info.module))throw Error('Access to the linked module changed.');
     if(!records||!records[0]||String(records[0].company_id)!==current.companyId||String(records[0][field])!==selected.value)throw Error('Linked record not found or access denied.');
+    if(info.table==='inspections'&&!window.AurisAuditReportMarkup){await window.AurisModuleExtraction.prepare('inspection',{services:window.AurisPlatformServices});request.check();if(!canAccessPage(info.module))throw Error('Access to the linked module changed.');}
     linked={info:info,row:records[0]};
   }
   request.check();selectRow();wsShowReadOnly(row,current,data,linked,{origin:request.origin,returnFocus:request.returnFocus,guard:options.guard,surface:surface,tab:options.tab});opened=true;return true;
