@@ -8,7 +8,7 @@ function formatDay(day){if(!Number.isInteger(day))return '';var date=new Date(da
 var MIN=parseDay('0001-01-01'),MAX=parseDay('9999-12-31');
 function clamp(day){return Math.max(MIN,Math.min(MAX,day));}
 function todayDay(now){var date=now==null?new Date():new Date(now);if(Number.isNaN(date.getTime()))throw Error('The current date is unavailable.');return parseDay(String(date.getFullYear()).padStart(4,'0')+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0'));}
-function readable(day){var value=formatDay(day);return value?value.slice(8,10)+'/'+value.slice(5,7)+'/'+value.slice(0,4):'Not recorded';}
+function readable(day){var value=formatDay(day);return value?Number(value.slice(8,10))+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(value.slice(5,7))-1]+' '+value.slice(0,4):'Not recorded';}
 function identity(value){return {companyId:String(value&&value.companyId||value&&value.company||''),userId:String(value&&value.userId||value&&value.user||''),role:String(value&&value.role||'')};}
 function same(a,b){return a.companyId===b.companyId&&a.userId===b.userId&&a.role===b.role;}
 function model(rawRows,current,filters,now){
@@ -43,7 +43,7 @@ function scale(start,end){
  while(cursor<=end&&buckets.length<62){
   var d=new Date(cursor*DAY),next,label;
   if(unit==='day'){next=cursor+1;label=String(d.getUTCDate())+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];}
-  else if(unit==='week'){next=cursor+7;label=readable(cursor).slice(0,5);}
+  else if(unit==='week'){next=cursor+7;label=readable(cursor).replace(/ \d{4}$/,'');}
   else if(unit==='month'){next=civilDay(d.getUTCFullYear(),d.getUTCMonth()+1,1);label=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]+' '+String(d.getUTCFullYear()).padStart(4,'0');}
   else{next=civilDay(d.getUTCFullYear()+yearStep,0,1);label=String(d.getUTCFullYear()).padStart(4,'0')+(yearStep>1?'–'+String(Math.min(9999,d.getUTCFullYear()+yearStep-1)).padStart(4,'0'):'');}
   next=Math.max(cursor+1,Math.min(end+1,next));buckets.push({start:cursor,end:next-1,label:label});cursor=next;

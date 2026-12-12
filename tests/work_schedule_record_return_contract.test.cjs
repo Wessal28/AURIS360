@@ -43,7 +43,7 @@ test('work detail selects every saved inspection by record ID and loads older li
   const elements = Object.fromEntries(['tbt','prestart','site','ra','ptw','event'].map(kind => ['ws-link-'+kind,{innerHTML:''}]));
   const requests=[];
   const currentId='11111111-1111-4111-8111-111111111111',olderId='22222222-2222-4222-8222-222222222222';
-  const context={document:{getElementById:id=>elements[id]||null},ccid:()=> 'co-a',cf:()=> '&company_id=eq.co-a',wsRestEqValue:encodeURIComponent,escH:value=>String(value),wsRenderLinkedSummary:()=>{},api:async url=>{
+  const context={AurisWorkScheduleWorkspace:{session:()=>({companyId:'co-a'}),assertSession(){}},wsSurfaceCurrent:null,wsCurrentId:'wo-1',document:{getElementById:id=>elements[id]||null},ccid:()=> 'co-a',cf:()=> '&company_id=eq.co-a',wsRestEqValue:encodeURIComponent,escH:value=>String(value),wsRenderLinkedSummary:()=>{},api:async url=>{
     requests.push(url);
     if(url.startsWith('/work_schedule_links?'))return [
       {company_id:'co-a',work_order_id:'wo-1',link_type:'prestart',record_id:currentId,record_ref:'PS-NEW'},

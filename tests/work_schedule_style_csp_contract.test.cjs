@@ -10,11 +10,14 @@ const start = index.indexOf('<div id="page-workschedule"');
 const end = index.indexOf('<div id="page-events"', start);
 const section = index.slice(start, end);
 
-test('Work Schedule has no inline style attributes', () => {
+test('Work Schedule uses external legacy and semantic styles without inline CSS or event handlers', () => {
   assert.match(index, /<link rel="stylesheet" href="auris-work-schedule\.css\?v=\d+-\d+">/);
   assert.equal((section.match(/\sstyle=(?:"[^"]*"|'[^']*')/gi) || []).length, 0);
-  assert.ok((section.match(/auris-work-s-[a-f0-9]{10}/g) || []).length >= 201);
-  assert.ok((css.match(/^\.auris-work-s-[a-f0-9]{10}\{/gm) || []).length >= 128);
+  assert.doesNotMatch(section,/<style\b|\son(?:click|input|change|submit|keydown)=/i);
+  for(const asset of ['auris-work-schedule-review.css','auris-work-order-editor.css'])assert.ok(index.includes('<link rel="stylesheet" href="'+asset+'?v='),asset);
+  const editor=fs.readFileSync(path.join(root,'auris-work-order-editor.css'),'utf8'),register=fs.readFileSync(path.join(root,'auris-work-schedule-review.css'),'utf8');
+  for(const name of ['ws-order-editor','ws-order-editor-header','ws-order-editor-body','ws-order-tabs','ws-order-panel']){assert.ok(section.includes(name),'External semantic form class '+name+' must be used');assert.ok(editor.includes('.'+name),'External semantic form class '+name+' must be styled');}
+  for(const name of ['ws-review-header','ws-review-mode-switch','ws-review-metrics','ws-review-filters']){assert.ok(section.includes(name),'External semantic register class '+name+' must be used');assert.ok(register.includes('.'+name),'External semantic register class '+name+' must be styled');}
 });
 
 test('Work Schedule views, forms and inspections remain runtime-controlled', () => {

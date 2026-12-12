@@ -1,0 +1,67 @@
+/* Work Schedule register surfaces. Record, editor and workflow rules are owned by their existing workspaces. */
+#page-workschedule{--ws-canvas:#f5f8f7;--ws-navy:#15283a;--ws-emerald:#067052;--ws-line:#d5e2dd;--ws-muted:#52665d;background:var(--ws-canvas);color:var(--ws-navy);font-size:14px;min-width:0}
+#app #page-workschedule :is(button,.btn,summary,input:not([type="checkbox"]),select:not([multiple])),.ws-record-window :is(button,.btn){min-height:44px!important}
+#app #page-workschedule .ave-work-schedule .ave-actions .ave-icon-action{min-width:44px!important;min-height:44px!important}
+#app #page-workschedule :is(button,.btn,summary,input:not([type="checkbox"]),select,textarea,.form3label),#app #page-workschedule .ave-work-schedule :is(th,td,.ave-link,.ave-date-range,.ave-badge),.ws-record-window :is(button,.btn){font-size:14px!important}
+#page-workschedule .ws-review-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+#page-workschedule .ws-review-header .page-title{font-size:1.75rem;line-height:1.2;color:var(--ws-navy)}
+#page-workschedule .ws-review-header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#page-workschedule .ws-review-header .btn-primary{background:var(--ws-emerald);border-color:var(--ws-emerald);box-shadow:none}
+#page-workschedule :is(.ws-review-header,.ws-review-mode-switch,.ws-review-filters,.ave-work-schedule) :is(button,input,select,summary){font-size:14px;line-height:1.4;min-height:44px;touch-action:manipulation}
+#page-workschedule :is(.ws-review-header,.ws-review-mode-switch,.ws-review-filters,.ave-work-schedule) :focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+#page-workschedule .ws-review-mode-switch{display:flex;width:fit-content;max-width:100%;gap:0;margin:0 0 16px;border:1px solid var(--ws-line);border-radius:12px;overflow:hidden;background:#fff}
+#page-workschedule .ws-review-mode-switch .btn{margin:0;border:0;border-radius:0;padding:8px 24px;background:#fff;color:var(--ws-navy);box-shadow:none;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+#page-workschedule .ws-review-mode-switch .btn+.btn{border-left:1px solid var(--ws-line)}
+#page-workschedule .ws-review-mode-switch .btn[aria-pressed="true"]{background:var(--ws-emerald);color:#fff;font-weight:700}
+#page-workschedule .ws-review-mode-switch i{font-size:20px}
+#page-workschedule .ws-review-metrics{gap:8px;margin-bottom:16px;grid-template-columns:repeat(5,minmax(0,1fr))}
+#page-workschedule .ws-review-metrics>.card{border:1px solid var(--ws-line);border-radius:12px;padding:16px;background:#fff;box-shadow:none;min-width:0}
+#page-workschedule .ws-review-metrics>.card>div:first-child{font-size:12px;letter-spacing:0;text-transform:none;color:var(--ws-muted);overflow-wrap:anywhere}
+#page-workschedule .ws-review-metrics>.card>div:last-child{font-size:1.5rem;line-height:1.2;margin-top:8px;color:var(--ws-navy)}
+#page-workschedule .ws-review-metrics>.card:has(#ws-m3overdue){border-color:#ead4a4;background:#fffaf0}
+#page-workschedule #ws-m3overdue{color:#875300}
+#page-workschedule .ws-review-filters{padding:0;border:1px solid var(--ws-line);border-radius:12px;background:#fff;box-shadow:none;margin-bottom:16px;min-width:0}
+#page-workschedule .ws-review-filters>summary{cursor:pointer;font-weight:700;padding:12px 16px;color:var(--ws-navy)}
+#page-workschedule .ws-review-filter-panel{padding:0 16px 16px;display:grid;grid-template-columns:minmax(200px,2fr) minmax(140px,1fr) minmax(140px,1fr) auto;gap:8px;align-items:end;min-width:0}
+#page-workschedule .ws-review-filters:not([open])>.ws-review-filter-panel{display:none}
+#page-workschedule .ws-review-filter-panel label{display:grid;gap:8px;font-size:12px;color:var(--ws-muted);font-weight:700;min-width:0}
+#page-workschedule .ws-review-filter-panel :is(input,select){width:100%;min-width:0;padding:8px 12px;border:1px solid var(--ws-line);border-radius:8px;background:#fff;color:var(--ws-navy)}
+#app #page-workschedule #ws-review-filter-details #ws-search{display:block!important}
+#page-workschedule #ws-review-filter-close{display:none}
+#page-workschedule .ave-work-schedule{min-width:0;max-width:100%;font-size:14px;color:var(--ws-navy)}
+#page-workschedule .ave-schedule-toolbar{gap:8px;align-items:end;margin:0 0 8px}
+#page-workschedule .ave-schedule-toolbar>label{flex:0 1 200px;gap:8px;color:var(--ws-muted);font-size:12px}
+#page-workschedule .ave-schedule-toolbar>label:first-child{flex-basis:144px}
+#page-workschedule .ave-schedule-toolbar>button{padding:8px 16px;white-space:normal;background:#fff;border-color:var(--ws-line);color:var(--ws-navy)}
+#page-workschedule .ave-schedule-toolbar :is(input,select){font-size:14px;border-color:var(--ws-line);color:var(--ws-navy);background:#fff}
+#page-workschedule .ave-view-menu{position:relative;margin-left:auto;min-width:0}
+#page-workschedule .ave-view-menu>summary{display:flex;align-items:center;padding:8px 16px;border:1px solid var(--ws-line);border-radius:8px;background:#fff;cursor:pointer;font-size:14px;font-weight:700}
+#page-workschedule .ave-view-menu-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:8;display:grid;gap:16px;width:320px;max-width:calc(100vw - 48px);max-height:60dvh;overflow:auto;padding:16px;background:#fff;border:1px solid var(--ws-line);border-radius:12px;box-shadow:0 8px 24px #15283a1a}
+#page-workschedule .ave-view-menu:not([open])>.ave-view-menu-panel{display:none}
+#page-workschedule .ave-view-menu-panel>.ave-columns{align-self:auto}
+#page-workschedule .ave-view-menu-panel .ave-columns>summary{width:100%;justify-content:flex-start;padding:8px 12px}
+#page-workschedule .ave-view-menu-panel .ave-columns>div{position:static;width:auto;max-width:100%;max-height:none;border:0;border-radius:0;box-shadow:none;padding:8px 0}
+#page-workschedule .ave-view-menu-panel label{font-size:14px;gap:8px}
+#page-workschedule .ave-view-menu-panel .ave-columns input[type=checkbox]{width:20px;min-height:20px;height:20px;flex-basis:20px}
+#page-workschedule .ave-count,#page-workschedule .ave-scroll-hint{font-size:12px;color:var(--ws-muted);margin:8px 0}
+#page-workschedule .ave-work-schedule .ave-table-wrap{overflow:auto;scrollbar-gutter:auto;border-color:var(--ws-line);border-radius:12px;background:#fff}
+#page-workschedule .ave-work-schedule .ave-table-wrap table{min-width:0;table-layout:fixed;width:100%}
+#page-workschedule .ave-work-schedule .ave-table-expanded table{min-width:1100px;table-layout:auto}
+#page-workschedule .ave-work-schedule .ave-table-wrap th[data-view-field="title"]{width:25%}
+#page-workschedule .ave-work-schedule .ave-table-wrap th[data-view-field="planned_start"]{width:20%}
+#page-workschedule .ave-work-schedule .ave-table-wrap th:last-child{width:17%}
+#page-workschedule .ave-work-schedule .ave-table-wrap :is(th,td){font-size:14px;line-height:1.5;min-width:0;max-width:none;padding:16px 8px;overflow-wrap:anywhere;white-space:normal;vertical-align:top}
+#page-workschedule .ave-work-schedule .ave-table-wrap th{font-size:12px;text-transform:none;letter-spacing:0;color:var(--ws-muted);background:#f5f8f7}
+#page-workschedule .ave-work-schedule td[data-view-field="title"],#page-workschedule .ave-work-schedule td[data-view-field="work_title"]{font-weight:700}
+#page-workschedule .ave-work-schedule .ave-actions{flex-wrap:wrap;gap:4px;white-space:normal}
+#page-workschedule .ave-work-schedule .ave-actions .ave-icon-action{width:44px;height:44px;min-width:44px;min-height:44px}
+#page-workschedule .ave-work-schedule .ave-link{font-size:14px;color:var(--ws-emerald);padding:0;min-height:44px;display:inline-flex;align-items:start}
+#page-workschedule .ave-work-schedule .ave-badge{font-size:12px;padding:4px 8px;white-space:normal;max-width:100%}
+#page-workschedule .ave-work-schedule .ave-warning{background:#fff1d6;color:#875300}
+#page-workschedule .ave-work-schedule .ave-date-range{display:grid;gap:4px;font-size:12px}
+#page-workschedule .ave-work-schedule .ave-date-range b{color:var(--ws-muted);font-weight:400;display:inline;margin-right:6px}
+#page-workschedule .ave-work-schedule .ave-card{border-color:var(--ws-line);box-shadow:none;padding:16px;gap:16px}
+#page-workschedule .ave-work-schedule .ave-card>header strong{font-size:16px;color:var(--ws-navy)}
+#page-workschedule .ave-work-schedule .ave-card dd{font-size:14px}
+@media(max-width:1100px){#page-workschedule .ws-review-filter-panel{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))}#page-workschedule #ws-review-filter-reset{grid-column:1/-1;justify-self:start}#page-workschedule .ws-review-metrics>.card{padding:12px}#page-workschedule .ave-work-schedule .ave-table-wrap :is(th,td){padding:12px 8px}}
+@media(max-width:700px){#page-workschedule .ws-review-header{align-items:start;gap:8px}#page-workschedule .ws-review-header-actions{width:100%}#page-workschedule .ws-review-header .btn-primary{width:100%;justify-content:center}#page-workschedule .ws-review-mode-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}#page-workschedule .ws-review-mode-switch .btn{padding:8px;gap:4px}#page-workschedule .ws-review-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#page-workschedule .ws-review-metrics>.card{padding:12px}#page-workschedule .ws-review-filter-panel{grid-template-columns:minmax(0,1fr);padding:8px 16px 16px;gap:16px}#page-workschedule #ws-review-filter-reset{grid-column:auto;justify-self:stretch}#page-workschedule #ws-review-filter-close{display:block}#page-workschedule .ave-schedule-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}#page-workschedule .ave-schedule-toolbar>label{width:100%}#page-workschedule .ave-view-menu{margin-left:0;width:100%}#page-workschedule .ave-view-menu-panel{position:static;margin-top:8px;width:100%;max-width:100%;max-height:70dvh}#page-workschedule .ave-view-menu[open]{grid-column:1/-1}#page-workschedule .ave-view-menu>summary{justify-content:center}#page-workschedule .ave-work-schedule .ave-table-wrap{border:0;border-radius:0;max-height:none;overflow:visible}#page-workschedule .ave-work-schedule .ave-table-wrap table,#page-workschedule .ave-work-schedule .ave-table-wrap tbody{display:block;width:100%;min-width:0}#page-workschedule .ave-work-schedule .ave-table-wrap thead{display:none}#page-workschedule .ave-work-schedule .ave-table-wrap tr{display:block;background:#fff;border:1px solid var(--ws-line);border-radius:12px;margin-bottom:8px;padding:8px 16px}#page-workschedule .ave-work-schedule .ave-table-wrap td{display:grid;grid-template-columns:minmax(88px,30%) minmax(0,1fr);gap:8px;border:0;padding:8px 0;width:100%}#page-workschedule .ave-work-schedule .ave-table-wrap td:before{content:attr(data-view-label);font-size:12px;color:var(--ws-muted);font-weight:700}#page-workschedule .ave-work-schedule .ave-table-wrap td .ave-actions{min-width:0}#page-workschedule .ave-work-schedule .ave-table-wrap td .ave-link{min-width:0}#page-workschedule .ave-work-schedule .ave-table-wrap td:has(>.ave-actions){min-width:0;max-width:none}#page-workschedule .ave-work-schedule .ave-board{grid-auto-columns:minmax(240px,86vw)}}

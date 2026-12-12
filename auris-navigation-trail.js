@@ -10,7 +10,7 @@ function moduleName(key){return root.AurisModuleRegistry?.get(key)?.name||key;}
 function checkScope(){var value=scope();if(session!==value){cancelPending();trail=[];current=null;gesture=null;entries=Object.create(null);activeHistoryId=null;session=value;}return value;}
 function selectedSection(page){
   var picker=page?.querySelector('.auris-section-picker select');
-  var active=page?.querySelector('[data-auris-section-nav] button.active,.lcu-tabs button.active,[role="tablist"] [aria-selected="true"]');
+  var active=page?.querySelector('[data-auris-section-nav] button.active,.lcu-tabs button.active,[role="tablist"]:not([data-auris-local-tabs]) [aria-selected="true"]');
   var form=page?.id==='page-risk'&&page.querySelector('#ra-form3view');
   if(form&&!form.hidden&&form.style.display!=='none')active=page.querySelector('[id^="ra-ftab-"].active')||active;
   var label=active?.querySelector?.('strong')?.textContent||active?.textContent||picker?.selectedOptions?.[0]?.textContent;
