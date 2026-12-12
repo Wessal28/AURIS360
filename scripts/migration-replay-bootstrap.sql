@@ -36,3 +36,16 @@ stable
 as $$
   select null::uuid
 $$;
+
+-- Supabase supplies this auth helper; vanilla CI PostgreSQL does not. Keep the
+-- unset caller anonymous rather than inventing an authenticated/service role.
+create or replace function auth.role()
+returns text
+language sql
+stable
+as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.role',true),''),
+    nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role'
+  )
+$$;

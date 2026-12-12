@@ -11,7 +11,7 @@ const chemicals=[
 function runtime(){
   const identity={company:{id:'co-a'},profile:{id:'user-a',full_name:'Reviewer'},role:'manager'};let mounted,allowed=true,authenticated=true;
   const window={Date,navigator:{onLine:true},AurisPlatformServices:{ready:()=>true,auth:{isAuthenticated:()=>authenticated,current:()=>identity},rbac:{requireAccess:key=>{assert.equal(key,'chemical');if(!allowed)throw Error('Access denied');}}},AurisViewEngine:{mount:(host,data,options)=>{mounted={data,options};return mounted;}}};
-  vm.runInNewContext(read('auris-chemical-list-workspace.js'),window);
+  vm.createContext(window);vm.runInContext(read('chemical-review-status.js'),window);vm.runInContext(read('auris-chemical-list-workspace.js'),window);
   return {api:window.AurisChemicalListWorkspace,identity,mounted:()=>mounted,deny:()=>{allowed=false;},signOut:()=>{authenticated=false;},window};
 }
 test('projection is tenant scoped and exposes COSHH risk, review and SDS attention',()=>{const r=runtime(),before=JSON.stringify(chemicals),data=r.api.project(chemicals,current,{},new Date('2026-09-16T12:00:00Z'));assert.deepEqual(Array.from(data,x=>x.id),['chem-1','chem-2','chem-3','unknown']);assert.equal(data[0].reference,'CH-001');assert.equal(data[0].risk_level,'Critical');assert.equal(data[0].review,'Overdue');assert.equal(data[0].sds,'Stale');assert.deepEqual(Array.from(data[0].attention_flags),['critical_risk','review_overdue','sds_stale','controls_missing']);assert.equal(data[0].persons_exposed,4);assert.equal(JSON.stringify(chemicals),before);});
@@ -37,8 +37,8 @@ test('chemical icons and product/reference links open in the current app even wh
       if(key==='edit'&&!canEdit){assert.equal(control,undefined);continue;}
       assert.ok(control);assert.equal(control.attributes['aria-label'],label);assert.equal(control.attributes.title,label);assert.equal(control.body,'<i class="ti '+icon+'" aria-hidden="true"></i>');await click(control);
     }
-    for(const label of ['CH-001','Solvent A'])await click(host.controls.find(node=>node.attributes.class==='ave-link'&&node.body===label));
-    assert.deepEqual(calls,canEdit?[['open','chem-1','co-a'],['edit','chem-1','co-a'],['open','chem-1','co-a'],['open','chem-1','co-a']]:[['open','chem-1','co-a'],['open','chem-1','co-a'],['open','chem-1','co-a']]);
+    await click(host.controls.find(node=>node.attributes.class==='ave-link'&&node.body==='Solvent A'));
+    assert.deepEqual(calls,canEdit?[['open','chem-1','co-a'],['edit','chem-1','co-a'],['open','chem-1','co-a']]:[['open','chem-1','co-a'],['open','chem-1','co-a']]);
     if(!canEdit)assert.doesNotMatch(host.innerHTML,/data-view-action="edit"/);
   }
 });
@@ -49,5 +49,8 @@ test('actual chemical engine click handlers reject changed sessions, denied acce
     const control=host.controls.find(node=>node.attributes.class==='ave-icon-action'&&node.attributes['data-view-action']===key);change(r);const event=await click(control);
     assert.equal(event.prevented,true);assert.match(host.notice.textContent,/changed|denied|Sign in|Reconnect/);assert.ok(host.controls.every(node=>!node.disabled));
   }
+});
+test('the actual engine action preserves its initiating button before disabled focus is lost',async()=>{
+ const r=runtime(),origins=[];r.window.chemSetRecordFocusOrigin=(id,current,button)=>origins.push({id,company:current.companyId,button});const host=renderEngine(r,{canEdit:true,openRecord:()=>{},editRecord:()=>{}}),control=host.controls.find(n=>n.attributes['data-view-row']==='chem-1'&&n.attributes['data-view-action']==='open');await click(control);assert.equal(origins.length,1);assert.equal(origins[0].id,'chem-1');assert.equal(origins[0].company,'co-a');assert.equal(origins[0].button,control);
 });
 test('release wiring publishes the Chemical Control register before the core loader',()=>{const html=read('index.html'),core=read('auris-core.js');assert.ok(html.indexOf('auris-chemical-list-workspace.js?')<html.indexOf('auris-core.js?'));assert.match(core,/AurisChemicalListWorkspace\.mount\(el,chemData/);assert.match(read('sw-assets.js'),/auris-chemical-list-workspace\.js/);assert.match(read('scripts/verify-production-smoke.cjs'),/auris-chemical-list-workspace\.js/);assert.match(read('scripts/verify-staging-acceptance.cjs'),/auris-chemical-list-workspace\.js/);assert.doesNotMatch(read('auris-chemical-list-workspace.js'),/\bfetch\(|\bapi\.request\(|\bPOST|\bPATCH|\bDELETE/);});

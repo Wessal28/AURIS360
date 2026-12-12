@@ -61,7 +61,7 @@ var extractionMap={
   training:{group:'people',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['training-matrix.js','learning-competency-upgrade.js','training-review-assurance.js','training-review-workspace.js','elearning-course-path.js','training-print-reports.js']},
   contractor:{group:'people',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['contractor-management-upgrade.js']},
   people:{group:'people',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
-  chemical:{group:'specialist-controls',mode:'extracted',services:['auth','api','rbac','audit'],assets:['chemical-control-upgrade.js','module-report-preview.js','chemical-print-reports.js']},
+  chemical:{group:'specialist-controls',mode:'extracted',services:['auth','api','rbac','audit'],assets:['chemical-review-status.js','auris-chemical-product-save.js','chemical-control-upgrade.js','module-report-preview.js','chemical-print-reports.js']},
   tools:{group:'specialist-controls',mode:'extracted',services:['auth','api','rbac','audit'],assets:['tools-equipment-upgrade.js','module-report-preview.js','tools-print-reports.js']},
   atex:{group:'specialist-controls',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
   emergency:{group:'emergency',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:[]},

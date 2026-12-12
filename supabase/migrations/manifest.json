@@ -456,6 +456,16 @@
       "order": 91,
       "file": "20261210010000_risk_assessment_approval_guard.sql",
       "sha256": "a1d04a4a96ede2c29b67b7026b145bb74e2290d526923ccfe07c7b27be40afa7"
+    },
+    {
+      "order": 92,
+      "file": "20261212010000_chemical_sds_atomic_save.sql",
+      "sha256": "01d663f854858dfadfa3e491cfdf675c537ed1122a92ecd7cdeac7bb06830ff4"
+    },
+    {
+      "order": 93,
+      "file": "20261212020000_chemical_sds_conflict_response.sql",
+      "sha256": "125602e9cf4851501f334d769182b132af868093995ef49651568a66a3576972"
     }
   ]
 }
