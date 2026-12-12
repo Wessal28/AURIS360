@@ -491,6 +491,11 @@
       "order": 98,
       "file": "20261212070000_tools_equipment_review_workflow.sql",
       "sha256": "3860aef9f088785e1c53ecc2d2b3b6c6d6521fdc1a56915043e7c526c1339402"
+    },
+    {
+      "order": 99,
+      "file": "20261212080000_audits_inspections_review_workflow.sql",
+      "sha256": "3d9f62731543812f1c76824cfb6a07ab824b0defd413fc3938912e3bdd0b8b3a"
     }
   ]
 }

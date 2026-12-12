@@ -54,7 +54,7 @@ var extractionMap={
   meetings:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['meeting-occurrences.js','module-report-preview.js']},
   swms:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['swms-upgrade.js']},
   sop:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['sop-video-upgrade.js']},
-  inspection:{group:'assurance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
+  inspection:{group:'assurance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['auris-audit-records.js']},
   risk:{group:'assurance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['risk-hazard-editor.js','risk-assessment-compact.js']},
   observation:{group:'operations',mode:'extracted',services:['auth','api','rbac','audit'],assets:['bbs-guided-workspace.js']},
   sitemap:{group:'platform',mode:'extracted',services:['auth','api','rbac','audit'],assets:['site-map-workspace.js']},

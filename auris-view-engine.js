@@ -25,7 +25,8 @@ function definition(input){
   function declared(key,defaultKey){key=key||defaultKey;if(keys.indexOf(key)===-1)throw new Error('View field is not declared: '+key);return key;}
   fields.forEach(function(field){if(field.endKey&&keys.indexOf(field.endKey)===-1)throw new Error('View end-date field is not declared: '+field.endKey);});
   var date=fields.find(function(field){return field.type==='date'||field.type==='datetime'||field.type==='date-range';});
-  return Object.freeze({fields:Object.freeze(fields),views:Object.freeze(views),defaultView:views.indexOf(input.defaultView)!==-1?input.defaultView:views[0],
+  var viewLabels=Object.create(null);views.forEach(function(mode){if(typeof input.viewLabels?.[mode]==='string'&&input.viewLabels[mode].trim())viewLabels[mode]=input.viewLabels[mode].trim().slice(0,80);});
+  return Object.freeze({fields:Object.freeze(fields),views:Object.freeze(views),viewLabels:Object.freeze(viewLabels),defaultView:views.indexOf(input.defaultView)!==-1?input.defaultView:views[0],
     titleField:declared(input.titleField,fallback),subtitleField:declared(input.subtitleField,fields[1]&&fields[1].key||fallback),
     groupField:declared(input.groupField,keys.indexOf('status')!==-1?'status':fallback),dateField:declared(input.dateField,date&&date.key||fallback),
     activityField:declared(input.activityField,keys.indexOf('updated_at')!==-1?'updated_at':fallback),rowKey:safeKey(input.rowKey||'id'),
@@ -117,7 +118,8 @@ function boardHtml(view,options){
 }
 function calendarHtml(view,options){
   var dates=Object.create(null);view.rows.forEach(function(row){var raw=row[view.definition.dateField],day=raw&&String(raw).slice(0,10)||'No date';(dates[day]||(dates[day]=[])).push(row);});
-  return '<div class="ave-calendar">'+Object.keys(dates).sort().map(function(day){return '<section><time>'+esc(day)+'</time><div>'+dates[day].map(function(row){return '<article><strong>'+esc(row[view.definition.titleField]||'Untitled record')+'</strong><span>'+esc(row[view.definition.subtitleField]||'')+'</span><div class="ave-actions">'+actions(row,options)+'</div></article>';}).join('')+'</div></section>';}).join('')+'</div>';
+  var dateField=view.definition.fields.find(function(field){return field.key===view.definition.dateField;});
+  return '<div class="ave-calendar">'+Object.keys(dates).sort().map(function(day){var label=day!=='No date'&&dateField?.dateDisplay==='long'?dateValue(day,'long'):day;return '<section><time>'+esc(label)+'</time><div>'+dates[day].map(function(row){return '<article><strong>'+esc(row[view.definition.titleField]||'Untitled record')+'</strong><span>'+esc(row[view.definition.subtitleField]||'')+'</span><div class="ave-actions">'+actions(row,options)+'</div></article>';}).join('')+'</div></section>';}).join('')+'</div>';
 }
 function activityHtml(view,options){
   var rows=view.rows.slice().sort(function(left,right){return compare(right[view.definition.activityField],left[view.definition.activityField]);});
@@ -125,12 +127,12 @@ function activityHtml(view,options){
 }
 function toolbar(def,state,settings){
   function options(fields,selected){return fields.map(function(field){return '<option value="'+esc(field.key)+'" '+(selected===field.key?'selected':'')+'>'+esc(field.label)+'</option>';}).join('');}
-  if(['work-schedule','compact'].includes(settings?.toolbarStyle))return '<div class="ave-toolbar ave-schedule-toolbar"><label>Layout<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:{list:'Table',card:'Cards',board:'Board'}[mode]||mode};}),state.mode)+'</select></label>'
+  if(['work-schedule','compact'].includes(settings?.toolbarStyle))return '<div class="ave-toolbar ave-schedule-toolbar"><label>Layout<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:def.viewLabels[mode]||{list:'Table',card:'Cards',board:'Board'}[mode]||mode};}),state.mode)+'</select></label>'
     +(state.mode==='board'?'<label>Group board by<select data-view-group>'+options(def.fields.filter(function(field){return field.groupable;}),state.groupBy)+'</select></label>':'')
     +'<label>Sort<select data-view-sort>'+options(def.fields,state.sortBy)+'</select></label><button type="button" data-view-direction aria-label="Toggle sort direction">'+(state.sortDirection==='desc'?'Descending':'Ascending')+'</button>'
     +'<details class="ave-view-menu"><summary>Views</summary><div class="ave-view-menu-panel"><details class="ave-columns"><summary>Columns ('+state.columns.length+')</summary><div>'+def.fields.map(function(field){return '<label><input type="checkbox" data-view-column="'+esc(field.key)+'" '+(state.columns.indexOf(field.key)!==-1?'checked':'')+' '+(field.required?'disabled':'')+'>'+esc(field.label)+(field.required?' (required)':'')+'</label>';}).join('')+'<button type="button" data-view-reset-columns>Reset columns</button></div></details>'
     +'<label>View name<input data-view-name maxlength="60" placeholder="Name this personal view"></label><button type="button" data-view-save>Save view</button><label>Saved personal views<select data-view-saved><option value="">Select…</option>'+state.saved.map(function(item,index){return '<option value="'+index+'">'+esc(item.name)+'</option>';}).join('')+'</select></label></div></details></div>';
-  return '<div class="ave-toolbar"><label>View<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:mode.charAt(0).toUpperCase()+mode.slice(1)};}),state.mode)+'</select></label>'
+  return '<div class="ave-toolbar"><label>View<select data-view-mode>'+options(def.views.map(function(mode){return {key:mode,label:def.viewLabels[mode]||mode.charAt(0).toUpperCase()+mode.slice(1)};}),state.mode)+'</select></label>'
     +'<label>Group board by<select data-view-group '+(state.mode!=='board'?'disabled':'')+'>'+options(def.fields.filter(function(field){return field.groupable;}),state.groupBy)+'</select></label>'
     +'<label>Sort<select data-view-sort>'+options(def.fields,state.sortBy)+'</select></label><button type="button" data-view-direction aria-label="Toggle sort direction">'+(state.sortDirection==='desc'?'Descending':'Ascending')+'</button>'
     +'<details class="ave-columns"><summary aria-label="Select columns ('+state.columns.length+')" title="Select columns"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><span>Columns</span></summary><div>'+def.fields.map(function(field){return '<label><input type="checkbox" data-view-column="'+esc(field.key)+'" '+(state.columns.indexOf(field.key)!==-1?'checked':'')+' '+(field.required?'disabled':'')+'>'+esc(field.label)+(field.required?' (required)':'')+'</label>';}).join('')+'<button type="button" data-view-reset-columns>Reset columns</button></div></details>'

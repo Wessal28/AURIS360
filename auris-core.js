@@ -14021,7 +14021,7 @@ function wsOpenToolboxTalk(){
 async function wsOpenPreStart(){
   var x=wsGetCurrent(),navigation=wsBeginLinkedNavigation('inspection');
   try{
-    await wsEnterLinkedPage(navigation);inspSwitchTab('prestart',document.getElementById('insp-tab-prestart'));psNew();navigation.check();wsSetRecordReturnContext('prestart',x.id,'manage',navigation);
+    await wsEnterLinkedPage(navigation);await inspSwitchTab('prestart',document.getElementById('insp-tab-prestart'));var opened=await psNew();if(!opened)throw Error('The pre-start editor did not open. The work order is unchanged.');navigation.check();wsSetRecordReturnContext('prestart',x.id,'manage',navigation);
     var act=document.getElementById('ps-activity');if(act)act.value=x.title||'';
     var loc=document.getElementById('ps-location');if(loc)loc.value=x.location||'';
     if(x.ra_ref)fillRiskAssessmentSelect('ps-ra-ref',x.ra_ref);
@@ -14033,7 +14033,7 @@ async function wsOpenPreStart(){
 async function wsOpenSiteInspection(){
   var x=wsGetCurrent(),navigation=wsBeginLinkedNavigation('inspection');
   try{
-    await wsEnterLinkedPage(navigation);inspSwitchTab('site',document.getElementById('insp-tab-site'));inspNew();navigation.check();wsSetRecordReturnContext('site',x.id,'manage',navigation);
+    await wsEnterLinkedPage(navigation);await inspSwitchTab('site',document.getElementById('insp-tab-site'));var opened=await inspNew();if(!opened)throw Error('The inspection editor did not open. The work order is unchanged.');navigation.check();wsSetRecordReturnContext('site',x.id,'manage',navigation);
     var site=document.getElementById('if-site');if(site)site.value=x.location||'';
     var dt=document.getElementById('if-date');if(dt)dt.value=wsDateKey(x.planned_start)||AurisWorkScheduleWorkspace.localDay(new Date());
     var sup=document.getElementById('if-by');if(sup&&x.supervisor_id)fillPersonSelect('if-by',pname(x.supervisor_id));
@@ -14691,7 +14691,7 @@ function wsSetRecordReturnContext(kind,workOrderId,mode,navigation){
   if(!workOrderId)return;
   var current=navigation?.current||AurisWorkScheduleWorkspace.session();
   var ctx={kind:kind,workOrderId:String(workOrderId),companyId:current.companyId,current:current,mode:navigation?.mode||mode||'preview',register:navigation?.register||wsRegisterContext,form:navigation?.form||null};
-  window.wsRecordReturnContext=ctx;document.getElementById('ws-linked-back')?.remove();
+  window.wsRecordReturnContext=ctx;window.auditSetWorkContext?.(kind,ctx);document.getElementById('ws-linked-back')?.remove();
   var page=document.querySelector('.page.active');if(!page||page.id==='page-workschedule')return;
   var back=document.createElement('button');back.id='ws-linked-back';back.type='button';back.className='btn ws-linked-back';back.textContent='Back to Work Schedule';back.addEventListener('click',function(){wsReturnToWork(kind);});
   var modalActions=document.getElementById('ra-readonly-report')?.querySelector('.ra-readonly-actions');if(modalActions)modalActions.prepend(back);else page.prepend(back);
@@ -14715,7 +14715,11 @@ function wsReturnToWork(kind){
     if(window.wsRecordReturnContext===ctx)window.wsRecordReturnContext=null;document.getElementById('ws-linked-back')?.remove();
     if(ctx.register){wsRegisterContext=ctx.register;wsRestoreRegisterContext(ctx.register,{focus:false});await wsSetView(ctx.register.view);}
     if(generation!==wsLinkedNavigationGeneration)return;
-    await wsRecordWindow(ctx.workOrderId,ctx.mode==='edit'?'edit':ctx.mode==='manage'?'manage':'view');
+    var opened=await wsRecordWindow(ctx.workOrderId,ctx.mode==='edit'?'edit':ctx.mode==='manage'?'manage':'view');
+    if(opened===true&&ctx.mode==='manage'&&['site','prestart'].includes(ctx.kind)){
+      if(ctx.current)AurisWorkScheduleWorkspace.assertSession(ctx.current);
+      if(generation===wsLinkedNavigationGeneration&&document.getElementById('page-workschedule')?.classList.contains('active')&&String(wsCurrentId)===ctx.workOrderId){var origin=document.getElementById(ctx.kind==='site'?'ws-act-siteinsp':'ws-act-prestart')?.querySelector('button:not([data-ws-browse])');if(origin?.isConnected&&!origin.disabled&&origin.getClientRects().length)origin.focus({preventScroll:true});}
+    }
     if(ctx.form&&ctx.mode==='edit'&&String(wsEditingId)===ctx.workOrderId){
       Object.keys(ctx.form.values).forEach(function(id){var node=document.getElementById(id),value=ctx.form.values[id];if(!node)return;if(node.type==='checkbox')node.checked=value;else if(node.multiple)Array.from(node.options).forEach(function(option){option.selected=value.includes(option.value);});else node.value=value;});
       wsFormBaseline=ctx.form.baseline;wsFormDateHints();wsFormTab(ctx.form.tab);
@@ -14779,8 +14783,9 @@ async function wsOpenLinkedRecord(kind,value){
     if(kind==='tbt'||kind==='prestart'||kind==='site'){
       var company=String(ccid()||''),user=String(prof?.id||''),work=wsCurrentId;
       var page=kind==='tbt'?'meetings':'inspection';
+      var role=activeRole(),fromWork=kind!=='tbt'&&document.getElementById('page-workschedule')?.classList.contains('active'),inspectionNavigation=fromWork?wsBeginLinkedNavigation(page):null;
       if(!canAccessPage(page))throw new Error('Access to the linked module is required.');
-      function guard(){if(company!==String(ccid()||'')||user!==String(prof?.id||'')||work!==wsCurrentId||!canAccessPage(page))throw new Error('Account, company or work order changed. Reopen the record.');}
+      function guard(){inspectionNavigation?.check(false);if(company!==String(ccid()||'')||user!==String(prof?.id||'')||(kind==='tbt'||fromWork)&&work!==wsCurrentId||kind!=='tbt'&&role!==activeRole()||!canAccessPage(page))throw new Error('Account, company or work order changed. Reopen the record.');}
       var uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
       var table=kind==='tbt'?'toolbox_talks':'inspections',field=uuid?'id':kind==='tbt'?'tbt_ref':'reference_no';
       var records=await api('/'+table+'?select=*&company_id=eq.'+encodeURIComponent(company)+'&'+field+'=eq.'+wsRestEqValue(value)+'&limit=1');
@@ -14789,8 +14794,10 @@ async function wsOpenLinkedRecord(kind,value){
         if(!window.AurisToolboxRecordWorkspace)throw new Error('Toolbox viewer is unavailable. Reload the page.');
         return window.AurisToolboxRecordWorkspace.open(String(record.id),{reference:record.tbt_ref||'',topics:TBT_TOPIC_CFG,assertContext:guard});
       }
-      auditAllData=auditAllData.filter(function(r){return String(r.id)!==String(record.id);});auditAllData.push(record);
-      auditOpenReadOnly(record.id);return;
+      var route=inspectionNavigation?await wsEnterLinkedPage(inspectionNavigation):await showPage(page,null);guard();
+      if(route?.cancelled||route?.ok===false||!document.getElementById('page-inspection')?.classList.contains('active'))return false;
+      if(inspectionNavigation)wsSetRecordReturnContext(kind,work,'manage',inspectionNavigation);else auditClearWorkOrigin();
+      var opened=await auditOpenReadOnly(record.id);guard();return opened;
     }
     if(kind==='event'){
       var eventCompany=String(ccid()||''),eventUser=String(prof?.id||''),eventRole=String(activeRole()),eventWork=wsCurrentId;
@@ -22064,26 +22071,25 @@ function jsaOpenReadOnly(id){
   var detail=steps.map(function(step,i){return 'Step '+(step.step_no||i+1)+': '+(step.task||step.step||step.description||'Untitled')+'\nHazards: '+(Array.isArray(step.hazards)?step.hazards.join('; '):step.hazards||'Not recorded')+'\nControls: '+(Array.isArray(step.controls)?step.controls.join('; '):step.controls||'Not recorded')+'\nPPE: '+(Array.isArray(step.ppe)?step.ppe.join('; '):step.ppe||'Not recorded');}).join('\n\n');
   aurisReadOnlyRecordModal('JSA / JHA · View',row.title||'Job safety analysis',row,[['Reference',row.jsa_ref],['Job description',row.job_description],['Location',row.location],['Work order',row.work_order_ref],['Prepared by',row.prepared_by],['Reviewed by',row.reviewed_by],['Approved by',row.approved_by],['Status',row.status],['Revision',row.revision],['Job steps, hazards, controls and PPE',detail||'No steps recorded'],['Correction guidance',row.status==='active'?'Historical Active JSA content is read-only. Create a new Draft for changed work or controls.':null]]);
 }
-function auditOpenReadOnly(id){
-  var row=(auditAllData||[]).find(function(x){return String(x.id)===String(id)&&String(x.company_id)===String(ccid());});if(!row)return;
-  document.getElementById('audit-inspection-report')?.closeReport?.();
-  var opener=document.activeElement,company=ccid(),modal=document.createElement('div'),oldOverflow=document.body.style.overflow;
+async function auditOpenReadOnly(id,options){
+  options=options||{};var UI=auditUI();if(UI.activeEditor()){toast('Close the current inspection editor before opening another record.',false);return false;}var origin=options.origin||UI.takeOrigin?.(id)||UI.currentOrigin()||UI.captureOrigin(),ticket=UI.beginIntent(origin),opener=document.activeElement,company=ticket.context.companyId,modal=document.createElement('div'),oldOverflow=UI.current()?.oldOverflow??document.body.style.overflow;
+  try{auditPermission(auditCurrentTab,'view',false,ticket.context);var row=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(company)+'&limit=2',function(){UI.assertIntent(ticket);}),id,company);UI.assertIntent(ticket);auditAllData=(auditAllData||[]).filter(function(item){return String(item.id)!==String(id);}).concat(row);
   modal.id='audit-inspection-report';modal.className='inspection-report-overlay';
-  var reviewState=row.review_status||'draft',canReview=reviewState==='pending_review'&&String(row.reviewer_profile_id||'')===String(prof?.id||'')&&String(row.created_by||'')!==String(prof?.id||'');
-  modal.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="inspection-report-title"><header><div><p>Audit / inspection · '+(reviewState==='approved'?'Approved report':reviewState==='pending_review'?'Awaiting independent review':reviewState==='changes_requested'?'Changes requested':'Draft report · reviewer sign-off pending')+'</p><h2 id="inspection-report-title">'+escH(row.site||row.activity||row.audit_scope||'Inspection')+'</h2></div><div><button type="button" class="btn inspection-report-findings-link">Findings</button> '+(canReview?'<button type="button" class="btn inspection-report-approve">Approve</button> <button type="button" class="btn inspection-report-reject">Request changes</button> ':'')+(reviewState==='pending_review'&&['admin','hse_manager','sephs_admin'].includes(activeRole())?'<button type="button" class="btn inspection-report-reassign">Reassign reviewer</button> ':'')+(isMgr()&&!['pending_review','approved'].includes(reviewState)?'<button type="button" class="btn inspection-report-edit">Edit</button> ':'')+'<button type="button" class="btn inspection-report-close" aria-label="Close inspection report">Close</button></div></header><div class="inspection-report-body">'+auditInspectionReportHTML(row)+'<section><h3>Recorded findings / non-conformances</h3><div id="inspection-report-findings" role="status">Loading recorded findings…</div></section><section><h3>Linked corrective actions</h3><div id="inspection-report-actions" role="status">Loading linked actions…</div></section></div></section>';
-  document.body.appendChild(modal);
+  var reviewState=row.review_status||'not_recorded',canReview=reviewState==='pending_review'&&String(row.reviewer_profile_id||'')===String(prof?.id||'')&&String(row.created_by||'')!==String(prof?.id||'');
+  modal.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="inspection-report-title"><header><div><p>Audit / inspection · '+(reviewState==='approved'?'Approved report':reviewState==='pending_review'?'Awaiting independent review':reviewState==='changes_requested'?'Changes requested':reviewState==='draft'?'Draft report · reviewer sign-off pending':'Review status not recorded')+'</p><h2 id="inspection-report-title">'+escH(row.site||row.activity||row.audit_scope||'Inspection')+'</h2></div><div><button type="button" class="btn inspection-report-findings-link">Findings</button> '+(canReview?'<button type="button" class="btn inspection-report-approve">Approve</button> <button type="button" class="btn inspection-report-reject">Request changes</button> ':'')+(reviewState==='pending_review'&&['admin','hse_manager','sephs_admin'].includes(activeRole())?'<button type="button" class="btn inspection-report-reassign">Reassign reviewer</button> ':'')+(isMgr()&&!['pending_review','approved'].includes(reviewState)?'<button type="button" class="btn inspection-report-edit">Edit</button> ':'')+'<button type="button" class="btn inspection-report-close" aria-label="Close inspection report">Close</button></div></header><div class="inspection-report-body">'+auditInspectionReportHTML(row)+'<section><h3>Recorded findings / non-conformances</h3><div id="inspection-report-findings" role="status">Loading recorded findings…</div></section><section><h3>Linked corrective actions</h3><div id="inspection-report-actions" role="status">Loading linked actions…</div></section></div></section>';
+  var work=auditWorkOrigin===window.wsRecordReturnContext&&wsRecordReturnMatches(row.inspection_type==='prestart'?'prestart':'site')?auditWorkOrigin:null;UI.mount(modal,ticket,{kind:'inspection',id:String(row.id),row:row,tab:options.tab||'report',parent:options.parent||null,oldOverflow:oldOverflow,keyboard:false,resume:function(nextOrigin,target){return auditOpenReadOnly(row.id,{origin:nextOrigin,restoreSnapshot:target});},onHide:function(){document.body.style.overflow=oldOverflow;},onClose:function(){if(work&&work===auditWorkOrigin&&work===window.wsRecordReturnContext&&wsRecordReturnMatches(work.kind))return wsReturnToWork(work.kind);return false;}});
   var printButton=document.createElement('button');printButton.type='button';printButton.className='btn inspection-report-print';printButton.textContent='Print this report';modal.querySelector('header>div:last-child').prepend(printButton);
-  printButton.addEventListener('click',async function(){if(printButton.disabled)return;printButton.disabled=true;try{await auditPrintSavedRecord(row.id,function(){if(!modal.isConnected)throw Error('The inspection viewer was closed. Reopen the report to print it.');});}catch(error){toast(error.message||String(error),false);}finally{if(printButton.isConnected)printButton.disabled=false;}});
+  printButton.addEventListener('click',async function(){if(printButton.disabled)return;printButton.disabled=true;try{await auditPrintSavedRecord(row.id,function(){auditReportGuard(modal,ticket);});}catch(error){toast(error.message||String(error),false);}finally{if(printButton.isConnected)printButton.disabled=false;}});
   document.body.style.overflow='hidden';
-  var close=function(){modal.remove();document.body.style.overflow=oldOverflow;if(typeof wsRecordReturnMatches==='function'&&wsRecordReturnMatches())wsReturnToWork();else if(opener?.isConnected)opener.focus();};
-  modal.closeReport=close;
-  modal.querySelector('.inspection-report-close').addEventListener('click',close);
-  modal.querySelector('.inspection-report-edit')?.addEventListener('click',function(){if(String(ccid())!==String(row.company_id)||!isMgr())return;close();if(row.inspection_type==='prestart')psOpen(row.id);else auditOpen(row.id);});
+  var close=function(returnToWork){try{auditReportGuard(modal,ticket);return UI.close({host:modal,restore:returnToWork===true,cancel:returnToWork===true});}catch(_){return false;}};
+  modal.closeReport=function(returnToWork){return close(returnToWork===true);};
+  modal.querySelector('.inspection-report-close').addEventListener('click',function(){close(true);});
+  modal.querySelector('.inspection-report-edit')?.addEventListener('click',function(){try{auditReportGuard(modal,ticket);auditPermission(row.inspection_type==='prestart'?'prestart':auditCurrentTab,'edit',true,ticket.context);var returnTo=UI.snapshot();if(row.inspection_type==='prestart')psOpen(row.id,{origin:origin,returnTo:returnTo});else auditOpen(row.id,{origin:origin,returnTo:returnTo});}catch(error){toast(error.message,false);}});
   modal.querySelector('.inspection-report-approve')?.addEventListener('click',function(){auditReviewDecision(row.id,'approved',modal);});
   modal.querySelector('.inspection-report-reject')?.addEventListener('click',function(){auditReviewDecision(row.id,'changes_requested',modal);});
   modal.querySelector('.inspection-report-reassign')?.addEventListener('click',function(){auditReassignReviewer(row.id,modal);});
-  modal.querySelector('.inspection-report-findings-link').addEventListener('click',function(){if(String(ccid())!==String(row.company_id))return;close();auditSwitchTab('findings');});
-  modal.addEventListener('click',function(event){var button=event.target.closest('.inspection-report-action-link');if(!button||String(ccid())!==String(row.company_id))return;var actionId=button.dataset.actionId;close();showPage('actions');setTimeout(function(){mapOpenDetail(actionId);},150);});
+  modal.querySelector('.inspection-report-findings-link').addEventListener('click',function(){try{auditReportGuard(modal,ticket);close(false);auditSwitchTab('findings',null,{inspectionId:row.id,keepFilters:true});}catch(error){toast(error.message,false);}});
+  modal.addEventListener('click',function(event){var button=event.target.closest('.inspection-report-action-link');if(!button||String(ccid())!==String(row.company_id))return;var actionId=button.dataset.actionId;try{auditReportGuard(modal,ticket);auditOpenLinkedAction(actionId,{inspectionId:row.id,snapshot:UI.snapshot(),origin:origin,workContext:work});}catch(error){toast(error.message,false);}});
   modal.querySelectorAll('.inspection-photo-preview').forEach(function(button){button.addEventListener('click',function(){
     var viewer=modal.querySelector('.inspection-photo-viewer');
     viewer.querySelector('img').src=button.querySelector('img').src;
@@ -22092,7 +22098,7 @@ function auditOpenReadOnly(id){
   });});
   modal.querySelector('.inspection-photo-viewer button').addEventListener('click',function(){modal.querySelector('.inspection-photo-viewer').hidden=true;});
   modal.addEventListener('keydown',function(ev){
-    if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();if(!modal.querySelector('.inspection-photo-viewer').hidden)modal.querySelector('.inspection-photo-viewer').hidden=true;else close();}
+    if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();if(!modal.querySelector('.inspection-photo-viewer').hidden)modal.querySelector('.inspection-photo-viewer').hidden=true;else close(true);}
     if(ev.key==='Tab'){
       var buttons=Array.from(modal.querySelectorAll('button,a[href]')).filter(function(el){return !el.disabled;});
       var first=buttons[0],last=buttons[buttons.length-1];
@@ -22103,56 +22109,32 @@ function auditOpenReadOnly(id){
   modal.querySelector('.inspection-report-close').focus();
   var findings=modal.querySelector('#inspection-report-findings');
   if(!row.company_id){findings.textContent='Findings could not be loaded: this record has no company identifier.';return;}
-  api('/audit_findings?select=*&company_id=eq.'+encodeURIComponent(row.company_id)+'&inspection_id=eq.'+encodeURIComponent(row.id)+'&order=created_at.asc').then(function(rows){
-    if(!modal.isConnected||String(ccid())!==String(company))return;
-    if(!Array.isArray(rows))throw new Error('Invalid findings response');
+  var findingsReady=auditReadAll('/audit_findings?select=*&company_id=eq.'+encodeURIComponent(row.company_id)+'&inspection_id=eq.'+encodeURIComponent(row.id)+'&order=created_at.asc,id.asc',function(){auditReportGuard(modal,ticket);}).then(function(rows){
+    try{auditReportGuard(modal,ticket);}catch(_){return;}
+    if(rows.some(function(f){return !f.id||String(f.company_id)!==String(company)||String(f.inspection_id)!==String(row.id);}))throw Error('Finding scope could not be confirmed.');
     findings.innerHTML=auditInspectionFindingsHTML(rows.filter(function(f){return String(f.company_id)===String(row.company_id)&&String(f.inspection_id)===String(row.id);}));
-  }).catch(function(){if(modal.isConnected&&String(ccid())===String(company))findings.textContent='Recorded findings could not be loaded. The report may be incomplete. Close and reopen it to retry.';});
+  }).catch(function(){try{auditReportGuard(modal,ticket);}catch(_){return;}findings.textContent='Recorded findings could not be loaded. The report may be incomplete. Close and reopen it to retry.';});
   var linkedActions=modal.querySelector('#inspection-report-actions');
-  api('/action_tracker?select=id,title,description,status,target_date,action_no&company_id=eq.'+encodeURIComponent(row.company_id)+'&source_module=eq.inspection&source_id=eq.'+encodeURIComponent(row.id)+'&order=created_at.asc').then(function(actions){
-    if(!modal.isConnected||String(ccid())!==String(company))return;
-    linkedActions.innerHTML=actions?.length?actions.map(function(action){return '<div class="inspection-report-item"><strong>'+escH(action.title||action.description||'Corrective action')+'</strong> · '+escH(action.status||'open')+(action.target_date?' · Due '+escH(action.target_date):'')+' <button type="button" class="btn btn-sm inspection-report-action-link" data-action-id="'+escH(action.id)+'">Open action</button></div>';}).join(''):'<p>No linked corrective actions recorded.</p>';
-  }).catch(function(){if(modal.isConnected&&String(ccid())===String(company))linkedActions.textContent='Linked actions could not be loaded. Reopen the report to retry.';});
+  var actionsReady=auditReadAll('/action_tracker?select=id,company_id,source_module,source_id,title,description,status,target_date,action_no&company_id=eq.'+encodeURIComponent(row.company_id)+'&source_module=eq.inspection&source_id=eq.'+encodeURIComponent(row.id)+'&order=created_at.asc,id.asc',function(){auditReportGuard(modal,ticket);}).then(function(actions){
+    try{auditReportGuard(modal,ticket);}catch(_){return;}
+    if(actions.some(function(action){return !action.id||String(action.company_id)!==String(company)||action.source_module!=='inspection'||String(action.source_id)!==String(row.id);}))throw Error('Action source scope could not be confirmed.');linkedActions.innerHTML=actions?.length?actions.map(function(action){return '<div class="inspection-report-item"><strong>'+escH(action.title||action.description||'Corrective action')+'</strong> · '+escH(action.status||'open')+(action.target_date?' · Due '+escH(action.target_date):'')+' <button type="button" class="btn btn-sm inspection-report-action-link" data-action-id="'+escH(action.id)+'">Open action</button></div>';}).join(''):'<p>No linked corrective actions recorded.</p>';
+  }).catch(function(){try{auditReportGuard(modal,ticket);}catch(_){return;}linkedActions.textContent='Linked actions could not be loaded. Reopen the report to retry.';});
+  await Promise.all([findingsReady,actionsReady]);auditReportGuard(modal,ticket);try{UI.assertIntent(ticket);if(options.restoreSnapshot){var restored=options.restoreSnapshot,body=modal.querySelector('.inspection-report-body');if(body)body.scrollTop=restored.scroll||0;var focus=restored.focus&&modal.querySelector(restored.focus.attr?'['+restored.focus.attr+'="'+String(restored.focus.value).replace(/"/g,'')+'"]':'.'+restored.focus.className);focus?.focus({preventScroll:true});}}catch(_){}return modal;
+  }catch(error){try{UI.assertIntent(ticket);UI.rebaseView(ticket,opener);toast(error.message,false);}catch(_){}return false;}
 }
+function auditReportGuard(host,scope){var UI=auditUI(),view=UI.current();UI.assertScope(scope);if(view?.host!==host)throw Error('The selected inspection report changed.');UI.assertView(view.ticket);return view;}
+var auditActionReturn=null,auditActionNavigation=0,auditNavigationListener=false;
+async function auditOpenLinkedAction(id,source){var context=AurisAuditListWorkspace.session(),request=++auditActionNavigation,destination=document.getElementById('page-actions'),departed=false,observer=typeof MutationObserver!=='undefined'&&destination?new MutationObserver(function(records){if(records.some(function(record){return String(record.oldValue||'').split(/\s+/).includes('active');}))departed=true;}):null;source=Object.assign({inspectionId:null,snapshot:null,origin:auditUI().captureOrigin()},source);auditPermission(auditCurrentTab||'all','view',false,context);auditActionPermission('view');auditActionReturn={context:context,source:source};observer?.observe(destination,{attributes:true,attributeFilter:['class'],attributeOldValue:true});auditUI().close({restore:false,cancel:false});try{var result=await showPage('actions');var records=observer?.takeRecords()||[];if(records.some(function(record){return String(record.oldValue||'').split(/\s+/).includes('active');}))departed=true;AurisAuditListWorkspace.assertSession(context);if(request!==auditActionNavigation||departed||result?.cancelled||result?.ok===false||!destination?.classList.contains('active'))return false;await mapOpenDetail(id);return true;}catch(error){try{AurisAuditListWorkspace.assertSession(context);if(request===auditActionNavigation)toast(error.message,false);}catch(_){}return false;}finally{observer?.disconnect();}}
+function auditInstallReturn(){if(auditNavigationListener)return;auditNavigationListener=true;document.addEventListener('auris:navigation-restored',function(event){if(event.detail?.module!=='inspection'||!auditActionReturn)return;var pending=auditActionReturn;auditActionReturn=null;try{AurisAuditListWorkspace.assertSession(pending.context);if(!document.getElementById('page-inspection')?.classList.contains('active')||auditUI().activeEditor())return;var source=pending.source;if(source.inspectionId)auditOpenReadOnly(source.inspectionId,{origin:auditUI().captureOrigin(),restoreSnapshot:source.snapshot});}catch(_){}});}
 function auditPrintSavedRecord(id,guard){
   var row=(auditAllData||[]).find(function(item){return String(item.id)===String(id)&&String(item.company_id)===String(ccid());});
   if(!row)throw Error('This inspection is unavailable in the selected company.');
   if(!window.AurisInspectionReports)throw Error('Inspection report printing is unavailable. Reload Audits & Inspections.');
   return window.AurisInspectionReports.print(row.id,{type:row.inspection_type,guard:guard});
 }
-function auditInspectionFieldsHTML(fields){
-  return '<dl class="inspection-report-fields">'+fields.filter(function(f){return f[1]!==null&&f[1]!==undefined&&f[1]!=='';}).map(function(f){return '<div><dt>'+escH(f[0])+'</dt><dd>'+escH(String(f[1]))+'</dd></div>';}).join('')+'</dl>';
-}
-function auditInspectionFindingsHTML(rows){
-  return rows.length?rows.map(function(f){return '<article class="inspection-report-item">'+auditInspectionFieldsHTML([['Reference',f.finding_ref],['Type',f.finding_type],['Clause',f.clause],['Finding',f.description],['Evidence',f.evidence],['Corrective action',f.corrective_action],['Assigned to',f.assigned_to],['Status',f.status],['Verification evidence',f.verification_evidence],['Verified by',f.verified_by],['Closed date',f.closed_date]])+'</article>';}).join(''):'<p>No findings recorded.</p>';
-}
-function auditInspectionReportHTML(row){
-  var h='<section><h3>Inspection details</h3>'+auditInspectionFieldsHTML([
-    ['Reference',row.reference_no],['Type',row.inspection_type],['Site / department',[row.site||row.if_site,row.department].filter(Boolean).join(' / ')],
-    ['Location',row.location||row.gps_address],['Inspection date',row.inspection_date||row.if_date],['Inspector',row.inspector||row.by||row.if_by||row.performed_by],
-    ['Standard',row.audit_standard],['Scope',row.audit_scope],['Lead auditor',row.lead_auditor],['Audit team',row.audit_team],['Auditee',row.auditee],
-    ['Status',row.status],['Review',row.review_status||'Draft'],['Review notes',row.review_notes],['Reviewed by',row.reviewed_by],['Review date',row.reviewed_date],['Priority',row.priority],['Repeat',row.recurrence_interval&&row.recurrence_interval!=='none'?row.recurrence_interval:null],['Next due',row.next_due_date],['Score',row.score_good!=null?row.score_good+' good / '+(row.score_insuf||0)+' insufficient':null]
-  ])+'</section><section><h3>Checklist and observations</h3>';
-  var items=Array.isArray(row.items)?row.items.filter(function(i){return i&&typeof i==='object';}):[];
-  h+=items.length?'<div class="inspection-report-table-wrap"><table class="inspection-report-table"><thead><tr><th>Item</th><th>Result</th><th>Observations</th></tr></thead><tbody>'+items.map(function(c,i){var result=String(c.result||'').toLowerCase();return '<tr class="inspection-result-'+(result==='insufficient'?'insufficient':result==='good'?'good':'other')+'"><th scope="row"><strong>'+escH((i+1)+'. '+(c.item||c.item_name||'Untitled item'))+'</strong>'+(c.category||c.ca?'<small>'+escH(c.category||c.ca)+'</small>':'')+(c.guidance?'<small>'+escH(c.guidance)+'</small>':'')+'</th><td><span class="inspection-result-badge">'+escH(({good:'Good',insufficient:'Insufficient',na:'N/A'})[result]||'Not answered')+'</span></td><td>'+escH(c.observation||c.obs||'—')+'</td></tr>';}).join('')+'</tbody></table></div>':'<p>No checklist answers were saved with this record. A score alone cannot reconstruct the checklist.</p>';
-  h+='</section><section><h3>Overall observations</h3>'+auditInspectionFieldsHTML([['Positive observations',row.positive_obs||row.if_pos],['Findings / improvements',row.negative_obs||row.if_neg]])+'</section>';
-  if(row.inspection_type==='prestart')h+='<section><h3>Pre-start task and controls</h3>'+auditInspectionFieldsHTML([
-    ['Activity / task',row.activity||row.site],['Time',row.inspection_time],['Duration (hours)',row.duration_hours],['Supervisor',row.supervisor||row.inspector],['Team members',row.team_members],['Risk assessment',row.ra_ref],['Permit to work',row.ptw_ref],
-    ['Hazards',row.hazards],['Control measures',row.controls],['PPE required',Array.isArray(row.ppe_required)?row.ppe_required.join(', '):row.ppe_required],['Additional PPE',row.ppe_extra],
-    ['Toolbox talk completed',row.tbt_done==null?null:row.tbt_done?'Yes':'No'],['Topics covered',row.tbt_topics],['Stop Work Authority briefing',row.stop_work_briefed==null?null:row.stop_work_briefed?'Yes':'No'],['Decision',row.decision],['Decision notes',row.decision_notes]
-  ])+'</section>';
-  var actions=Array.isArray(row.action_items)?row.action_items.filter(Boolean):[];
-  h+='<section><h3>Corrective actions</h3>'+(actions.length?'<div class="inspection-report-table-wrap"><table class="inspection-report-table"><thead><tr><th>Action</th><th>Responsible</th><th>Due date</th></tr></thead><tbody>'+actions.map(function(a){return '<tr><td>'+escH(a.description||'—')+'</td><td>'+escH(a.responsible||'—')+'</td><td>'+escH(a.target_date||'—')+'</td></tr>';}).join('')+'</tbody></table></div>':'<p>No corrective actions recorded.</p>')+'</section>';
-  var photos=Array.isArray(row.photos)?row.photos.filter(Boolean):[];
-  h+='<section><h3>Evidence attachments</h3>'+(photos.length?'<div class="inspection-photo-grid">'+photos.map(function(p){
-    var raw=typeof p==='string'?p:(p.url||p.file_url||p.data_url||''),url=null;
-    if(/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(raw))url=raw;
-    else try{var parsed=new URL(raw);if(['http:','https:'].includes(parsed.protocol)&&!parsed.username&&!parsed.password)url=parsed.href;}catch(_){}
-    var name=typeof p==='string'?(p.split('/').pop()||'Audit evidence'):(p.file_name||p.name||p.title||'Audit evidence'),image=(typeof p==='object'&&p.type==='photo')||/\.(?:png|jpe?g|webp|gif)(?:$|[?#])/i.test(name)||/^data:image\//i.test(raw);
-    return url&&image?'<button type="button" class="inspection-photo-preview" aria-label="Enlarge '+escH(name)+'"><img src="'+escH(url)+'" alt="'+escH(name)+'" loading="lazy"><span>'+escH(name)+'</span></button>':url?'<a href="'+escH(url)+'" target="_blank" rel="noopener noreferrer">'+escH(name)+'</a>':'<span>'+escH(name)+' — unavailable or unsafe link</span>';
-  }).join('')+'</div>':'<p>No evidence attachments recorded.</p>')+'</section>';
-  return h+'<section><h3>Sign-off</h3>'+auditInspectionFieldsHTML([['Inspector / supervisor',row.sign_inspector],['Signed',row.prestart_signed_at||row.sign_date],['Reviewer',row.sign_reviewer||row.reviewed_by],['Reviewed',row.sign_reviewer_date||row.reviewed_date]])+'</section><div class="inspection-photo-viewer" hidden><button type="button" aria-label="Close enlarged photo">Close photo</button><img alt=""></div>';
-}
+function auditInspectionFieldsHTML(fields){if(!window.AurisAuditReportMarkup)throw Error('Inspection report markup is still loading. Reopen Audits & Inspections.');return window.AurisAuditReportMarkup.fields(fields);}
+function auditInspectionFindingsHTML(rows){if(!window.AurisAuditReportMarkup)throw Error('Inspection report markup is still loading. Reopen Audits & Inspections.');return window.AurisAuditReportMarkup.findings(rows);}
+function auditInspectionReportHTML(row){if(!window.AurisAuditReportMarkup)throw Error('Inspection report markup is still loading. Reopen Audits & Inspections.');return window.AurisAuditReportMarkup.report(row);}
 
 // -- CONTRACTOR FORM -----------------------------------------------------------
 function conShowForm(){
@@ -32512,77 +32494,59 @@ async function saveTraining(){
 
 let auditAllData=[], auditEditId=null, auditCurrentTab='all', auditAIRequest=0, auditTemplateRequest=0, auditAssetRequest=0, auditAssets=[], auditSaving=false, auditRestoreError=false, auditFindingsLoading=false;
 let auditTemplates=[], auditFindingsData=[];
+var auditEditor=null,auditPrestartEditor=null,auditWorkOrigin=null,auditFindingsInspectionId='',auditSourceState={},auditReadRequests={},auditReportRequest=0,auditSavingOwner=null;
+window.AurisAuditSection=function(){return auditCurrentTab||'all';};
+function auditUI(){if(!window.AurisAuditRecords)throw Error('Audit controls are still loading. Reopen Audits & Inspections.');return window.AurisAuditRecords;}
+function auditRetainOption(control,value,label){if(!control)return;if(value&&!Array.from(control.options).some(function(option){return option.value===String(value);})){var option=document.createElement('option');option.value=String(value);option.textContent=label||'Recorded: '+value;control.appendChild(option);}control.value=String(value??'');}
+function auditPermission(section,action,manager,context){if(context)AurisAuditListWorkspace.assertSession(context);var policy=window.AurisUserAccess;if(!canAccessPage('inspection')||manager&&!isMgr()||policy&&(!policy.sectionAllowed(prof,'inspection',section)||!policy.allowed(prof,'inspection','view')||!policy.allowed(prof,'inspection',action)||!policy.allowed(prof,'inspection.'+section,'view')||!policy.allowed(prof,'inspection.'+section,action)))throw Error('Your inspection access changed. Reopen the intended record.');}
+function auditBeginEditor(kind,options){options=options||{};var section=options.section||auditCurrentTab||'all',action=options.action||(options.id?'edit':'create'),context=AurisAuditListWorkspace.session();auditPermission(section,action,!!options.manager,context);var state=auditUI().beginEditor(kind,options);state.auditContext=context;state.operationSection=section;state.operationAction=action;state.managerRequired=!!options.manager;state.workContext=auditWorkOrigin&&auditWorkOrigin===window.wsRecordReturnContext&&wsRecordReturnMatches(kind==='prestart'?'prestart':'site')?auditWorkOrigin:null;return state;}
+function auditAssertEditor(state,ticket){auditUI().assertEditor(state,ticket);auditPermission(state.operationSection,state.operationAction,state.managerRequired,state.auditContext);return state;}
+function auditEditorCurrent(state,ticket){try{auditAssertEditor(state,ticket);return true;}catch(_){return false;}}
+function auditBusy(state,busy){state.busy=busy;state.host?.querySelectorAll('input,select,textarea,button').forEach(function(node){if(node.matches('[data-audit-close]'))return;if(busy||state.pending||state.uncertain||state.cancelledOutcome||state.followupPending){if(!node.disabled){node.dataset.auditBusyDisabled='1';node.disabled=true;}}else if(node.dataset.auditBusyDisabled){delete node.dataset.auditBusyDisabled;node.disabled=false;}});state.host?.querySelectorAll('[data-audit-submit]').forEach(function(node){node.disabled=busy||state.cancelledOutcome||state.uncertain&&!state.pending&&!state.reviewOperation;node.textContent=state.cancelledOutcome?'Outcome unconfirmed':state.pending||state.reviewOperation?'Confirm saved record':busy?'Saving…':state.followupPending?'Finish saved record':node.dataset.auditLabel||'Save';});}
+function auditFinish(state,ticket){if(auditEditorCurrent(state,ticket))auditBusy(state,false);else if(auditUI().settleEditor(state,ticket))auditBusy(state,false);}
+function auditAttachEditor(state,host,options){auditUI().attachEditor(state,host,Object.assign({persistent:true},options));host.querySelectorAll('[data-audit-submit]').forEach(function(node){node.dataset.auditLabel=node.textContent.trim();});return state;}
+function auditFormEnter(state,host,titleId){document.getElementById('page-inspection')?.classList.add('audit-editor-active');['audit-view-register','audit-view-findings'].forEach(function(id){var node=document.getElementById(id);if(node)node.style.display='none';});if(state.kind==='prestart'){document.getElementById('audit-view-prestart').style.display='block';document.getElementById('ps-list-view').style.display='none';document.getElementById('audit-form3view').style.display='none';}else{document.getElementById('audit-view-prestart').style.display='none';document.getElementById('ps-form3view').style.display='none';}host.style.display='block';auditWorkBanner(state);auditAttachEditor(state,host,{titleId:titleId,onHide:function(){document.getElementById('page-inspection')?.classList.remove('audit-editor-active');if(auditEditor===state)auditEditor=null;if(auditPrestartEditor===state)auditPrestartEditor=null;},onClose:function(options){auditRestoreSection();if(options?.returnToWork&&auditWorkContextValid(state))wsReturnToWork(state.kind==='prestart'?'prestart':'site');}});auditDateCaptions(state);}
+function auditSectionForType(type){return ['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory'].includes(type)?'audit':Object.hasOwn(AUDIT_TYPE_CFG,type)?type:'all';}
+function auditFormFailure(state,ticket,error){if(!auditEditorCurrent(state,ticket))return false;auditFormFeedback(error.message||String(error),true);if(!state.host){toast(error.message||String(error),false);var UI=auditUI(),origin=state.ticket.origin;UI.completeEditor(state,{restore:false});try{UI.rebaseView(UI.beginIntent(origin));}catch(_){}}return false;}
+function auditExact(rows,id,company,parentKey,parentId){if(!Array.isArray(rows)||rows.length!==1||!rows[0]?.id||id&&String(rows[0].id)!==String(id)||String(rows[0].company_id)!==String(company)||parentKey&&String(rows[0][parentKey])!==String(parentId))throw Error('The exact saved inspection record could not be confirmed.');return rows[0];}
+function auditValueEqual(left,right){if(left===right)return true;if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;var keys=Object.keys(left),other=Object.keys(right);return keys.length===other.length&&keys.every(function(key){return Object.hasOwn(right,key)&&auditValueEqual(left[key],right[key]);});}
+function auditConfirm(row,body){Object.keys(body).forEach(function(key){if(['updated_at','created_by'].includes(key)||['if_site','if_date','if_by','if_pos','if_neg','by'].includes(key)&&!Object.hasOwn(row,key))return;var value=body[key],saved=row[key];if(value===null&&(saved===null||saved===undefined||saved===''))return;if(typeof value==='number'&&saved!==null&&saved!==''&&Number(saved)===value)return;if(!auditValueEqual(saved,value))throw Error('Saved '+key.replace(/_/g,' ')+' was not confirmed.');});return row;}
+function auditActionPermission(action){if(!canAccessPage('actions')||window.AurisUserAccess&&!window.AurisUserAccess.allowed(prof,'actions',action))throw Error('Corrective Action '+action+' access is required for this saved inspection follow-up.');}
+async function auditWriteStep(state,ticket,key,table,body,id,parentKey,parentId){
+ auditAssertEditor(state,ticket);state.steps=state.steps||{};var item=state.steps[key];if(item?.confirmed)return item.row;if(item?.unknown&&!item.id)throw Error('The '+key+' outcome is unconfirmed. This editor will not repeat it. Review saved records before starting another operation.');function valid(){auditAssertEditor(state,ticket);if(table==='action_tracker')auditActionPermission(item.action);else if(table==='audit_findings')auditPermission('findings',item.action,false,state.auditContext);}if(!item)item=state.steps[key]={table:table,body:JSON.parse(JSON.stringify(body)),id:id||null,action:id?'edit':'create',unknown:false,confirmed:false};valid();
+ try{var rows;if(item.unknown)rows=await auditRead('/'+table+'?select=*&id=eq.'+encodeURIComponent(item.id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',valid);else{item.unknown=true;state.uncertain=true;rows=await apiWriteWithMissingColumnFallback('/'+table+(item.id?'?id=eq.'+encodeURIComponent(item.id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId):''),{m:item.id?'PATCH':'POST',p:'return=representation',b:item.body},'Inspection follow-up');}valid();var row=auditExact(rows,item.id,state.auditContext.companyId,parentKey,parentId);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(row.id)))throw Error('No valid saved record UUID was confirmed.');item.id=String(row.id);state.pending={key:key,id:item.id};if(key==='inspection'){state.id=item.id;if(state.kind==='prestart')window.psEditId=item.id;else auditEditId=item.id;}if(table==='action_tracker'&&(row.source_module!=='inspection'||String(row.source_id)!==String(state.id)))throw Error('The saved Action source identity did not match this inspection.');auditConfirm(row,item.body);item.confirmed=true;item.unknown=false;item.row=row;state.pending=null;state.uncertain=false;return row;
+ }catch(error){if(auditEditorCurrent(state,ticket)){if(auditRejected(error)){delete state.steps[key];state.pending=null;state.uncertain=false;}else if(item.id)state.pending={key:key,id:item.id};}throw error;}
+}
+function auditRejected(error){return Number(error?.status)>=400&&Number(error?.status)<500&&![408,429].includes(Number(error.status));}
+async function auditRead(path,guard){var controller=typeof AbortController!=='undefined'?new AbortController():null,timer;try{guard?.();var rows=await Promise.race([api(path,controller?{signal:controller.signal}:{}),new Promise(function(_,reject){timer=setTimeout(function(){controller?.abort();reject(Error('This inspection source timed out. Use Retry to load it again.'));},15000);})]);guard?.();if(!Array.isArray(rows))throw Error('Inspection source returned an invalid record list.');return rows;}finally{clearTimeout(timer);}}
+async function auditReadAll(path,guard){var rows=[],base=path.replace(/&(?:limit|offset)=\d+/g,'');for(var i=0;i<100;i++){var batch=await auditRead(base+'&limit=500&offset='+i*500,guard);rows.push.apply(rows,batch);if(batch.length<500)return rows;}throw Error('Inspection source exceeds the complete-read boundary. Narrow the source before relying on its totals.');}
+function auditReadGuard(name){var ticket=auditUI().captureRead(),request={ticket:ticket};auditReadRequests[name]=request;return function(){auditUI().assertScope(ticket);if(auditReadRequests[name]!==request)throw Error('A newer inspection request replaced this source.');return ticket;};}
+function auditSourceError(host,subject,error,retry){console.error('[Audits source]',subject,{code:error?.code||'',status:error?.status||null,message:String(error?.message||error)});host.innerHTML='<div class="audit-source-error" role="alert"><p>'+escH(window.AurisSourceRecovery?.message(error,subject)||subject+' could not be loaded. Retry or contact an administrator.')+'</p><button type="button" class="btn" data-audit-retry>Retry</button></div>';host.querySelector('[data-audit-retry]')?.addEventListener('click',retry);}
+function auditWorkContextValid(state){return !!state?.workContext&&state.workContext===auditWorkOrigin&&state.workContext===window.wsRecordReturnContext&&wsRecordReturnMatches(state.kind==='prestart'?'prestart':'site');}
+window.auditSetWorkContext=function(kind,context){if(!['site','prestart'].includes(kind)||String(context.companyId)!==String(ccid()))return;auditWorkOrigin=context;var state=kind==='prestart'?auditPrestartEditor:auditEditor;if(state?.active){state.workContext=context;auditWorkBanner(state);var ticket=state.ticket;requestAnimationFrame(function(){if(auditEditorCurrent(state,ticket)){auditDateCaptions(state);auditUI().markEditorClean(state);}});}};
+function auditWorkBanner(state){var host=state.host||document.getElementById(state.kind==='prestart'?'ps-form3view':'audit-form3view'),banner=host.querySelector('[data-audit-work-context]');if(!banner){banner=document.createElement('p');banner.setAttribute('data-audit-work-context','');banner.setAttribute('role','status');host.prepend(banner);}banner.textContent=auditWorkContextValid(state)?'Linked to Work Schedule '+state.workContext.workOrderId+'. Prefilled details come from this work order; review them before saving.':'Standalone inspection — no work-order prefill or automatic link.';}
+function auditClearWorkOrigin(){auditWorkOrigin=null;if(['site','prestart'].includes(window.wsRecordReturnContext?.kind)){window.wsRecordReturnContext=null;document.getElementById('ws-linked-back')?.remove();}}
+function auditDateCaptions(state){state.host?.querySelectorAll('input[type="date"],input[type="datetime-local"]').forEach(function(input){var caption=input.parentElement.querySelector('[data-audit-date-for="'+input.id+'"]');if(!caption){caption=document.createElement('small');caption.setAttribute('data-audit-date-for',input.id);caption.setAttribute('role','status');input.after(caption);}function update(){if(!auditEditorCurrent(state,state.ticket))return;caption.textContent=input.type==='datetime-local'?AurisAuditListWorkspace.localDateTime(input.value.split('T')[0],input.value.split('T')[1]):AurisAuditListWorkspace.dateText(input.value);}if(!input.dataset.auditDateBound){input.dataset.auditDateBound='1';input.addEventListener('input',function(){var current=auditUI().activeEditor();if(current?.host?.contains(input))auditDateCaptions(current);});input.addEventListener('change',function(){var current=auditUI().activeEditor();if(current?.host?.contains(input))auditDateCaptions(current);});}update();});}
 function auditLocalDate(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function auditClearAI(){auditAIRequest++;window.auditAIReviewData=null;var el=document.getElementById('audit-ai-output');if(el){el.textContent='';el.style.display='none';}}
 function auditFormFeedback(message,error){var el=document.getElementById('audit-form-feedback');if(!el)return;el.textContent=message||'';el.hidden=!message;el.classList.toggle('error',!!error);if(message&&error)el.scrollIntoView({block:'nearest'});}
-async function auditLoadReviewers(selected){
-  var select=document.getElementById('audit-reviewer-profile');if(!select)return;
-  var company=ccid();select.innerHTML='<option value="">Loading reviewers...</option>';
-  try{var rows=await api('/rpc/list_inspection_reviewers',{m:'POST',b:{p_company_id:company}});if(company!==ccid())return;
-    select.innerHTML='<option value="">Select an independent reviewer...</option>';
-    (rows||[]).filter(function(p){return p.enabled&&p.id!==prof?.id;}).forEach(function(p){var option=document.createElement('option');option.value=p.id;option.textContent=(p.full_name||'Unnamed reviewer')+' · '+p.role.replace(/_/g,' ');select.appendChild(option);});
-    if(!select.options.length)select.innerHTML='<option value="">No designated reviewer is available — ask an administrator</option>';
-    select.value=selected||'';
-  }catch(error){select.innerHTML='<option value="">Reviewers unavailable — '+escH(error.message)+'</option>';}
+async function auditLoadReviewers(selected,state,ticket){
+ state=state||auditEditor;var select=document.getElementById('audit-reviewer-profile');if(!select||!state?.active)return false;ticket=ticket||state.ticket;function valid(){auditAssertEditor(state,ticket);}try{valid();select.innerHTML='<option value="">Loading reviewers…</option>';var rows=await api('/rpc/list_inspection_reviewers',{m:'POST',b:{p_company_id:state.auditContext.companyId}});valid();if(!Array.isArray(rows)||rows.some(function(row){return !row.id||typeof row.enabled!=='boolean';}))throw Error('The designated reviewer list could not be confirmed.');state.reviewers=rows.filter(function(row){return row.enabled&&String(row.id)!==state.auditContext.userId;});state.reviewersLoaded=true;select.innerHTML='<option value="">'+(state.reviewers.length?'Select an independent reviewer…':'No designated independent reviewer is available')+'</option>';state.reviewers.forEach(function(row){var option=document.createElement('option');option.value=row.id;option.textContent=(row.full_name||'Unnamed reviewer')+' · '+String(row.role||'').replace(/_/g,' ');select.appendChild(option);});auditRetainOption(select,selected||'','Recorded reviewer — not currently available');return true;}catch(error){if(auditEditorCurrent(state,ticket)){state.reviewersLoaded=false;select.innerHTML='<option value="">Reviewer list unavailable — retry before submission</option>';auditRetainOption(select,selected||'','Recorded reviewer — availability not confirmed');console.error('[Audits reviewer read]',{status:error.status||null,code:error.code||'',message:error.message});}return false;}
 }
-async function auditManageReviewers(){
-  if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))return;
-  try{var company=ccid(),rows=await api('/rpc/list_inspection_reviewers',{m:'POST',b:{p_company_id:company}});if(company!==ccid())return;
-    var modal=document.createElement('div');modal.className='inspection-report-overlay';
-    modal.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-reviewers-title"><header><div><h2 id="audit-reviewers-title">Designated inspection reviewers</h2><p>Only designated people can approve another person\'s inspection.</p></div><button type="button" class="btn audit-reviewers-close">Close</button></header><div class="inspection-report-body"><div id="audit-reviewers-list"></div></div></section>';
-    document.body.appendChild(modal);modal.querySelector('.audit-reviewers-close').onclick=function(){modal.remove();};
-    var list=modal.querySelector('#audit-reviewers-list');
-    function render(){list.innerHTML=rows.length?rows.map(function(row){return '<div class="inspection-report-item" style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span><strong>'+escH(row.full_name||'Unnamed user')+'</strong> · '+escH(row.role||'user')+' · '+(row.enabled?'Designated':'Not designated')+'</span><button type="button" class="btn btn-sm audit-reviewer-toggle" data-id="'+escH(row.id)+'">'+(row.enabled?'Remove reviewer':'Designate reviewer')+'</button></div>';}).join(''):'<p>No active company users are available.</p>';}
-    render();list.addEventListener('click',async function(event){var button=event.target.closest('.audit-reviewer-toggle');if(!button)return;var row=rows.find(function(x){return x.id===button.dataset.id;});if(!row)return;button.disabled=true;
-      try{await api('/rpc/set_inspection_reviewer_grant',{m:'POST',b:{p_profile_id:row.id,p_enabled:!row.enabled}});row.enabled=!row.enabled;render();toast(row.enabled?'Reviewer designated.':'Reviewer designation removed.');}
-      catch(error){button.disabled=false;toast('Reviewer setting failed: '+error.message,false);}});
-  }catch(error){toast('Reviewers could not be loaded: '+error.message,false);}
-}
+function auditDialog(state,id,title,body){var modal=document.createElement('div');modal.id=id;modal.className='inspection-report-overlay';modal.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="'+id+'-title"><header><h2 id="'+id+'-title">'+escH(title)+'</h2><button type="button" class="btn" data-audit-close>Cancel</button></header><div class="inspection-report-body">'+body+'<p data-audit-dialog-feedback role="alert"></p></div></section>';document.body.appendChild(modal);auditAttachEditor(state,modal,{titleId:id+'-title',persistent:false,modal:true});modal.querySelector('[data-audit-close]').onclick=function(){return auditUI().requestEditorClose(state);};return modal;}
+function auditDialogError(state,ticket,error){if(!auditEditorCurrent(state,ticket))return false;var feedback=state.host?.querySelector('[data-audit-dialog-feedback]');if(feedback)feedback.textContent=(state.uncertain?'The outcome is unconfirmed. Confirm the exact saved record before any further write. ':'')+(error.message||String(error));return false;}
+async function auditReviewRPC(state,ticket,name,body,expected){auditAssertEditor(state,ticket);var pending=state.reviewOperation;if(pending&&pending.name!==name)throw Error('Confirm the pending review operation before another decision.');if(!pending)pending=state.reviewOperation={name:name,body:body,expected:expected};try{var result;if(pending.sent)result=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(state.id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){auditAssertEditor(state,ticket);}),state.id,state.auditContext.companyId);else{pending.sent=true;state.uncertain=true;result=await api('/rpc/'+name,{m:'POST',p:'return=representation',b:pending.body});}auditAssertEditor(state,ticket);auditExact([result],state.id,state.auditContext.companyId);auditConfirm(result,pending.expected);state.uncertain=false;state.reviewOperation=null;return result;}catch(error){if(auditEditorCurrent(state,ticket)&&auditRejected(error)){state.reviewOperation=null;state.uncertain=false;}throw error;}}
+async function auditManageReviewers(){if(!window.AurisAuditSettings)throw Error('Audit settings are still loading. Reopen Audits & Inspections.');return window.AurisAuditSettings.reviewers();}
 async function auditSubmitForReview(){
-  if(auditSaving)return;
-  var reviewer=document.getElementById('audit-reviewer-profile')?.value;
-  if(!reviewer){auditFormFeedback('Select an independent reviewer before submission.',true);return;}
-  var id=await auditSave({stay:true});if(!id)return;
-  try{var saved=await api('/rpc/submit_inspection_for_review',{m:'POST',p:'return=representation',b:{p_inspection_id:id,p_reviewer_profile_id:reviewer}});
-    if(!saved?.id)throw new Error('The review submission was not confirmed.');
-    toast('Inspection submitted to its reviewer.');auditBackToList();
-  }catch(error){auditFormFeedback('Inspection was saved, but review submission failed: '+error.message,true);toast('Review submission failed: '+error.message,false);}
+ var state=auditEditor;if(!state||state.busy)return false;var ticket=state.ticket;try{auditAssertEditor(state,ticket);var reviewer=state.reviewOperation?.body.p_reviewer_profile_id||document.getElementById('audit-reviewer-profile')?.value;if(!state.reviewOperation&&(!state.reviewersLoaded||!state.reviewers.some(function(person){return String(person.id)===String(reviewer)&&person.enabled&&String(person.id)!==state.auditContext.userId;})))throw Error('Select a currently designated independent reviewer before submission.');if(!state.reviewOperation){var id=await auditSave({stay:true});if(!id)return false;auditAssertEditor(state,ticket);}auditBusy(state,true);var saved=await auditReviewRPC(state,ticket,'submit_inspection_for_review',{p_inspection_id:state.id,p_reviewer_profile_id:reviewer},{review_status:'pending_review',reviewer_profile_id:reviewer});auditAssertEditor(state,ticket);state.original=saved;if(!await auditLoad())throw Error('Submission is saved, but the register could not refresh.');auditAssertEditor(state,ticket);await auditUI().completeEditor(state);toast('Inspection submitted to its designated reviewer.');return true;}catch(error){if(auditEditorCurrent(state,ticket))auditFormFeedback((state.id?'Inspection '+state.id+' is saved. ':'')+error.message,true);return false;}finally{auditFinish(state,ticket);}
 }
-async function auditReviewDecision(id,decision,modal){
-  var row=(auditAllData||[]).find(function(x){return x.id===id;});
-  if(!row||row.review_status!=='pending_review'||String(row.reviewer_profile_id)!==String(prof?.id)||String(row.created_by)===String(prof?.id)){toast('Only the assigned independent reviewer can decide this inspection.',false);return;}
-  var notes=window.prompt(decision==='approved'?'Review notes (optional):':'Explain what needs to change:');if(notes===null)return;
-  if(decision==='changes_requested'&&!notes.trim()){toast('A reason is required when requesting changes.',false);return;}
-  try{var result=await api('/rpc/decide_inspection_review',{m:'POST',p:'return=representation',b:{p_inspection_id:id,p_decision:decision,p_notes:notes.trim()}});
-    if(!result?.id)throw new Error('The review decision was not confirmed.');
-    Object.assign(row,result);modal?.closeReport?.();toast(decision==='approved'?'Inspection approved.':'Changes requested.');auditOpenReadOnly(id);
-  }catch(error){toast('Review decision failed: '+error.message,false);}
+async function auditReviewDecision(id,decision,reportModal){
+ if(!['approved','changes_requested'].includes(decision))return false;var state;try{state=auditBeginEditor('reviewer',{id:id,action:'edit',returnTo:auditUI().snapshot()});}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;try{var row=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){auditAssertEditor(state,ticket);}),id,state.auditContext.companyId);auditAssertEditor(state,ticket);if(row.review_status!=='pending_review'||String(row.reviewer_profile_id)!==state.auditContext.userId||String(row.created_by)===state.auditContext.userId)throw Error('Only the assigned independent reviewer can decide this pending inspection.');var modal=auditDialog(state,'audit-review-decision-modal',decision==='approved'?'Approve inspection review':'Request inspection changes','<p>Review '+escH(row.reference_no||row.id)+' · '+escH(row.site||'Inspection')+'. Approval and any future recurrence are recorded by the review transaction. Linked corrective Actions retain their own workflow.</p><label for="audit-review-notes">'+(decision==='approved'?'Review notes (optional)':'Required explanation of changes')+'</label><textarea id="audit-review-notes" rows="4"></textarea><button type="button" class="btn btn-primary" data-audit-submit>'+(decision==='approved'?'Approve inspection':'Request changes')+'</button>');modal.querySelector('[data-audit-submit]').onclick=async function(){if(state.busy)return false;var t=state.ticket;try{auditAssertEditor(state,t);if(String(row.reviewer_profile_id)!==state.auditContext.userId||String(row.created_by)===state.auditContext.userId)throw Error('The independent reviewer identity changed.');var notes=modal.querySelector('#audit-review-notes').value.trim();if(decision==='changes_requested'&&!notes)throw Error('Explain the changes required before submitting this decision.');auditBusy(state,true);var result=await auditReviewRPC(state,t,'decide_inspection_review',{p_inspection_id:id,p_decision:decision,p_notes:notes},{review_status:decision,...(decision==='approved'?{status:'completed'}:{})});auditAssertEditor(state,t);state.returnTo=Object.assign({},state.returnTo,{id:result.id});await auditUI().completeEditor(state);toast(decision==='approved'?'Inspection review approved.':'Changes requested.');return true;}catch(error){return auditDialogError(state,t,error);}finally{auditFinish(state,t);}};return state;}catch(error){return auditFormFailure(state,ticket,error);}
 }
 async function auditReassignReviewer(id,reportModal){
-  if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))return;
-  var row=(auditAllData||[]).find(function(x){return x.id===id;});if(!row||row.review_status!=='pending_review')return;
-  try{var company=ccid(),reviewers=await api('/rpc/list_inspection_reviewers',{m:'POST',b:{p_company_id:company}});if(company!==ccid())return;
-    var choices=(reviewers||[]).filter(function(person){return person.enabled&&person.id!==row.created_by&&person.id!==row.reviewer_profile_id;});
-    if(!choices.length){toast('Designate another reviewer in Manage reviewers first.',false);return;}
-    var dialog=document.createElement('div');dialog.className='inspection-report-overlay';dialog.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-reassign-title"><header><h2 id="audit-reassign-title">Reassign pending review</h2><button type="button" class="btn audit-reassign-cancel">Cancel</button></header><div class="inspection-report-body"><label class="form3label" for="audit-reassign-select">New designated reviewer</label><select id="audit-reassign-select"></select><button type="button" class="btn btn-primary audit-reassign-save">Reassign</button></div></section>';
-    document.body.appendChild(dialog);var select=dialog.querySelector('#audit-reassign-select');choices.forEach(function(person){var option=document.createElement('option');option.value=person.id;option.textContent=person.full_name||'Unnamed user';select.appendChild(option);});
-    dialog.querySelector('.audit-reassign-cancel').onclick=function(){dialog.remove();};
-    dialog.querySelector('.audit-reassign-save').onclick=async function(){try{var saved=await api('/rpc/reassign_inspection_reviewer',{m:'POST',p:'return=representation',b:{p_inspection_id:id,p_reviewer_profile_id:select.value}});if(!saved?.id)throw new Error('Reassignment was not confirmed.');Object.assign(row,saved);dialog.remove();reportModal?.closeReport?.();toast('Inspection reviewer reassigned.');auditOpenReadOnly(id);}catch(error){toast('Reviewer could not be reassigned: '+error.message,false);}};
-  }catch(error){toast('Reviewers could not be loaded: '+error.message,false);}
+ if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))return false;var state;try{state=auditBeginEditor('reviewer',{id:id,action:'edit',returnTo:auditUI().snapshot()});}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;try{var guard=function(){auditAssertEditor(state,ticket);if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))throw Error('Reviewer reassignment access changed.');},row=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',guard),id,state.auditContext.companyId);if(row.review_status!=='pending_review')throw Error('Only a pending review can be reassigned.');var reviewers=await api('/rpc/list_inspection_reviewers',{m:'POST',b:{p_company_id:state.auditContext.companyId}});guard();if(!Array.isArray(reviewers))throw Error('The reviewer list is unavailable.');var choices=reviewers.filter(function(person){return person.enabled===true&&person.id!==row.created_by&&person.id!==row.reviewer_profile_id;});var modal=auditDialog(state,'audit-reassign-modal','Reassign pending review','<p>The inspection remains pending. Choose another designated independent reviewer.</p><label for="audit-reassign-select">New designated reviewer</label><select id="audit-reassign-select"><option value="">Select reviewer…</option>'+choices.map(function(person){return '<option value="'+escH(person.id)+'">'+escH(person.full_name||'Unnamed reviewer')+'</option>';}).join('')+'</select><button type="button" class="btn btn-primary" data-audit-submit>Reassign reviewer</button>');if(!choices.length)modal.querySelector('[data-audit-dialog-feedback]').textContent='No other designated independent reviewer is available.';modal.querySelector('[data-audit-submit]').onclick=async function(){if(state.busy)return false;var t=state.ticket;try{auditAssertEditor(state,t);if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))throw Error('Reviewer reassignment access changed.');var chosen=state.reviewOperation?.body.p_reviewer_profile_id||modal.querySelector('#audit-reassign-select').value;if(!choices.some(function(person){return person.id===chosen;}))throw Error('Select an eligible independent reviewer.');auditBusy(state,true);await auditReviewRPC(state,t,'reassign_inspection_reviewer',{p_inspection_id:id,p_reviewer_profile_id:chosen},{review_status:'pending_review',reviewer_profile_id:chosen});auditAssertEditor(state,t);await auditUI().completeEditor(state);toast('Inspection reviewer reassigned.');return true;}catch(error){return auditDialogError(state,t,error);}finally{auditFinish(state,t);}};return state;}catch(error){return auditFormFailure(state,ticket,error);}
 }
-async function auditConfigureEscalation(){
-  if(!['admin','hse_manager','sephs_admin'].includes(activeRole()))return;
-  try{var rows=await api('/inspection_escalation_policy?select=*&company_id=eq.'+encodeURIComponent(ccid())+'&limit=1'),policy=rows?.[0]||{enabled:true,due_soon_days:7,level_1_overdue_days:1,level_2_overdue_days:7,level_3_overdue_days:21};
-    var modal=document.createElement('div');modal.className='inspection-report-overlay';modal.innerHTML='<section class="inspection-report-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-escalation-title"><header><h2 id="audit-escalation-title">Inspection reminder rules</h2><button type="button" class="btn audit-policy-close">Close</button></header><div class="inspection-report-body"><p>Send due reminders to the inspector. Escalate overdue inspections to supervisors, managers and executives at the configured day thresholds.</p><label><input type="checkbox" id="audit-policy-enabled"> Enable inspection reminders</label><div class="form3row"><div class="form3group"><label class="form3label">Days before due</label><input id="audit-policy-due" type="number" min="0" max="90"></div><div class="form3group"><label class="form3label">Supervisor after overdue days</label><input id="audit-policy-l1" type="number" min="1"></div><div class="form3group"><label class="form3label">Manager after overdue days</label><input id="audit-policy-l2" type="number" min="2"></div><div class="form3group"><label class="form3label">Executive after overdue days</label><input id="audit-policy-l3" type="number" min="3"></div></div><button type="button" class="btn btn-primary audit-policy-save">Save rules</button></div></section>';
-    document.body.appendChild(modal);modal.querySelector('#audit-policy-enabled').checked=policy.enabled;
-    [['due',policy.due_soon_days],['l1',policy.level_1_overdue_days],['l2',policy.level_2_overdue_days],['l3',policy.level_3_overdue_days]].forEach(function(x){modal.querySelector('#audit-policy-'+x[0]).value=x[1];});
-    modal.querySelector('.audit-policy-close').onclick=function(){modal.remove();};
-    modal.querySelector('.audit-policy-save').onclick=async function(){var due=Number(modal.querySelector('#audit-policy-due').value),l1=Number(modal.querySelector('#audit-policy-l1').value),l2=Number(modal.querySelector('#audit-policy-l2').value),l3=Number(modal.querySelector('#audit-policy-l3').value);
-      if(![due,l1,l2,l3].every(Number.isInteger)||due<0||due>90||l1<1||l2<=l1||l3<=l2){toast('Use whole-number thresholds in ascending order.',false);return;}
-      try{await api('/inspection_escalation_policy?on_conflict=company_id',{m:'POST',p:'resolution=merge-duplicates,return=minimal',b:{company_id:ccid(),enabled:modal.querySelector('#audit-policy-enabled').checked,due_soon_days:due,level_1_overdue_days:l1,level_2_overdue_days:l2,level_3_overdue_days:l3,updated_at:new Date().toISOString()}});toast('Inspection reminder rules saved.');modal.remove();}catch(error){toast('Reminder rules could not be saved: '+error.message,false);}};
-  }catch(error){toast('Reminder rules could not be loaded: '+error.message,false);}
-}
-
+async function auditConfigureEscalation(){if(!window.AurisAuditSettings)throw Error('Audit settings are still loading. Reopen Audits & Inspections.');return window.AurisAuditSettings.policy();}
 const AUDIT_TYPE_CFG = {
   workplace:       {emoji:'*',label:'Workplace Inspection',      color:'#1e40af',bg:'#EFF6FF', border:'#bfdbfe'},
   behavioral:      {emoji:'*', label:'Behavioral Safety Obs.',    color:'#5B21B6',bg:'#F5F3FF', border:'#ddd6fe'},
@@ -32599,20 +32563,16 @@ const AUDIT_TYPE_CFG = {
 };
 
 // -- Entry point ----------------------------------------------------
-function loadInsps() {
-  // Expose ps-add-btn based on role
-  var psBtn = document.getElementById('ps-add-btn');
-  if(psBtn) psBtn.style.display = isMgr()?'inline-flex':'none';
-  auditSwitchTab('all', document.getElementById('insp-tab-all'));
-  auditLoadTemplates();
-  auditWatchOffline();
+async function loadInsps(context){
+  var UI=auditUI();UI.captureRead();auditInstallReturn();var restoring=window.AurisNavigationTrail?.diagnostics().restoring;if(!restoring){auditClearWorkOrigin();auditActionReturn=null;auditActionNavigation++;}document.getElementById('page-inspection')?.classList.remove('audit-editor-active');var editor=UI.activeEditor();if(editor?.active&&!await UI.requestEditorClose(editor,{restore:false}))return false;
+  auditWatchOffline();var request=UI.captureRead();var results=await Promise.all([auditSwitchTab(restoring?auditCurrentTab||'all':'all',null,{keepFilters:!!restoring}),auditLoadTemplates(request)]);return results[0]===true;
 }
 
 function inspSwitchTab(tab, btn) {
   // Backward compat alias
-  if(tab==='site') auditSwitchTab('workplace', document.getElementById('insp-tab-workplace'));
-  else if(tab==='prestart') auditSwitchTab('prestart', document.getElementById('insp-tab-prestart'));
-  else auditSwitchTab(tab, btn);
+  if(tab==='site') return auditSwitchTab('workplace', document.getElementById('insp-tab-workplace'));
+  else if(tab==='prestart') return auditSwitchTab('prestart', document.getElementById('insp-tab-prestart'));
+  else return auditSwitchTab(tab, btn);
 }
 
 function auditTypeForTab(tab) {
@@ -32621,6 +32581,7 @@ function auditTypeForTab(tab) {
   return 'workplace';
 }
 
+function auditRestoreSection(){var tab=auditCurrentTab||'all';document.getElementById('page-inspection')?.classList.remove('audit-editor-active');[['audit-view-register',!['findings','prestart'].includes(tab)],['audit-view-prestart',tab==='prestart'],['audit-view-findings',tab==='findings']].forEach(function(pair){var node=document.getElementById(pair[0]);if(node)node.style.display=pair[1]?'block':'none';});var button=document.getElementById('insp-new-btn');if(button){button.style.display=['findings','prestart'].includes(tab)?'none':'';button.innerHTML='<i class="ti ti-plus"></i>'+auditStartButtonLabel(tab);}var list=document.getElementById('ps-list-view');if(list&&tab==='prestart')list.style.display='block';}
 function auditStartFromCurrentTab() {
   var tab = auditCurrentTab || 'all';
   if(tab === 'prestart') { psNew(); return; }
@@ -32643,67 +32604,19 @@ function auditStartButtonLabel(tab) {
   return labels[tab] || 'New inspection';
 }
 
-function auditSwitchTab(tab, btn) {
-  if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'inspection',tab)){var permitted=window.AurisUserAccess.firstSection(prof,'inspection');if(!permitted)return false;tab=permitted.id;btn=document.getElementById(permitted.button);}
-
-  auditCurrentTab = tab;
-  document.querySelectorAll('[id^="insp-tab-"]').forEach(function(t){t.classList.remove('active');});
-  if(btn) btn.classList.add('active');
-  // Show/hide views
-  document.getElementById('audit-view-register').style.display  = tab==='findings'||tab==='prestart' ? 'none' : 'block';
-  document.getElementById('audit-view-prestart').style.display  = tab==='prestart' ? 'block' : 'none';
-  document.getElementById('audit-view-findings').style.display  = tab==='findings' ? 'block' : 'none';
-  document.getElementById('audit-form3view').style.display      = 'none';
-  var sourceSearch=document.getElementById('audit-search');
-  if(sourceSearch) sourceSearch.value='';
-  // Update new button label
-  var newBtn = document.getElementById('insp-new-btn');
-  if(newBtn) {
-    newBtn.style.display = tab === 'findings' ? 'none' : 'inline-flex';
-    newBtn.innerHTML = '<i class="ti ti-plus"></i>'+auditStartButtonLabel(tab);
-  }
-  // Load content
-  if(tab === 'prestart') { psLoad(); return; }
-  if(tab === 'findings') { findingsLoad(); return; }
-  auditLoad(tab === 'audit' ? ['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory'] : (tab==='all'?null:[tab]));
+async function auditSwitchTab(tab,btn,options){
+  options=options||{};var policy=window.AurisUserAccess;if(policy&&!policy.sectionAllowed(prof,'inspection',tab)){var permitted=policy.firstSection(prof,'inspection');if(!permitted)return false;tab=permitted.id;btn=document.getElementById(permitted.button);}var UI=auditUI();UI.captureRead();var editor=UI.activeEditor();if(editor?.active&&!await UI.requestEditorClose(editor,{restore:false}))return false;
+  if(auditCurrentTab!==tab)UI.sectionChanged(tab);auditCurrentTab=tab;if(tab==='findings'&&options.inspectionId){auditFindingsInspectionId=String(options.inspectionId);auditRetainOption(document.getElementById('findings-filter-inspection'),auditFindingsInspectionId,'Selected audit '+auditFindingsInspectionId);}document.querySelectorAll('[id^="insp-tab-"]').forEach(function(node){node.classList.toggle('active',node.id==='insp-tab-'+tab);});auditRestoreSection();if(options.resetFilters){var search=document.getElementById('audit-search');if(search)search.value='';}var title=document.getElementById('mobile-page-title');if(title&&document.getElementById('page-inspection')?.classList.contains('active'))title.textContent='Audits & Inspections';
+  if(tab==='prestart')return psLoad();if(tab==='findings')return findingsLoad();return auditLoad(tab==='audit'?['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory']:tab==='all'?null:[tab]);
 }
 
 // -- Load inspection register --------------------------------------
-async function auditLoad(typeFilter) {
-  var el = document.getElementById('audit-register-list'); if(!el) return;
-  el.innerHTML = '<div class="loading-msg">Loading...</div>';
-  try {
-    var q = '/inspections?select=*'+cf()+'&order=inspection_date.desc,created_at.desc';
-    var d = await api(q);
-    auditAllData = d||[];
-    var now = new Date(); var m = now.getMonth(); var y = now.getFullYear();
-    // Metrics
-    function sm(id,v){var e=document.getElementById(id);if(e)e.textContent=v;}
-    sm('audit-m3total', auditAllData.length);
-    sm('audit-m3done', auditAllData.filter(function(x){return x.status==='completed'||x.status==='closed';}).length);
-    sm('audit-m3overdue', auditAllData.filter(function(x){
-      return x.status!=='closed'&&x.status!=='completed'&&x.planned_date&&new Date(x.planned_date)<now;
-    }).length);
-    auditRenderDueReminders();
-    auditRenderReviewQueue();
-    // Apply filter and render
-    auditFilter();
-  } catch(e) {
-    el.innerHTML = '<div style="padding:20px;color:var(--text2);text-align:center">'+escH(e.message)+'</div>';
-  }
-  // Load findings count separately
-  try {
-    var findings = await api('/audit_findings?select=id,finding_type,status'+cf());
-    var fEl = document.getElementById('audit-m3findings');
-    if(fEl) fEl.textContent = (findings||[]).filter(function(x){return ['open','in_progress','awaiting_verification'].includes(x.status);}).length;
-    var mEl = document.getElementById('audit-m3major');
-    if(mEl) mEl.textContent = (findings||[]).filter(function(x){return x.finding_type==='major_nc';}).length;
-    // avg score
-    var scored = auditAllData.filter(function(x){return x.score_good>=0&&(x.score_good+x.score_insuf)>0;});
-    var avgScore = scored.length>0 ? Math.round(scored.reduce(function(s,x){return s+(x.score_good/(x.score_good+x.score_insuf)*100);},0)/scored.length) : null;
-    var sEl = document.getElementById('audit-m3score');
-    if(sEl) sEl.textContent = avgScore!=null ? avgScore+'%' : '-';
-  } catch(ex) {}
+async function auditLoad(typeFilter){
+  var el=document.getElementById('audit-register-list');if(!el)return false;var valid=auditReadGuard('register'),company=String(ccid());['audit-due-reminders','audit-review-queue'].forEach(function(id){var panel=document.getElementById(id);if(panel){panel.hidden=true;panel.textContent='';}});['audit-m3total','audit-m3done','audit-m3overdue','audit-m3findings','audit-m3major','audit-m3score'].forEach(function(id){var node=document.getElementById(id);if(node)node.textContent='Loading…';});auditSourceState.inspections={loaded:false,loading:true};el.innerHTML='<div class="loading-msg">Loading inspections…</div>';
+  try{var rows=await auditReadAll('/inspections?select=*&company_id=eq.'+encodeURIComponent(company)+'&order=inspection_date.desc,created_at.desc,id.desc',valid);valid();if(rows.some(function(row){return !row.id||String(row.company_id)!==company;}))throw Error('Inspection source did not match this company.');auditAllData=rows;auditSourceState.inspections={loaded:true};var set=function(id,value){var node=document.getElementById(id);if(node)node.textContent=value;};set('audit-m3total',rows.length);set('audit-m3done',rows.filter(function(row){return ['completed','closed'].includes(row.status);}).length);set('audit-m3overdue',rows.filter(function(row){return !['closed','completed','archived'].includes(row.status)&&row.planned_date&&String(row.planned_date)<auditLocalDate();}).length);auditRenderDueReminders();auditRenderReviewQueue();auditFilter();
+    try{var policy=window.AurisUserAccess;if(policy&&!policy.sectionAllowed(prof,'inspection','findings'))throw Object.assign(Error('Finding totals are not accessible.'),{status:403});var findings=await auditReadAll('/audit_findings?select=id,company_id,finding_type,status&company_id=eq.'+encodeURIComponent(company)+'&order=id.asc',valid);valid();if(findings.some(function(row){return !row.id||String(row.company_id)!==company;}))throw Error('Finding totals did not match this company.');auditSourceState.findings={loaded:true};set('audit-m3findings',findings.filter(function(row){return ['open','in_progress','awaiting_verification'].includes(row.status);}).length);set('audit-m3major',findings.filter(function(row){return row.finding_type==='major_nc';}).length);}catch(error){valid();auditSourceState.findings={loaded:false,error:true,denied:Number(error.status)===403};set('audit-m3findings',Number(error.status)===403?'Not accessible':'Unavailable');set('audit-m3major',Number(error.status)===403?'Not accessible':'Unavailable');}
+    var scored=rows.filter(function(row){return row.score_good>=0&&row.score_good+row.score_insuf>0;});set('audit-m3score',scored.length?Math.round(scored.reduce(function(sum,row){return sum+row.score_good/(row.score_good+row.score_insuf)*100;},0)/scored.length)+'%':'Not scored');return true;
+  }catch(error){try{valid();auditSourceState.inspections={loaded:false,error:true,denied:Number(error.status)===403};auditAllData=[];auditSourceError(el,'Inspection register',error,function(){return auditLoad(typeFilter);});}catch(_){}return false;}
 }
 
 function auditRenderDueReminders(){
@@ -32716,7 +32629,7 @@ function auditRenderDueReminders(){
   }).sort(function(a,b){return String(a.planned_date).localeCompare(String(b.planned_date));}).slice(0,8);
   panel.hidden=!due.length;
   if(!due.length){panel.innerHTML='';return;}
-  panel.innerHTML='<div class="card" style="padding:12px 16px;margin-bottom:12px;border-color:#f59e0b;background:#fffbeb"><strong>Inspections due for attention</strong><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'+due.map(function(row){return '<button type="button" class="btn btn-sm audit-due-open" data-id="'+escH(row.id)+'">'+escH(row.reference_no||row.inspection_type||'Inspection')+' · '+escH(row.site||'Site')+' · '+escH(row.planned_date)+(row.inspector?' · '+escH(row.inspector):'')+'</button>';}).join('')+'</div></div>';
+  panel.innerHTML='<div class="card" style="padding:12px 16px;margin-bottom:12px;border-color:#f59e0b;background:#fffbeb"><strong>Inspections due for attention</strong><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'+due.map(function(row){return '<button type="button" class="btn btn-sm audit-due-open" data-id="'+escH(row.id)+'">'+escH(row.reference_no||row.inspection_type||'Inspection')+' · '+escH(row.site||'Site')+' · '+escH(AurisAuditListWorkspace.dateText(row.planned_date))+(row.inspector?' · '+escH(row.inspector):'')+'</button>';}).join('')+'</div></div>';
   if(!panel.dataset.bound){panel.dataset.bound='1';panel.addEventListener('click',function(event){var button=event.target.closest('.audit-due-open');if(button)auditOpenReadOnly(button.dataset.id);});}
 }
 function auditRenderReviewQueue(){
@@ -32734,8 +32647,8 @@ function auditFilter() {
       return window.AurisAuditListWorkspace.mount(el,auditAllData||[],{
         tab:auditCurrentTab||'all',
         canEdit:isMgr(),
-        filters:{search:document.getElementById('audit-search')?.value||'',range:'all'},
-        onApplyFilters:function(){var sourceSearch=document.getElementById('audit-search');if(sourceSearch)sourceSearch.value='';auditFilter();},
+        filters:Object.fromEntries(['search','type','status','attention','score','range'].map(function(key){return [key,document.getElementById(key==='search'?'audit-search':'audit-filter-'+key)?.value||(key==='range'?'all':'')];})),
+        onApplyFilters:function(value){['search','type','status','attention','score','range'].forEach(function(key){var node=document.getElementById(key==='search'?'audit-search':'audit-filter-'+key);if(node)node.value=value[key]||'';});auditFilter();},
         openRecord:function(id,current){var selected=(auditAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected)throw new Error('This inspection is unavailable or outside your company access.');return auditOpenReadOnly(id);},
         printRecord:function(id,current){if(String(ccid())!==String(current.companyId))throw Error('Your company changed. Reopen the register.');return auditPrintSavedRecord(id);},
         editRecord:function(id,current){var selected=(auditAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected||!isMgr())throw new Error('You do not have permission to edit this inspection.');return auditOpen(id);}
@@ -32793,13 +32706,16 @@ function auditFilter() {
   el.innerHTML = h + '</tbody></table></div>';
 }
 //  ------------------------------------------
-function auditNew(preType) {
-  auditRestoreError=false;auditFindingsLoading=false;
+async function auditNew(preType,options) {
+  if(preType==='prestart')return psNew(options);
+  options=options||{};var state;try{state=auditBeginEditor('inspection',Object.assign({},options,{section:auditSectionForType(preType||'workplace')}));auditEditor=state;state.original=null;}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;
+  try{
+  auditRestoreError=false;auditFindingsLoading=false;document.getElementById('audit-findings-list').innerHTML='';var templateSelect=document.getElementById('audit-template-select');if(templateSelect){templateSelect.disabled=false;delete templateSelect.dataset.auditTemplateLocked;templateSelect.innerHTML='<option value="">Load template…</option>'+auditBuiltinTemplateOptions()+auditTemplates.filter(function(row){return String(row.company_id)===state.auditContext.companyId;}).map(function(row){return '<option value="'+escH(row.id)+'">'+escH(row.template_name)+'</option>';}).join('');}auditBindTypePicker();
   auditEditId = null;
   var type = preType || 'workplace';
   var typeGrid=document.getElementById('audit-type-grid');
   if(typeGrid)typeGrid.dataset.lockedType='';
-  auditSelectType(type,{skipTemplate:true});
+  auditSelectType(type,{skipTemplate:true,force:true});
   var lockedFromTab=auditCurrentTab&&auditCurrentTab!=='all'&&!['findings','prestart'].includes(auditCurrentTab);
   if(typeGrid){typeGrid.dataset.lockedType=lockedFromTab?type:'';typeGrid.classList.toggle('audit-type-locked',!!lockedFromTab);}
   document.getElementById('audit-form3title').textContent = 'New '+(AUDIT_TYPE_CFG[type]?.label||'Inspection');
@@ -32830,22 +32746,23 @@ function auditNew(preType) {
   document.getElementById('audit-score-detail').textContent = '';
   document.getElementById('audit-score-bar').style.width = '0%';
   auditAssetRequest++;var assetSelect=document.getElementById('audit-equipment-asset');if(assetSelect)assetSelect.value='';
-  auditLoadReviewers('');var reviewState=document.getElementById('audit-review-state');if(reviewState)reviewState.textContent='Review pending submission';
+  var reviewState=document.getElementById('audit-review-state');if(reviewState)reviewState.textContent='Review pending submission';
   // Load template for type
-  auditAutoLoadTemplate(type);
-  if(type==='equipment')auditLoadEquipmentAssets('');
+  var host=document.getElementById('audit-form3view');auditFormEnter(state,host,'audit-form3title');auditBusy(state,true);await Promise.all([auditLoadReviewers('',state,ticket),auditAutoLoadTemplate(type,{state:state,ticket:ticket,initial:true}),type==='equipment'?auditLoadEquipmentAssets('',state,ticket):Promise.resolve()]);auditAssertEditor(state,ticket);state.checklistBaseline=JSON.stringify(auditCollectChecklistDraft());auditSnapshotInputs(state);auditUI().markEditorClean(state);return state;
+  }catch(error){return auditFormFailure(state,ticket,error);}finally{auditFinish(state,ticket);}
 }
 
-function auditOpen(id) {
-  var x = auditAllData.find(function(r){return r.id===id;}); if(!x) return;
+async function auditOpen(id,options) {
+  options=options||{};var UI=auditUI(),state;try{var hint=(auditAllData||[]).find(function(row){return String(row.id)===String(id)&&String(row.company_id)===String(ccid());});state=auditBeginEditor('inspection',Object.assign({},options,{id:id,section:auditSectionForType(hint?.inspection_type||'workplace')}));auditEditor=state;}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;
+  try{var x=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){auditAssertEditor(state,ticket);}),id,state.auditContext.companyId);auditAssertEditor(state,ticket);state.original=JSON.parse(JSON.stringify(x));state.operationSection=auditSectionForType(x.inspection_type);auditAssertEditor(state,ticket);if(['pending_review','approved'].includes(x.review_status))throw Error('This saved inspection is locked for independent review. Use its report and reviewer workflow.');if(x.inspection_type==='prestart'){state.kind='prestart';auditEditor=null;auditPrestartEditor=state;return psOpenData(x,{state:state});}
   auditRestoreError=false;auditFindingsLoading=true;
   auditTemplateRequest++;
   auditEditId = id;
   var type = x.inspection_type || 'workplace';
-  var typeGrid=document.getElementById('audit-type-grid');if(typeGrid){typeGrid.dataset.lockedType='';typeGrid.classList.remove('audit-type-locked');}
-  auditSelectType(type,{skipTemplate:true});
+  var typeGrid=document.getElementById('audit-type-grid');if(typeGrid){typeGrid.dataset.lockedType='';typeGrid.classList.remove('audit-type-locked');}auditBindTypePicker();
+  auditSelectType(type,{skipTemplate:true,force:true});
   auditClearAI();auditFormFeedback('');
-  document.getElementById('audit-form3title').textContent = x.site || 'Edit Inspection';
+  document.getElementById('audit-form3title').textContent = 'Edit '+(AUDIT_TYPE_CFG[type]?.label||'Inspection');
   document.getElementById('audit-form3ref').textContent = x.reference_no || '-';
   document.getElementById('audit-delete-btn').style.display = isMgr()&&!['pending_review','approved'].includes(x.review_status)?'inline-flex':'none';
   document.getElementById('audit-form3view').style.display = 'block';
@@ -32860,23 +32777,22 @@ function auditOpen(id) {
   gf('audit-scope',x.audit_scope); gf('audit-lead-auditor',x.lead_auditor);
   gf('audit-team',x.audit_team); gf('audit-auditee',x.auditee);
   gf('audit-gps-address',x.gps_address); gf('audit-lat',x.lat); gf('audit-lng',x.lng);
-  auditLoadEquipmentAssets(x.equipment_asset_id||'');
+
   if(document.getElementById('audit-standard')&&x.audit_standard) document.getElementById('audit-standard').value=x.audit_standard;
   document.getElementById('audit-priority').value = x.priority||'medium';
-  document.getElementById('audit-status').value = x.status||'open';
-  if(!['open','in_progress'].includes(document.getElementById('audit-status').value))document.getElementById('audit-status').value='in_progress';
-  auditLoadReviewers(x.reviewer_profile_id||'');var reviewState=document.getElementById('audit-review-state');if(reviewState)reviewState.textContent='Review: '+String(x.review_status||'draft').replace(/_/g,' ')+(x.review_notes?' · '+x.review_notes:'');
+  auditRetainOption(document.getElementById('audit-status'),x.status,'Recorded state: '+(x.status||'not recorded'));
+  var reviewState=document.getElementById('audit-review-state');if(reviewState)reviewState.textContent='Review: '+AurisAuditListWorkspace.reviewLabel(x.review_status)+(x.review_notes?' · '+x.review_notes:'');
   document.getElementById('audit-recurrence').value = x.recurrence_interval||'none';
   document.getElementById('audit-reminder-days').value = x.reminder_days??7;
   // Rebuild checklist from saved items
   var savedItems=Array.isArray(x.items)?x.items:[];
-  if(typeof x.items==='string')try{savedItems=JSON.parse(x.items||'[]');}catch(parseError){auditRestoreError=true;auditFormFeedback('Saved checklist data could not be read. The record is unchanged; contact support before editing it.',true);return;}
-  if(!Array.isArray(savedItems)){auditRestoreError=true;auditFormFeedback('Saved checklist data is invalid. The record is unchanged; contact support before editing it.',true);return;}
+  if(typeof x.items==='string')try{savedItems=JSON.parse(x.items||'[]');}catch(parseError){throw Error('Saved checklist data could not be read. The record is unchanged; contact support before editing it.');}
+  if(!Array.isArray(savedItems)){throw Error('Saved checklist data is invalid. The record is unchanged; contact support before editing it.');}
   if(savedItems.length){
     window.chkItems=savedItems.map(function(i){return{ca:i.category||i.ca||'',item:i.item||i.item_name||'',guidance:i.guidance||''};});
     buildChecklist(savedItems);
   }
-  else auditAutoLoadTemplate(type);
+  else{window.chkItems=[];buildChecklist([]);auditFormFeedback('This saved record has no checklist snapshot. The template is retained as recorded; no current template has been substituted.',false);}
   // Photos
   var photosEl = document.getElementById('audit-photos-list');
   if(photosEl) {
@@ -32892,67 +32808,32 @@ function auditOpen(id) {
     document.getElementById('if-actions-empty').style.display = (x.action_items||[]).length?'none':'block';
   }
   var findingList=document.getElementById('audit-findings-list');if(findingList)findingList.innerHTML='';
-  api('/audit_findings?select=*&company_id=eq.'+encodeURIComponent(ccid())+'&inspection_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc').then(function(rows){
-    if(auditEditId!==id||!findingList)return;
-    if(rows?.length){var section=document.getElementById('audit-findings-section');if(section)section.style.display='block';}
-    (rows||[]).forEach(function(f){auditAddFinding(f);});
-    auditFindingsLoading=false;
-  }).catch(function(e){auditFindingsLoading=false;auditRestoreError=true;auditFormFeedback('Saved findings could not be loaded. Editing is disabled to protect this record: '+e.message,true);});
+  auditEditId=id;var select=document.getElementById('audit-template-select');if(select){select.innerHTML='<option value="__saved__:'+escH(id)+'">Saved '+escH(AUDIT_TYPE_CFG[type]?.label||'inspection')+' checklist snapshot</option>';select.disabled=true;select.dataset.auditTemplateLocked='1';state.templateIdentity={value:'__saved__:'+id};}auditTemplateLabel(state);auditFormEnter(state,document.getElementById('audit-form3view'),'audit-form3title');auditBusy(state,true);
+  var loaded=await Promise.all([auditReadAll('/audit_findings?select=*&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&inspection_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc,id.asc',function(){auditAssertEditor(state,ticket);}),auditLoadReviewers(x.reviewer_profile_id||'',state,ticket),type==='equipment'?auditLoadEquipmentAssets(x.equipment_asset_id||'',state,ticket):Promise.resolve()]);auditAssertEditor(state,ticket);if(loaded[0].some(function(row){return !row.id||String(row.company_id)!==state.auditContext.companyId||String(row.inspection_id)!==String(id);}))throw Error('Saved findings did not match this inspection.');state.originalFindings=loaded[0];if(loaded[0].length){document.getElementById('audit-findings-section').style.display='block';loaded[0].forEach(auditAddFinding);}auditFindingsLoading=false;state.checklistBaseline=JSON.stringify(auditCollectChecklistDraft());auditSnapshotInputs(state);auditUI().markEditorClean(state);
   updateScore();
+  return state;
+  }catch(error){if(auditEditorCurrent(state,ticket)){auditFindingsLoading=false;auditRestoreError=true;}return auditFormFailure(state,ticket,error);}finally{auditFinish(state,ticket);}
 }
 
 // -- Select type and configure form --------------------------------
-function auditSelectType(type, opts) {
-  opts = opts || {};
-  var typeGrid=document.getElementById('audit-type-grid'),locked=typeGrid&&typeGrid.dataset.lockedType;
-  if(locked&&locked!==type){toast('Inspection type is fixed by the selected '+auditStartButtonLabel(auditCurrentTab).replace(/^Start /,'')+' tab',false);return;}
-  auditTemplateRequest++;
-  if(document.getElementById('audit-type')?.value!==type)auditClearAI();
-  document.getElementById('audit-type').value = type;
-  var cfg = AUDIT_TYPE_CFG[type] || AUDIT_TYPE_CFG.workplace;
-  var banner = document.getElementById('audit-form3banner');
-  if(banner) banner.style.background = 'linear-gradient(135deg,'+cfg.color+'cc,'+cfg.color+')';
-  document.getElementById('audit-form3type-label').textContent = cfg.label;
-  // Style type buttons
-  document.querySelectorAll('.audit-type-btn').forEach(function(b) {
-    var t=b.dataset.type; var bc=AUDIT_TYPE_CFG[t]||{};
-    if(t===type){b.style.borderColor=bc.color||cfg.color;b.style.transform='scale(1.05)';b.style.boxShadow='0 2px 10px '+(bc.color||cfg.color)+'40';}
-    else{b.style.borderColor='';b.style.transform='';b.style.boxShadow='';}
-  });
-  // Show/hide audit-specific fields
-  var auditTypes = ['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory'];
-  var stdRow = document.getElementById('audit-standard-row');
-  var findSec = document.getElementById('audit-findings-section');
-  if(stdRow) stdRow.style.display = auditTypes.includes(type)?'block':'none';
-  if(findSec) findSec.style.display = auditTypes.includes(type)?'block':'none';
-  var equipmentRow=document.getElementById('audit-equipment-row');if(equipmentRow)equipmentRow.hidden=type!=='equipment';
-  if(type==='equipment')auditLoadEquipmentAssets(document.getElementById('audit-equipment-asset')?.value||'');
-  if(!opts.skipTemplate && document.getElementById('audit-form3view')?.style.display !== 'none') {
-    auditAutoLoadTemplate(type);
-  }
+async function auditSelectType(type,opts){
+ opts=opts||{};var state=auditEditor;if(!state?.active||state.busy&&!opts.force)return false;var opener=document.activeElement;var ticket=state.ticket,request=++auditTemplateRequest,current=document.getElementById('audit-type')?.value;
+ try{auditAssertEditor(state,ticket);if(!Object.hasOwn(AUDIT_TYPE_CFG,type))throw Error('This inspection type is unavailable.');if(state.original&&!opts.force){if(type!==state.original.inspection_type)toast('This saved inspection retains its recorded type and checklist snapshot.',false);return type===state.original.inspection_type;}if(state.original&&type!==state.original.inspection_type)throw Error('The saved inspection type must be retained.');var grid=document.getElementById('audit-type-grid'),locked=grid?.dataset.lockedType;if(locked&&locked!==type)throw Error('Inspection type is fixed by the selected section.');if(!opts.force&&type!==current&&auditHasChecklistAnswers()){var replace=await appConfirmAction({title:'Replace this unsaved checklist?',message:'Checklist answers and observations will be reset. Other inspection details are retained.',confirmText:'Replace checklist',cancelText:'Keep current checklist',danger:true});auditAssertEditor(state,ticket);if(request!==auditTemplateRequest)return false;var focus=opener?.isConnected?opener:document.querySelector('.audit-type-btn[data-type="'+type+'"]');focus?.focus({preventScroll:true});if(!replace)return false;}auditPermission(auditSectionForType(type),state.original?'edit':'create',false,state.auditContext);state.operationSection=auditSectionForType(type);if(current!==type)auditClearAI();document.getElementById('audit-type').value=type;var cfg=AUDIT_TYPE_CFG[type],banner=document.getElementById('audit-form3banner');if(banner)banner.style.background='linear-gradient(135deg,'+cfg.color+'cc,'+cfg.color+')';document.getElementById('audit-form3type-label').textContent=cfg.label;document.getElementById('audit-form3title').textContent=(state.original?'Edit ':'New ')+cfg.label;document.querySelectorAll('.audit-type-btn').forEach(function(button){var selected=button.dataset.type===type;button.setAttribute('aria-pressed',String(selected));button.setAttribute('aria-disabled',String(!!state.original));button.style.borderColor=selected?cfg.color:'';button.style.transform='';button.style.boxShadow=selected?'0 2px 10px '+cfg.color+'40':'';});var auditType=['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory'].includes(type);document.getElementById('audit-standard-row').style.display=auditType?'block':'none';document.getElementById('audit-findings-section').style.display=auditType?'block':'none';document.getElementById('audit-equipment-row').hidden=type!=='equipment';if(!opts.skipTemplate)await auditAutoLoadTemplate(type,{state:state,ticket:ticket});auditAssertEditor(state,ticket);if(type==='equipment'&&!opts.skipTemplate)await auditLoadEquipmentAssets(document.getElementById('audit-equipment-asset')?.value||'',state,ticket);return true;}catch(error){if(auditEditorCurrent(state,ticket))auditFormFeedback(error.message,true);return false;}
 }
 
-async function auditLoadEquipmentAssets(selected){
-  var select=document.getElementById('audit-equipment-asset');if(!select||document.getElementById('audit-type')?.value!=='equipment')return;
-  if(!select.dataset.bound){select.addEventListener('change',auditApplyEquipmentAsset);select.dataset.bound='1';}
-  var company=ccid(),request=++auditAssetRequest;
-  try{
-    var rows=await api('/tools_register?select=id,ref_number,name,serial_number,location,next_statutory_date,status&company_id=eq.'+encodeURIComponent(company)+'&order=name.asc');
-    if(request!==auditAssetRequest||company!==ccid()||document.getElementById('audit-type')?.value!=='equipment')return;
-    auditAssets=Array.isArray(rows)?rows:[];
-    select.innerHTML='<option value="">Select equipment from this company\'s register…</option>';
-    auditAssets.forEach(function(asset){var option=document.createElement('option');option.value=asset.id;option.textContent=[asset.ref_number,asset.name,asset.serial_number].filter(Boolean).join(' · ');select.appendChild(option);});
-    select.value=selected||'';auditApplyEquipmentAsset(false);
-  }catch(error){document.getElementById('audit-equipment-details').textContent='Equipment register could not be loaded: '+error.message;}
+async function auditLoadEquipmentAssets(selected,state,ticket){
+ state=state||auditEditor;var select=document.getElementById('audit-equipment-asset');if(!select||!state?.active||document.getElementById('audit-type')?.value!=='equipment')return false;ticket=ticket||state.ticket;var request=++auditAssetRequest;function valid(){auditAssertEditor(state,ticket);if(request!==auditAssetRequest||document.getElementById('audit-type').value!=='equipment')throw Error('The selected equipment inspection changed.');}if(!select.dataset.bound){select.addEventListener('change',auditApplyEquipmentAsset);select.dataset.bound='1';}
+ try{var rows=await auditReadAll('/tools_register?select=id,company_id,ref_number,name,serial_number,location,next_statutory_date,status&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&order=name.asc,id.asc',valid);valid();if(rows.some(function(row){return !row.id||String(row.company_id)!==state.auditContext.companyId;}))throw Error('Equipment source did not match this company.');state.assets=auditAssets=rows;state.assetsLoaded=true;select.innerHTML='<option value="">Select equipment from this company’s register…</option>';rows.forEach(function(row){var option=document.createElement('option');option.value=row.id;option.textContent=[row.ref_number,row.name,row.serial_number].filter(Boolean).join(' · ');select.appendChild(option);});auditRetainOption(select,selected||'','Recorded equipment — current details unavailable');auditApplyEquipmentAsset(false);return true;}catch(error){if(auditEditorCurrent(state,ticket)){state.assetsLoaded=false;state.assets=[];auditAssets=[];select.innerHTML='<option value="">Equipment source unavailable</option>';auditRetainOption(select,selected||'','Recorded equipment link retained');document.getElementById('audit-equipment-details').textContent='Current equipment details could not be loaded. A saved link is retained; retry the source before choosing different equipment.';}return false;}
 }
 function auditApplyEquipmentAsset(prefill){
-  var selected=document.getElementById('audit-equipment-asset')?.value,asset=auditAssets.find(function(x){return x.id===selected;});
-  var detail=document.getElementById('audit-equipment-details');
-  if(detail)detail.textContent=asset?[asset.ref_number,asset.name,asset.serial_number&&'Serial '+asset.serial_number,asset.location&&'Location '+asset.location,asset.next_statutory_date&&'Next statutory date '+asset.next_statutory_date].filter(Boolean).join(' · '):'';
-  if(prefill!==false&&asset){var site=document.getElementById('if-site'),address=document.getElementById('audit-gps-address');if(site&&!site.value)site.value=asset.location||asset.name||'';if(address&&!address.value)address.value=asset.location||'';}
+ var state=auditEditor;if(!state?.active)return;try{auditAssertEditor(state,state.ticket);}catch(_){return;}var selected=document.getElementById('audit-equipment-asset')?.value,asset=(state.assets||[]).find(function(row){return String(row.id)===String(selected)&&String(row.company_id)===state.auditContext.companyId;}),detail=document.getElementById('audit-equipment-details');if(detail)detail.textContent=asset?[asset.ref_number,asset.name,asset.serial_number&&'Serial '+asset.serial_number,asset.location&&'Location '+asset.location,asset.next_statutory_date&&'Next statutory date '+AurisAuditListWorkspace.dateText(asset.next_statutory_date)].filter(Boolean).join(' · '):selected?'Recorded equipment link — current details unavailable':'';if(prefill!==false&&asset){var site=document.getElementById('if-site'),address=document.getElementById('audit-gps-address');if(site&&!site.value)site.value=asset.location||asset.name||'';if(address&&!address.value)address.value=asset.location||'';}
 }
 
 // -- Templates ------------------------------------------------------
+function auditBindTypePicker(){var grid=document.getElementById('audit-type-grid');if(!grid)return;grid.querySelectorAll('.audit-type-btn').forEach(function(node){node.setAttribute('role','button');node.tabIndex=0;});if(!grid.dataset.auditKeyboard){grid.dataset.auditKeyboard='1';grid.addEventListener('keydown',function(event){var node=event.target.closest('.audit-type-btn');if(!node||!['Enter',' '].includes(event.key))return;event.preventDefault();auditSelectType(node.dataset.type);});}}
+function auditHasChecklistAnswers(){return auditCollectChecklistDraft().some(function(item){return !!item.result||!!String(item.observation||'').trim();});}
+function auditTemplateLabel(state){var select=document.getElementById('audit-template-select'),label=document.getElementById('audit-template-identity');if(!label&&select){label=document.createElement('p');label.id='audit-template-identity';label.setAttribute('role','status');select.after(label);}if(!label)return;if(state.original){var row=state.original,identity=row.template_name||row.checklist_template_name||row.template_id||row.checklist_template_id||'',version=row.template_version??row.checklist_template_version;label.textContent='Saved checklist snapshot retained'+(identity?' · '+identity:'')+(version!=null?' · version '+version:' · no separate template version recorded')+'.';}else{var source=state.templateIdentity;label.textContent=source?'Checklist: '+source.name+(source.builtin?' · built-in configuration':source.version!=null?' · version '+source.version:' · version not recorded'):'Choose a configured checklist.';}}
+function auditApplyTemplate(state,raw,identity){auditAssertEditor(state,state.ticket);if(!Array.isArray(raw)||raw.some(function(row){return !row||typeof row!=='object'||!(row.item||row.item_name);}))throw Error('The configured checklist could not be read. Existing answers are retained.');window.chkItems=raw.map(function(row){return {ca:row.category||row.ca||'',item:row.item||row.item_name,guidance:row.guidance||''};});buildChecklist([]);state.templateIdentity=identity;auditRetainOption(document.getElementById('audit-template-select'),identity.value,identity.name);auditTemplateLabel(state);}
 function auditBuiltinTemplateOptions(){
   return [
     ['workplace','AURIS360 Workplace Inspection'],
@@ -32968,78 +32849,16 @@ function auditBuiltinTemplateOptions(){
     ['regulatory','AURIS360 Regulatory Audit']
   ].map(function(x){return '<option value="__builtin__:'+x[0]+'">'+x[1]+'</option>';}).join('');
 }
-async function auditLoadTemplates() {
-  try {
-    var d = await api('/checklist_templates?select=*'+cf()+'&order=template_name');
-    auditTemplates = d||[];
-    // Also check for default templates seeded in DB
-    var sel = document.getElementById('audit-template-select');
-    if(sel) {
-      sel.innerHTML = '<option value="">Load template...</option>'+auditBuiltinTemplateOptions()
-        + (auditTemplates||[]).map(function(t){return '<option value="'+t.id+'">'+escH(t.template_name)+'</option>';}).join('');
-    }
-  } catch(e) {
-    // Use built-in default templates if DB not available
-    auditTemplates = [];
-    var sel = document.getElementById('audit-template-select');
-    if(sel) sel.innerHTML = '<option value="">Load template...</option>'+auditBuiltinTemplateOptions();
-  }
+async function auditLoadTemplates(){
+ var valid=auditReadGuard('templates'),company=String(ccid());try{var rows=await auditReadAll('/checklist_templates?select=*&company_id=eq.'+encodeURIComponent(company)+'&order=template_name.asc,id.asc',valid);valid();if(rows.some(function(row){return !row.id||String(row.company_id)!==company;}))throw Error('Checklist templates did not match this company.');auditTemplates=rows;}catch(error){try{valid();auditTemplates=[];auditSourceState.templates={loaded:false,error:true};}catch(_){return false;}}try{valid();var select=document.getElementById('audit-template-select');if(select&&!auditEditor?.original){var value=select.value;select.innerHTML='<option value="">Load template…</option>'+auditBuiltinTemplateOptions()+auditTemplates.map(function(row){return '<option value="'+escH(row.id)+'">'+escH(row.template_name)+'</option>';}).join('');auditRetainOption(select,value);select.disabled=false;}return true;}catch(_){return false;}
 }
 
-async function auditLoadTemplate() {
-  var sel = document.getElementById('audit-template-select');
-  if(!sel||!sel.value) return;
-  if(sel.value.indexOf('__builtin__:')===0){
-    var builtinType=sel.value.split(':')[1]||'workplace';
-    var fallback=AUDIT_DEFAULT_CHECKLISTS[builtinType]||AUDIT_DEFAULT_CHECKLISTS.workplace;
-    window.chkItems=fallback;
-    buildChecklist([]);
-    toast('Template loaded');
-    return;
-  }
-  var tmpl = auditTemplates.find(function(t){return t.id===sel.value;});
-  if(!tmpl) return;
-  var items = typeof tmpl.items==='string'?JSON.parse(tmpl.items):(tmpl.items||[]);
-  // Convert to chkItems format
-  window.chkItems = items.map(function(item){return{ca:item.category||'',item:item.item||item.item_name||'',guidance:item.guidance||''};});
-  buildChecklist([]);
-  toast('Template loaded: '+tmpl.template_name);
+async function auditLoadTemplate(){
+ var state=auditEditor,select=document.getElementById('audit-template-select');if(!state?.active||state.busy||!select?.value)return false;var ticket=state.ticket,value=select.value,previous=state.templateIdentity?.value||'',request=++auditTemplateRequest;try{auditAssertEditor(state,ticket);if(state.original)throw Error('This saved inspection keeps its recorded checklist snapshot and template identity.');if(auditHasChecklistAnswers()){var replace=await appConfirmAction({title:'Replace this unsaved checklist?',message:'Checklist answers and observations will be reset. Other inspection details are retained.',confirmText:'Replace checklist',cancelText:'Keep current checklist',danger:true});auditAssertEditor(state,ticket);if(request!==auditTemplateRequest||!replace){auditRetainOption(select,previous);return false;}}if(value.startsWith('__builtin__:')){var type=value.split(':')[1];if(type!==document.getElementById('audit-type').value)throw Error('Choose the inspection type before loading its checklist.');auditApplyTemplate(state,AUDIT_DEFAULT_CHECKLISTS[type],{value:value,name:AUDIT_TYPE_CFG[type]?.label||type,builtin:true});}else{var template=auditTemplates.find(function(row){return String(row.id)===value&&String(row.company_id)===state.auditContext.companyId;});if(!template)throw Error('This exact company template is unavailable. Reload templates before continuing.');if(template.inspection_type&&template.inspection_type!==document.getElementById('audit-type').value)throw Error('This template belongs to a different inspection type.');auditApplyTemplate(state,typeof template.items==='string'?JSON.parse(template.items):template.items,{value:value,name:template.template_name,version:template.version??template.template_version});}return true;}catch(error){if(auditEditorCurrent(state,ticket)){auditRetainOption(select,previous);auditFormFeedback(error.message,true);}return false;}
 }
 
-async function auditAutoLoadTemplate(type) {
-  // Try to load the default template for this type
-  var request=++auditTemplateRequest;
-  try {
-    if(AUDIT_DEFAULT_CHECKLISTS[type]) {
-      window.chkItems = AUDIT_DEFAULT_CHECKLISTS[type];
-      buildChecklist([]);
-      var sel=document.getElementById('audit-template-select'); if(sel)sel.value='__builtin__:'+type;
-      return;
-    }
-    var templates = auditTemplates.filter(function(t){return t.inspection_type===type&&t.is_default;});
-    if(!templates.length && auditTemplates.length===0) {
-      // Load from DB
-      var d = await api('/checklist_templates?select=*'+cf()+'&inspection_type=eq.'+type+'&is_default=eq.true&limit=1');
-      if(request!==auditTemplateRequest||document.getElementById('audit-type')?.value!==type)return;
-      templates = d||[];
-    }
-    if(templates[0]) {
-      var items = typeof templates[0].items==='string'?JSON.parse(templates[0].items):(templates[0].items||[]);
-      window.chkItems = items.map(function(item){return{ca:item.category||'',item:item.item||item.item_name||'',guidance:item.guidance||''};});
-      buildChecklist([]);
-    } else {
-      // Use built-in fallback
-      var fallback = AUDIT_DEFAULT_CHECKLISTS[type];
-      if(fallback) {
-        window.chkItems = fallback;
-        buildChecklist([]);
-      }
-    }
-  } catch(e) {
-    if(request!==auditTemplateRequest)return;
-    var fallback = AUDIT_DEFAULT_CHECKLISTS[type];
-    if(fallback) { window.chkItems = fallback; buildChecklist([]); }
-  }
+async function auditAutoLoadTemplate(type,options){
+ options=options||{};var state=options.state||auditEditor;if(!state?.active||state.original)return false;var ticket=options.ticket||state.ticket,request=++auditTemplateRequest;try{auditAssertEditor(state,ticket);if(AUDIT_DEFAULT_CHECKLISTS[type]){auditApplyTemplate(state,AUDIT_DEFAULT_CHECKLISTS[type],{value:'__builtin__:'+type,name:AUDIT_TYPE_CFG[type]?.label||type,builtin:true});return true;}var templates=auditTemplates.filter(function(row){return String(row.company_id)===state.auditContext.companyId&&row.inspection_type===type&&row.is_default;});if(!templates.length)templates=await auditRead('/checklist_templates?select=*&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&inspection_type=eq.'+encodeURIComponent(type)+'&is_default=eq.true&limit=2',function(){auditAssertEditor(state,ticket);if(request!==auditTemplateRequest)throw Error('A newer checklist was selected.');});auditAssertEditor(state,ticket);if(request!==auditTemplateRequest||document.getElementById('audit-type').value!==type)return false;if(templates.length!==1)throw Error('No single default checklist is configured for this type.');var template=templates[0];if(String(template.company_id)!==state.auditContext.companyId)throw Error('Checklist template did not match this company.');auditApplyTemplate(state,typeof template.items==='string'?JSON.parse(template.items):template.items,{value:template.id,name:template.template_name,version:template.version??template.template_version});return true;}catch(error){if(auditEditorCurrent(state,ticket))auditFormFeedback(error.message,true);return false;}
 }
 
 // Built-in fallback checklists (if DB templates not available)
@@ -33176,9 +32995,9 @@ async function aurisTakePhoto(){
   }finally{stream.getTracks().forEach(function(track){track.stop();});dialog.remove();}
 }
 async function auditCaptureChecklistPhoto(button){
-  var item=button?.closest('tr')?.querySelector('td:nth-child(2)')?.textContent?.trim().slice(0,100)||'Inspection';
-  try{var data=await aurisTakePhoto();auditAddPhotoRow({url:data,file_name:item+' photo.jpg',type:'photo'});toast('Photo captured. Save the inspection to keep it.');}
-  catch(error){if(error.message!=='Photo cancelled.')toast(error.message||'Camera could not be opened.',false);}
+  var state=auditEditor,ticket=state?.ticket;if(!auditEditorCurrent(state,ticket)||state.busy)return false;var item=button?.closest('tr')?.querySelector('td:nth-child(2)')?.textContent?.trim().slice(0,100)||'Inspection';
+  try{var data=await aurisTakePhoto();auditAssertEditor(state,ticket);auditAddPhotoRow({url:data,file_name:item+' photo.jpg',type:'photo'});toast('Photo captured. Save the inspection to keep it.');}
+  catch(error){if(auditEditorCurrent(state,ticket)&&error.message!=='Photo cancelled.')toast(error.message||'Camera could not be opened.',false);}
 }
 
 // -- Photos / voice notes ------------------------------------------
@@ -33212,7 +33031,7 @@ function auditAddPhotoRow(item) {
 }
 
 function auditUploadEvidenceFile(fileInput){
-  var file=fileInput&&fileInput.files&&fileInput.files[0];
+  var state=auditEditor,ticket=state?.ticket;if(!auditEditorCurrent(state,ticket)||state.busy||!state.host.contains(fileInput))return false;var file=fileInput&&fileInput.files&&fileInput.files[0];
   if(!file)return;
   if(file.size>12*1024*1024){
     toast('Evidence file too large - max 12 MB for inline audit evidence. Use Document Control for larger files.',false);
@@ -33224,6 +33043,7 @@ function auditUploadEvidenceFile(fileInput){
   var type=row?.querySelector('.audit-photo-type');
   var rd=new FileReader();
   rd.onload=function(){
+    if(!auditEditorCurrent(state,ticket)||!row?.isConnected)return;
     if(input){input.value=rd.result;input.dataset.fileName=file.name;}
     if(type){
       if(file.type.startsWith('image/'))type.value='photo';
@@ -33233,7 +33053,7 @@ function auditUploadEvidenceFile(fileInput){
     }
     toast('Audit evidence loaded for preview. Save the inspection to keep it.');
   };
-  rd.onerror=function(){toast('Could not read evidence file',false);};
+  rd.onerror=function(){if(auditEditorCurrent(state,ticket))toast('Could not read evidence file',false);};
   rd.readAsDataURL(file);
 }
 
@@ -33249,13 +33069,15 @@ function auditPreviewEvidenceRow(btn){
 
 // -- GPS ------------------------------------------------------------
 function auditGetGPS() {
+  var state=auditEditor,ticket=state?.ticket;if(!auditEditorCurrent(state,ticket)||state.busy)return false;
   if(!navigator.geolocation){toast('Geolocation not supported',false);return;}
   toast('Getting GPS location...');
   navigator.geolocation.getCurrentPosition(function(pos){
+    if(!auditEditorCurrent(state,ticket))return;
     document.getElementById('audit-lat').value=pos.coords.latitude.toFixed(6);
     document.getElementById('audit-lng').value=pos.coords.longitude.toFixed(6);
     toast('GPS location obtained');
-  },function(){toast('Could not get GPS location',false);});
+  },function(){if(auditEditorCurrent(state,ticket))toast('Could not get GPS location',false);});
 }
 
 // -- Findings --------------------------------------------------------
@@ -33351,6 +33173,7 @@ function auditAppendAIFindings(findings){
   return count;
 }
 async function auditAIAssistFindings(){
+  var state=auditEditor,ticket=state?.ticket;if(!auditEditorCurrent(state,ticket)||state.busy)return false;
   try{
     var request=++auditAIRequest,formId=auditEditId,typeAtStart=document.getElementById('audit-type')?.value;
     if(typeof canUseAI==='function' && !canUseAI()){toast('AURIS AI is restricted to authorised HSE/admin roles',false);return;}
@@ -33364,14 +33187,14 @@ async function auditAIAssistFindings(){
     auditAIReviewPanel('<b>AI inspection assistant</b><br>Analysing checklist quality, findings and corrective actions...');
     var prompt='You are an expert HSE site inspector and audit reviewer. Review this inspection before it is saved. Return STRICT JSON only with keys: readiness string, score_comment string, site_risk_level low/medium/high/critical, priority string, immediate_stop_work boolean, positive_observation string, negative_observation string, actions array, findings array, missing_checks array, reviewer_notes array. Each action needs description, responsible blank if unknown, target_date YYYY-MM-DD, priority low/medium/high/critical. Each finding needs finding_type minor_nc/major_nc/observation/opportunity/positive, clause, description, evidence, corrective_action, assigned_to blank if unknown. If an insufficient item indicates imminent danger, set immediate_stop_work true. Do not invent facts; base suggestions on checklist results and observations. Context: '+JSON.stringify(ctx).slice(0,18000);
     var raw=await callAI([{role:'user',content:prompt}], 'You are AURIS, an expert HSE inspection and audit quality assistant. Return valid JSON only.');
-    if(request!==auditAIRequest||formId!==auditEditId||typeAtStart!==document.getElementById('audit-type')?.value)return;
+    if(!auditEditorCurrent(state,ticket)||request!==auditAIRequest||formId!==auditEditId||typeAtStart!==document.getElementById('audit-type')?.value)return;
     var data=aiExtractJson(raw)||{};
     if(!data.actions&&!data.findings&&!data.reviewer_notes)throw new Error('No structured inspection review returned');
     window.auditAIReviewData=data;
     auditAIRenderReview(data);
     toast('AI inspection review ready');
   }catch(e){
-    if(request!==auditAIRequest)return;
+    if(!auditEditorCurrent(state,ticket)||request!==auditAIRequest)return;
     auditAIReviewPanel('<b>AI inspection assistant</b><br><span style="color:#B91C1C">AI error: '+escH(e.message||String(e))+'</span>');
     toast('AI inspection error: '+(e.message||e),false);
   }
@@ -33401,29 +33224,25 @@ function auditAIApplyReview(){
   auditAIReviewPanel('<b>AI inspection assistant</b><br>Applied <b>'+actionCount+'</b> corrective action(s)'+(findingCount?(' and <b>'+findingCount+'</b> finding(s)'):'')+'. Review responsible persons and due dates before saving.');
   toast('AI inspection suggestions applied for review');
 }
-async function auditReviewPossibleRepeats(findings,site,assetId){
-  if(!findings.length)return true;
-  var prior;
-  try{prior=await api('/audit_findings?select=id,inspection_id,finding_ref,clause,description,corrective_action,status&company_id=eq.'+encodeURIComponent(ccid())+'&order=created_at.desc&limit=300');}
-  catch(error){auditFormFeedback('Previous findings could not be checked. Review the findings register for possible repeats after saving.',true);return true;}
-  var inspections=new Map((auditAllData||[]).map(function(row){return [String(row.id),row];}));
-  var norm=function(value){return String(value||'').trim().toLowerCase().replace(/\s+/g,' ');};
-  var repeats=(prior||[]).filter(function(row){
-    if(row.inspection_id===auditEditId)return false;
-    var source=inspections.get(String(row.inspection_id));
-    if(!source||!(assetId&&source.equipment_asset_id===assetId)&&norm(source.site||source.if_site)!==norm(site))return false;
-    return findings.some(function(f){return norm(f.description)===norm(row.description)||!!(norm(f.clause)&&norm(f.clause)===norm(row.clause));});
-  }).slice(0,3);
-  if(!repeats.length)return true;
-  return appConfirmAction({title:'Possible repeat finding',message:'Similar findings already exist for this site or asset. Review the previous corrective actions before saving another.',detail:repeats.map(function(row){return (row.finding_ref||'Finding')+': '+row.description+' — '+(row.corrective_action||'No action recorded')+' ('+(row.status||'open')+')';}).join('\n'),confirmText:'Save after review',cancelText:'Return to findings'});
+async function auditReviewPossibleRepeats(findings,site,assetId,state,ticket){
+ if(!findings.length)return true;function valid(){auditAssertEditor(state,ticket);}var prior;try{prior=await auditRead('/audit_findings?select=id,company_id,inspection_id,finding_ref,clause,description,corrective_action,status&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&order=created_at.desc&limit=300',valid);}catch(error){valid();auditFormFeedback('Previous findings could not be checked. Review the findings register for possible repeats after saving.',true);return true;}valid();if(prior.some(function(row){return String(row.company_id)!==state.auditContext.companyId;}))throw Error('Previous findings did not match the selected company.');var inspections=new Map((auditAllData||[]).map(function(row){return [String(row.id),row];})),norm=function(value){return String(value||'').trim().toLowerCase().replace(/\s+/g,' ');};var repeats=prior.filter(function(row){if(row.inspection_id===state.id)return false;var source=inspections.get(String(row.inspection_id));return source&&(assetId&&source.equipment_asset_id===assetId||norm(source.site||source.if_site)===norm(site))&&findings.some(function(f){return norm(f.description)===norm(row.description)||!!(norm(f.clause)&&norm(f.clause)===norm(row.clause));});}).slice(0,3);if(!repeats.length)return true;var approved=await appConfirmAction({title:'Possible repeat finding',message:'Similar findings exist for this site or asset. Review their corrective actions before saving another.',detail:repeats.map(function(row){return (row.finding_ref||'Finding')+': '+row.description+' — '+(row.corrective_action||'No action recorded');}).join('\n'),confirmText:'Save after review',cancelText:'Return to findings'});valid();return approved;
 }
 // Save inspection
+function auditCollectActions(){return Array.from(document.querySelectorAll('#audit-form3view .if-action-row')).map(function(row){return {description:row.querySelector('.ia-desc')?.value?.trim()||'',responsible:row.querySelector('.ia-who')?.value||'',target_date:row.querySelector('.ia-due')?.value||null};}).filter(function(row){return !!row.description;});}
+function auditCollectPhotos(){return Array.from(document.querySelectorAll('#audit-form3view .audit-photo-url')).map(function(node){return {url:node.value.trim(),type:node.parentElement?.querySelector('.audit-photo-type')?.value||'photo',file_name:node.dataset.fileName||''};}).filter(function(row){return !!row.url;});}
+function auditSnapshotInputs(state){state.inputs=Object.fromEntries(Array.from(state.host.querySelectorAll('input,select,textarea')).filter(function(node){return node.id;}).map(function(node){return [node.id,node.value];}));state.initialItemsUI=auditCollectChecklistDraft();state.actionsBaseline=JSON.stringify(auditCollectActions());state.photosBaseline=JSON.stringify(auditCollectPhotos());}
+function auditPreserveInspectionBody(state,body){var original=state.original;if(!original)return body;var map={'if-site':['site','if_site'],'if-date':['inspection_date','if_date'],'if-by':['inspector','by','if_by'],'if-pos':['positive_obs','if_pos'],'if-neg':['negative_obs','if_neg'],'audit-dept':['department'],'audit-scope':['audit_scope'],'audit-standard':['audit_standard'],'audit-lead-auditor':['lead_auditor'],'audit-team':['audit_team'],'audit-auditee':['auditee'],'audit-priority':['priority'],'audit-status':['status'],'audit-recurrence':['recurrence_interval'],'audit-reminder-days':['reminder_days'],'if-sign-inspector':['sign_inspector'],'if-sign-date':['sign_date'],'audit-gps-address':['gps_address'],'audit-lat':['lat'],'audit-lng':['lng'],'audit-equipment-asset':['equipment_asset_id']};Object.keys(map).forEach(function(id){if(document.getElementById(id)?.value===state.inputs?.[id])map[id].forEach(function(key){if(Object.hasOwn(original,key))body[key]=original[key];});});if(JSON.stringify(body.items)===state.checklistBaseline){body.items=original.items;if(Object.hasOwn(original,'score_good'))body.score_good=original.score_good;if(Object.hasOwn(original,'score_insuf'))body.score_insuf=original.score_insuf;}if(JSON.stringify(auditCollectActions())===state.actionsBaseline&&Array.isArray(original.action_items))body.action_items=original.action_items;if(JSON.stringify(auditCollectPhotos())===state.photosBaseline&&Array.isArray(original.photos))body.photos=original.photos;return body;}
+async function auditSaveFollowups(state,ticket,plan){
+ var company=state.auditContext.companyId;for(var i=0;i<plan.findings.length;i++){auditAssertEditor(state,ticket);var finding=plan.findings[i],known=state.steps?.['finding:'+i],original=(state.originalFindings||[]).find(function(row){return String(row.id)===String(finding.id);});if(finding.id&&!known&&!original)throw Error('A finding identity was not confirmed for this exact inspection.');var body={company_id:company,finding_type:finding.finding_type,clause:finding.clause,description:finding.description,evidence:finding.evidence,corrective_action:finding.corrective_action,assigned_to:finding.assigned_to,due_date:finding.due_date};if(!finding.id)Object.assign(body,{inspection_id:state.id,finding_ref:'F'+String(i+1).padStart(3,'0'),status:'open',created_by:state.auditContext.userId});var row=await auditWriteStep(state,ticket,'finding:'+i,'audit_findings',body,finding.id,'inspection_id',state.id);auditAssertEditor(state,ticket);finding.id=row.id;finding.saved=row;var node=document.querySelectorAll('#audit-findings-list .audit-finding-row')[i];if(node)node.dataset.findingId=row.id;}
+ var actions=plan.actions.map(function(row,i){return Object.assign({},row,{key:'inspection:'+String(i+1)});});plan.findings.forEach(function(row,i){if(row.corrective_action)actions.push({key:'finding:'+String(i+1),description:row.corrective_action,responsible:row.assigned_to,target_date:row.due_date,finding:row});});if(plan.insufficient&&!actions.length)actions.push({key:'inspection:insufficient',description:'Address '+plan.insufficient+' insufficient checklist item(s) at '+plan.body.site,responsible:'',target_date:null});if(!actions.length)return;
+ var old=await auditReadAll('/action_tracker?select=*&company_id=eq.'+encodeURIComponent(company)+'&source_module=eq.inspection&source_id=eq.'+encodeURIComponent(state.id)+'&order=id.asc',function(){auditAssertEditor(state,ticket);});auditAssertEditor(state,ticket);if(old.some(function(row){return !row.id||String(row.company_id)!==company||row.source_module!=='inspection'||String(row.source_id)!==String(state.id);}))throw Error('Linked Action source scope could not be confirmed.');for(var action of actions){var step=state.steps?.['action:'+action.key],linked=action.finding?.saved?.linked_action_id,preferred=step?.id||linked,matches=preferred?old.filter(function(row){return String(row.id)===String(preferred);}):old.filter(function(row){return row.action_no===action.key;});if(matches.length>1||preferred&&!matches.length)throw Error('The exact linked Action is unavailable or ambiguous. Existing links are retained; open the Action before continuing.');var existing=matches[0],body={company_id:company,title:action.description.substring(0,80),description:action.description,assigned_to_name:action.responsible||null,target_date:action.target_date||null};if(!existing)Object.assign(body,{action_no:action.key,source_type:'inspection',source_module:'inspection',source_id:state.id,source_ref:state.primaryRow.reference_no,priority:'high',status:'open',created_by:state.auditContext.userId});var saved=await auditWriteStep(state,ticket,'action:'+action.key,'action_tracker',body,existing?.id,'source_id',state.id);auditAssertEditor(state,ticket);if(action.finding){var link={company_id:company,linked_action_id:saved.id};if(['pending_verification','pending_closure','closed'].includes(saved.status)&&!['closed','accepted'].includes(action.finding.saved.status))link.status='awaiting_verification';await auditWriteStep(state,ticket,'finding-link:'+action.finding.id,'audit_findings',link,action.finding.id,'inspection_id',state.id);}}
+}
 async function auditSave(options) {
   options=options||{};
-  if(auditSaving)return;
+  var state=auditEditor;if(!state||state.busy)return false;var ticket=state.ticket;try{auditAssertEditor(state,ticket);}catch(_){return false;}if(state.cancelledOutcome||state.uncertain&&!state.pending){auditFormFeedback('The previous outcome is unconfirmed. Close and review saved records before another write.',true);return false;}
   if(auditRestoreError||auditFindingsLoading){auditFormFeedback(auditRestoreError?'Saved inspection data could not be restored. Reopen the record before editing.':'Wait for saved findings to finish loading before saving.',true);return;}
   if(!workflowCanMutate('inspection','inspections'))return;
-  var existingReview=auditEditId?(auditAllData||[]).find(function(x){return x.id===auditEditId;}):null;
+  var existingReview=state.original;
   if(existingReview&&['pending_review','approved'].includes(existingReview.review_status)){auditFormFeedback('This inspection is locked for independent review. Request changes through the reviewer.',true);return;}
   var site = document.getElementById('if-site')?.value?.trim();
   var type = document.getElementById('audit-type')?.value||'workplace';
@@ -33463,7 +33282,7 @@ async function auditSave(options) {
   });
   if(findings.some(function(f){return !f.id&&f.corrective_action&&(!f.assigned_to||!f.due_date);})){auditFormFeedback('Assign each new finding action and choose its due date so reminders and escalation can work.',true);return;}
   var body = {
-    company_id:ccid(), inspection_type:type,
+    company_id:state.auditContext.companyId, inspection_type:type,
     site:site, if_site:site, department:g('audit-dept'),
     inspection_date:g('if-date')||null, if_date:g('if-date')||null,
     inspector:g('if-by'), by:g('if-by'), if_by:g('if-by'),
@@ -33481,109 +33300,32 @@ async function auditSave(options) {
     equipment_asset_id:type==='equipment'?g('audit-equipment-asset'):null,
     updated_at:new Date().toISOString()
   };
-  var currentInspection=auditEditId?(auditAllData||[]).find(function(x){return x.id===auditEditId;}):null;
+  var currentInspection=state.original;
   if(currentInspection&&!coreWorkflowRequireTransition('inspection',currentInspection.status||'open',body.status,'Inspection'))return;
   Object.assign(body,locationIdentityPayload(body.site,null));
-  var saveButton=document.getElementById('audit-save-btn');
-  auditSaving=true;if(saveButton)saveButton.disabled=true;
-  auditFormFeedback('Saving inspection…',false);
-  try {
-    if(!auditEditId&&!(await auditReviewPossibleRepeats(findings,site,body.equipment_asset_id))){auditFormFeedback('Review the possible repeat finding and its previous action before saving.',false);return;}
-    var savedId = auditEditId;
-    var savedRef = '';
-    if(auditEditId){
-      await apiWriteWithMissingColumnFallback('/inspections?id=eq.'+auditEditId,{m:'PATCH',p:'return=minimal',b:body},'Inspection');
-      var existing = auditAllData.find(function(x){return x.id===auditEditId;});
-      savedRef = existing?.reference_no || auditEditId;
-      toast('Inspection updated!');
-    } else {
-      body.created_by=prof?.id;
-      var res=await apiWriteWithMissingColumnFallback('/inspections',{m:'POST',p:'return=representation',b:body},'Inspection');
-      if(res?.[0]?.id){
-        var ref=res[0].reference_no;
-        savedId=res[0].id; auditEditId=savedId; savedRef=ref||'';
-        if(!ref)throw new Error('Inspection was created without a reference. Apply the inspection reference migration before adding another record.');
-        body.reference_no=ref;
-        document.getElementById('audit-form3ref').textContent=ref;
-      }else throw new Error('The database did not confirm the inspection save.');
-    }
-    var oldFindings=await api('/audit_findings?select=id,finding_ref,status&company_id=eq.'+encodeURIComponent(ccid())+'&inspection_id=eq.'+encodeURIComponent(savedId));
-    var findingIds=[],findingStatuses=[];
-    for(var fi=0;fi<findings.length;fi++){
-      var finding=findings[fi], match=(oldFindings||[]).find(function(x){return x.id===finding.id;});
-      var findingBody={finding_type:finding.finding_type,clause:finding.clause,description:finding.description,evidence:finding.evidence,corrective_action:finding.corrective_action,assigned_to:finding.assigned_to,due_date:finding.due_date};
-      if(match){await api('/audit_findings?id=eq.'+encodeURIComponent(match.id)+'&company_id=eq.'+encodeURIComponent(ccid()),{m:'PATCH',p:'return=minimal',b:findingBody});findingIds[fi]=match.id;findingStatuses[fi]=match.status;}
-      else {var insertedFinding=await api('/audit_findings',{m:'POST',p:'return=representation',b:{company_id:ccid(),inspection_id:savedId,finding_ref:'F'+String(fi+1).padStart(3,'0'),...findingBody,status:'open',created_by:prof?.id}});if(!insertedFinding?.[0]?.id)throw new Error('The new finding was not confirmed by the database.');findingIds[fi]=insertedFinding[0].id;}
-    }
-    var oldActions=await api('/action_tracker?select=id,action_no,status,description&company_id=eq.'+encodeURIComponent(ccid())+'&source_module=eq.inspection&source_id=eq.'+encodeURIComponent(savedId));
-    var allActions=actions.map(function(a,i){return {...a,key:'inspection:'+String(i+1)};});
-    findings.forEach(function(f,i){if(f.corrective_action)allActions.push({description:f.corrective_action,responsible:f.assigned_to||'',target_date:f.due_date||null,key:'finding:'+String(i+1),findingId:findingIds[i],findingStatus:findingStatuses[i]});});
-    if(insufCnt>0&&!allActions.length)allActions.push({description:'Address '+insufCnt+' insufficient checklist item(s) at '+site,responsible:'',target_date:null});
-    for(var ai=0;ai<allActions.length;ai++){
-      var a=allActions[ai], key=a.key||'inspection:insufficient';
-      var old=(oldActions||[]).find(function(x){return x.action_no===key;})||(oldActions||[]).find(function(x){return !x.action_no&&x.description===a.description;});
-      var actionBody={title:a.description.substring(0,80),description:a.description,assigned_to_name:a.responsible||null,target_date:a.target_date||null};
-      var actionId=old?.id;
-      if(old)await api('/action_tracker?id=eq.'+encodeURIComponent(old.id)+'&company_id=eq.'+encodeURIComponent(ccid()),{m:'PATCH',p:'return=minimal',b:actionBody});
-      else {var insertedAction=await api('/action_tracker',{m:'POST',p:'return=representation',b:{company_id:ccid(),action_no:key,...actionBody,source_type:'inspection',source_module:'inspection',source_id:savedId,source_ref:savedRef,priority:'high',status:'open',created_by:prof?.id}});if(!insertedAction?.[0]?.id)throw new Error('The linked action was not confirmed by the database.');actionId=insertedAction[0].id;}
-      if(a.findingId&&actionId)await api('/audit_findings?id=eq.'+encodeURIComponent(a.findingId)+'&company_id=eq.'+encodeURIComponent(ccid()),{m:'PATCH',p:'return=minimal',b:{linked_action_id:actionId,...(old&&['pending_verification','pending_closure','closed'].includes(old.status)&&!['closed','accepted'].includes(a.findingStatus)?{status:'awaiting_verification'}:{})}});
-    }
-    auditFormFeedback('Inspection '+savedRef+' saved. '+items.filter(function(x){return x.result;}).length+' of '+items.length+' checklist items answered.',false);
-    toast('Inspection '+savedRef+' saved.');
-    var savedRecord=Object.assign({},body,{id:savedId,reference_no:savedRef||body.reference_no});
-    if(options.stay)return savedId;
-    if(savedId&&wsRecordReturnMatches('site')){
-      await wsAttachSavedRecord('site',savedRecord);
-      wsReturnToWork('site');
-    }else auditBackToList();
-  } catch(e) { var message=actionErrorMessage('Save inspection','Audits & Inspections',e.message);auditFormFeedback(message,true);toast(message,false); }
-  finally {auditSaving=false;if(saveButton)saveButton.disabled=false;}
+  auditPreserveInspectionBody(state,body);
+  if(!state.plan||!state.followupPending)state.plan={body:JSON.parse(JSON.stringify(body)),actions:actions,findings:findings,insufficient:insufCnt};var plan=state.plan;auditBusy(state,true);auditSaving=true;auditSavingOwner=state;auditFormFeedback('Saving inspection…',false);
+  try{
+    if(!state.id&&!state.steps?.inspection){var approved=await auditReviewPossibleRepeats(plan.findings,plan.body.site,plan.body.equipment_asset_id,state,ticket);auditAssertEditor(state,ticket);if(!approved){state.plan=null;auditFormFeedback('Review the previous finding and Action before saving another.',false);return false;}}
+    if(!state.id)plan.body.created_by=state.auditContext.userId;
+    var saved=await auditWriteStep(state,ticket,'inspection','inspections',plan.body,state.id);auditAssertEditor(state,ticket);state.primaryRow=saved;state.followupPending=true;auditEditId=state.id=saved.id;document.getElementById('audit-form3ref').textContent=saved.reference_no||saved.id;
+    if(!saved.reference_no){state.steps.inspection.confirmed=false;state.steps.inspection.unknown=true;state.pending={key:'inspection',id:saved.id};state.uncertain=true;throw Error('The inspection UUID is saved but its display reference is unavailable. Review the saved record; creation will not be repeated.');}
+    await auditSaveFollowups(state,ticket,plan);auditAssertEditor(state,ticket);if(!await auditLoad())throw Error('The inspection is saved but its register could not refresh.');auditAssertEditor(state,ticket);if(auditCurrentTab==='findings'&&!await findingsLoad())throw Error('The inspection is saved but its Findings view could not refresh.');auditAssertEditor(state,ticket);
+    auditFormFeedback('Inspection '+saved.reference_no+' saved. Completion, score and independent approval remain separate.',false);
+    if(options.stay){state.original=JSON.parse(JSON.stringify((auditAllData||[]).find(function(row){return String(row.id)===String(saved.id);})||saved));state.originalFindings=plan.findings.map(function(row){return row.saved;}).filter(Boolean);state.followupPending=false;state.plan=null;state.steps={};state.nextAction='edit';auditSnapshotInputs(state);state.checklistBaseline=JSON.stringify(auditCollectChecklistDraft());var select=document.getElementById('audit-template-select');if(select){select.disabled=true;delete select.dataset.auditBusyDisabled;}auditTemplateLabel(state);auditUI().markEditorClean(state);return saved.id;}
+    if(auditWorkContextValid(state)){var work=state.workContext;await wsAttachSavedRecord('site',saved);auditAssertEditor(state,ticket);await auditUI().completeEditor(state,{restore:false});if(work===auditWorkOrigin&&work===window.wsRecordReturnContext)wsReturnToWork('site');}else await auditUI().completeEditor(state);
+    toast('Inspection '+saved.reference_no+' saved.');return saved.id;
+  }catch(error){if(auditEditorCurrent(state,ticket)){if(auditRejected(error)&&!state.primaryRow)state.plan=null;auditFormFeedback((state.primaryRow?'Inspection '+(state.primaryRow.reference_no||state.id)+' is saved; a follow-up or refresh remains pending. ':'')+(error.message||error)+' Your entries and confirmed record IDs are retained.',true);}return false;}
+  finally{if(auditSavingOwner===state){auditSaving=false;auditSavingOwner=null;}auditFinish(state,ticket);if(state.nextAction&&auditUI().activeEditor()===state){state.operationAction=state.nextAction;delete state.nextAction;}}
 }
 
 function saveInspection(){auditSave();}  // backward compat
 
-async function auditDelete() {
-  if(!auditEditId)return;
-  var current=auditAllData.find(function(x){return x.id===auditEditId;})||{};
-  var st=current.status||'open';
-  if(['completed','closed','in_progress'].includes(st)){
-    if(!(await appConfirmAction({title:'Archive inspection',message:'Archive this inspection instead of deleting it?',detail:'The inspection will be removed from active work but retained for audit history and evidence traceability.',confirmText:'Archive inspection',cancelText:'Back'})))return;
-    try{
-      await api('/inspections?id=eq.'+auditEditId,{m:'PATCH',p:'return=minimal',b:{status:'archived',archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}});
-      var rec=auditAllData.find(function(x){return x.id===auditEditId;});if(rec)Object.assign(rec,{status:'archived',archived_at:new Date().toISOString()});
-      toast('Inspection archived and kept for audit history');auditBackToList();
-    }catch(e){toast(actionErrorMessage('Archive inspection','Audits & Inspections',e.message),false);}
-    return;
-  }
-  if(!(await appConfirmDelete('inspection','Permanent deletion is intended only for open, draft or test inspection records.')))return;
-  try{
-    var deleted=await api('/inspections?id=eq.'+auditEditId,{m:'DELETE',p:'return=representation'});
-    if(Array.isArray(deleted)&&!deleted.length)throw new Error('Record not found or permission denied');
-    toast('Inspection permanently deleted');auditBackToList();
-  }
-  catch(e){toast(actionErrorMessage('Delete inspection','Audits & Inspections',e.message),false);}
-}
-
-function auditBackToList() {
-  if(typeof wsReturnToWork==='function'&&wsReturnToWork('site'))return;
-  document.getElementById('audit-form3view').style.display='none';
-  document.getElementById('audit-view-prestart').style.display='none';
-  document.getElementById('audit-view-findings').style.display='none';
-  var tab = auditCurrentTab || 'all';
-  if(tab === 'prestart') {
-    document.getElementById('audit-view-prestart').style.display='block';
-    psLoad();
-  } else if(tab === 'findings') {
-    document.getElementById('audit-view-findings').style.display='block';
-    findingsLoad();
-  } else {
-    document.getElementById('audit-view-register').style.display='block';
-    auditLoad(tab === 'audit' ? ['iso_audit','internal_audit','supplier_audit','contractor_audit','regulatory'] : (tab==='all'?null:[tab]));
-  }
-}
-
+async function auditDeleteRecord(state,prestart){if(!state||state.busy||state.uncertain)return false;var ticket=state.ticket,id=state.id;function valid(){auditAssertEditor(state,ticket);auditPermission(state.operationSection,'delete',true,state.auditContext);}try{valid();var row=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',valid),id,state.auditContext.companyId);if(prestart&&row.inspection_type!=='prestart')throw Error('This is not the selected pre-start inspection.');var archive=prestart?row.status!=='archived':['completed','closed','in_progress'].includes(row.status);var approved=archive?await appConfirmAction({title:'Archive '+(prestart?'pre-start ':'')+'inspection',message:'Archive this inspection instead of deleting it?',detail:'The saved inspection remains available for history and evidence.',confirmText:'Archive inspection',cancelText:'Back'}):await appConfirmDelete(prestart?'pre-start inspection':'inspection',prestart?'Permanent deletion is intended only for archived duplicate/test records.':'Permanent deletion is intended only for open, draft or test records.');valid();if(!approved)return false;auditBusy(state,true);state.uncertain=true;var body={company_id:state.auditContext.companyId,status:'archived',archived_at:new Date().toISOString(),updated_at:new Date().toISOString()},rows=await api('/inspections?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId),{m:archive?'PATCH':'DELETE',p:'return=representation',...(archive?{b:body}:{})});valid();var saved=auditExact(rows,id,state.auditContext.companyId);if(archive)auditConfirm(saved,body);state.uncertain=false;if(!await(prestart?psLoad():auditLoad()))throw Error('The saved change is confirmed but the register could not refresh.');valid();await auditUI().completeEditor(state);toast(archive?'Inspection archived and retained for history.':'Inspection permanently deleted.');return true;}catch(error){if(auditEditorCurrent(state,ticket)){if(auditRejected(error))state.uncertain=false;(prestart?psFormError:auditFormFeedback)((state.uncertain?'The outcome is unconfirmed. Close and review saved records before another operation. ':'')+error.message,true);}return false;}finally{auditFinish(state,ticket);}}
+async function auditDelete(){return auditDeleteRecord(auditEditor,false);}
+async function auditBackToList(){var state=auditEditor||auditPrestartEditor;if(state?.active)return auditUI().requestEditorClose(state,{returnToWork:auditWorkContextValid(state)});auditRestoreSection();return true;}
 function inspShowList(){auditBackToList();}  // backward compat
-function inspNew(){auditNew('workplace');}   // backward compat
+function inspNew(){return auditNew('workplace');}   // backward compat
 function inspOpen(id){auditOpen(id);}        // backward compat
 function inspDelete(){auditDelete();}        // backward compat
 
@@ -33643,14 +33385,14 @@ function inspSyncActions(a){return inspActionRowHTML(a);}
 // -- buildChecklist (enhanced to support new format) ----------------
 function buildChecklist(preloadedItems) {
   var preMap={};
-  (preloadedItems||[]).forEach(function(item){preMap[(item.category||item.ca||'')+'\u0000'+(item.item_name||item.item)]=item;});
+  (preloadedItems||[]).forEach(function(item){var key=(item.category||item.ca||'')+'\u0000'+(item.item_name||item.item);(preMap[key]||(preMap[key]=[])).push(item);});
   var tbody=document.getElementById('if-checklist'); if(!tbody)return;
   tbody.innerHTML='';
-  var items = (window.chkItems||[]).slice().sort(function(a,b){return String(a.ca||'').localeCompare(String(b.ca||''));});window.chkItems=items;
+  var items=(window.chkItems||[]).slice();if(!auditEditor?.original)items.sort(function(a,b){return String(a.ca||'').localeCompare(String(b.ca||''));});window.chkItems=items;
   var lastCat='';
   items.forEach(function(c,i){
     if(!c.item)return;
-    var pre=preMap[(c.ca||'')+'\u0000'+c.item]||{};
+    var pre=(preMap[(c.ca||'')+'\u0000'+c.item]||[]).shift()||{};
     var isGood=pre.result==='good';
     var isInsuf=pre.result==='insufficient';
     var isNA=pre.result==='na';
@@ -33696,28 +33438,28 @@ function auditCreateFindingFromItem(itemRow){
 // -- Findings tab ----------------------------------------------------
 async function findingsLoad() {
   var el = document.getElementById('findings-list'); if(!el) return;
-  el.innerHTML='<div class="loading-msg">Loading...</div>';
+  var valid=auditReadGuard('findings'),company=String(ccid()),inspectionFilter=document.getElementById('findings-filter-inspection');if(inspectionFilter){var selected=inspectionFilter.value;inspectionFilter.innerHTML='<option value="">All source audits</option>'+(auditAllData||[]).filter(function(row){return String(row.company_id)===company;}).map(function(row){return '<option value="'+escH(row.id)+'">'+escH((row.reference_no||row.id)+' · '+AurisAuditListWorkspace.dateText(row.inspection_date)+' · '+(row.site||row.activity||'Inspection'))+'</option>';}).join('');if(selected&&!Array.from(inspectionFilter.options).some(function(option){return option.value===selected;})){var option=document.createElement('option');option.value=selected;option.textContent='Selected audit '+selected;inspectionFilter.appendChild(option);}inspectionFilter.value=selected;}var sourceId=inspectionFilter?inspectionFilter.value:auditFindingsInspectionId;auditFindingsInspectionId=sourceId||'';el.innerHTML='<div class="loading-msg">Loading findings…</div>';
   var ft=document.getElementById('findings-filter-type')?.value||'';
   var fs=document.getElementById('findings-filter-status')?.value||'';
   try{
-    var q='/audit_findings?select=*'+cf()+'&order=created_at.desc';
+    var q='/audit_findings?select=*&company_id=eq.'+encodeURIComponent(company)+'&order=created_at.desc,id.desc';if(sourceId)q+='&inspection_id=eq.'+encodeURIComponent(sourceId);
     if(ft) q+='&finding_type=eq.'+ft;
     if(fs) q+='&status=eq.'+fs;
-    var d=await api(q); auditFindingsData=d||[];
-    if(!d||!d.length){el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)"><div style="font-size:40px;margin-bottom:12px"><i class="ti ti-circle-dot"></i></div><div style="font-weight:600">No audit findings recorded yet</div></div>';return;}
+    var d=await auditReadAll(q,valid);valid();if(d.some(function(row){return !row.id||String(row.company_id)!==company||sourceId&&String(row.inspection_id)!==String(sourceId);}))throw Error('Findings response did not match the selected company and audit.');auditFindingsData=d;auditSourceState.findings={loaded:true};
+    if(!d||!d.length){el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)"><div style="font-size:40px;margin-bottom:12px"><i class="ti ti-circle-dot"></i></div><div style="font-weight:600">No findings match the selected source and filters</div></div>';return;}
     var typeCfg={major_nc:{color:'#DC2626',bg:'#FCEBEB',label:'Major NC',emoji:'?'},minor_nc:{color:'#C2410C',bg:'#FEF6E7',label:'Minor NC',emoji:'*'},observation:{color:'#185FA5',bg:'#EFF6FF',label:'Observation',emoji:'*'},opportunity:{color:'#065F46',bg:'#ECFDF5',label:'Opportunity',emoji:'*'},positive:{color:'#1D9E75',bg:'#EAF3DE',label:'Positive',emoji:'?'}};
     var stCfg={open:['#FCEBEB','#A32D2D'],in_progress:['#EFF6FF','#185FA5'],awaiting_verification:['#FFF4DB','#8A5900'],closed:['#EAF3DE','#3B6D11'],accepted:['#f3f4f6','#6B7280']};
     var h='<div style="display:flex;flex-direction:column;gap:8px">';
     d.forEach(function(x){
       var tc=typeCfg[x.finding_type]||typeCfg.observation;
       var sc=stCfg[x.status||'open']||stCfg.open;
-      h+='<div class="card" style="border-left:4px solid '+tc.color+';padding:10px 14px">'
+      h+='<div class="card audit-finding-card" data-finding-id="'+escH(x.id)+'" style="border-left:4px solid '+tc.color+';padding:10px 14px">'
         +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:5px">'
         +'<div style="display:flex;gap:8px;align-items:center">'
         +'<span style="font-size:16px">'+tc.emoji+'</span>'
         +'<div><span style="background:'+tc.bg+';color:'+tc.color+';padding:1px 8px;border-radius:99px;font-size:10px;font-weight:700">'+tc.label+'</span>'
         +(x.clause?'<span style="font-size:10px;color:var(--text2);margin-left:6px;font-family:monospace">'+escH(x.clause)+'</span>':'')+'</div></div>'
-        +'<span style="background:'+sc[0]+';color:'+sc[1]+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700;white-space:nowrap">'+(x.status||'open')+'</span>'
+        +'<span style="background:'+sc[0]+';color:'+sc[1]+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700;white-space:nowrap">'+escH(AurisAuditListWorkspace.findingStatusLabel(x.status))+'</span>'
         +'</div>'
         +'<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+escH(x.description||'-')+'</div>'
         +(x.evidence?'<div style="font-size:11px;color:var(--text2);margin-bottom:4px"><strong>Evidence:</strong> '+escH(x.evidence)+'</div>':'')
@@ -33725,82 +33467,40 @@ async function findingsLoad() {
         +(x.verification_evidence?'<div style="font-size:11px;color:var(--text2)"><strong>Verification:</strong> '+escH(x.verification_evidence)+' · '+escH(x.verified_by||'')+'</div>':'')
         +'<div style="display:flex;gap:10px;font-size:11px;color:var(--text2)">'
         +(x.assigned_to?'<span>'+escH(x.assigned_to)+'</span>':'')
-        +(x.due_date?'<span>Due '+new Date(x.due_date).toLocaleDateString('en-GB')+'</span>':'')
+        +(x.due_date?'<span>Due '+AurisAuditListWorkspace.dateText(x.due_date)+'</span>':'')
         +(x.finding_ref?'<span style="font-family:monospace">'+escH(x.finding_ref)+'</span>':'')
         +'</div>'
-        +'<div style="margin-top:8px;display:flex;gap:6px"><button type="button" class="btn btn-sm audit-finding-source" data-inspection-id="'+escH(x.inspection_id||'')+'">Open source audit</button>'
-        +(x.linked_action_id?'<button type="button" class="btn btn-sm audit-finding-action" data-action-id="'+escH(x.linked_action_id)+'">View linked action</button>':'')
-        +(isMgr()&&x.status!=='closed'?'<button class="btn btn-sm" data-id="'+x.id+'" data-auris-generated-onclick="g0333">Verify &amp; close</button>':'')+'</div>'
+        +'<div style="margin-top:8px;display:flex;gap:6px"><button type="button" class="btn btn-sm audit-finding-source" data-finding-id="'+escH(x.id)+'" data-audit-action="source" data-inspection-id="'+escH(x.inspection_id||'')+'">Open source audit</button>'
+        +(x.linked_action_id?'<button type="button" class="btn btn-sm audit-finding-action" data-finding-id="'+escH(x.id)+'" data-audit-action="action" data-action-id="'+escH(x.linked_action_id)+'">View linked action</button>':'')
+        +(auditFindingEligible(x)?'<button class="btn btn-sm" data-finding-id="'+escH(x.id)+'" data-audit-action="verify" data-id="'+x.id+'" data-auris-generated-onclick="g0333">Verify &amp; close</button>':'')+'</div>'
         +'</div>';
     });
     el.innerHTML=h+'</div>';
-    if(!el.dataset.sourceBound){el.dataset.sourceBound='1';el.addEventListener('click',function(event){var actionButton=event.target.closest('.audit-finding-action');if(actionButton){var actionId=actionButton.dataset.actionId;showPage('actions');setTimeout(function(){mapOpenDetail(actionId);},150);return;}var button=event.target.closest('.audit-finding-source');if(!button)return;var id=button.dataset.inspectionId;if(!id)return;var row=(auditAllData||[]).find(function(x){return x.id===id;});if(row)auditOpenReadOnly(id);else api('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(ccid())+'&limit=1').then(function(rows){if(rows?.[0]){auditAllData.push(rows[0]);auditOpenReadOnly(id);}else toast('Source inspection is unavailable.',false);}).catch(function(error){toast(error.message,false);});});}
-  }catch(e){el.innerHTML=registerErrorHtml('Audit findings register',e.message);}
+    if(!el.dataset.sourceBound){el.dataset.sourceBound='1';el.addEventListener('click',function(event){try{auditPermission('findings','view',false,AurisAuditListWorkspace.session());if(auditCurrentTab!=='findings')return;var card=event.target.closest('[data-finding-id]'),finding=(auditFindingsData||[]).find(function(row){return String(row.id)===String(card?.dataset.findingId)&&String(row.company_id)===String(ccid());});if(!finding)return;var action=event.target.closest('.audit-finding-action');if(action&&String(action.dataset.actionId)===String(finding.linked_action_id))return auditOpenLinkedAction(finding.linked_action_id,{inspectionId:finding.inspection_id,origin:auditUI().captureOrigin()});var source=event.target.closest('.audit-finding-source');if(source&&String(source.dataset.inspectionId)===String(finding.inspection_id))return auditOpenReadOnly(finding.inspection_id);}catch(error){toast(error.message,false);}});}return true;
+  }catch(e){try{valid();auditSourceState.findings={loaded:false,error:true,denied:Number(e.status)===403};auditSourceError(el,'Audit findings',e,findingsLoad);}catch(_){}return false;}
 }
 
+function auditFindingEligible(row){try{auditPermission('findings','edit',true);return !!row?.id&&String(row.company_id)===String(ccid())&&!!row.inspection_id&&['major_nc','minor_nc','observation','opportunity'].includes(row.finding_type)&&['open','in_progress','awaiting_verification'].includes(row.status);}catch(_){return false;}}
 async function findingClose(id){
-  var finding=(auditFindingsData||[]).find(function(row){return row.id===id;});
-  if(!finding||!isMgr()){toast('Reviewer access is required to close this finding.',false);return;}
-  if(finding.linked_action_id){
-    try{var linked=await api('/action_tracker?select=id,status&company_id=eq.'+encodeURIComponent(ccid())+'&id=eq.'+encodeURIComponent(finding.linked_action_id)+'&limit=1');if(!linked?.[0]||!['pending_verification','pending_closure','closed'].includes(linked[0].status)){toast('Submit the linked corrective action for verification before closing this finding.',false);return;}}
-    catch(error){toast('The linked action could not be checked. Try again after it loads.',false);return;}
-  }
-  var evidence=window.prompt('Describe the closure evidence and how you verified the corrective action:');
-  if(evidence===null)return;
-  if(!evidence.trim()){toast('Verification evidence is required before closure.',false);return;}
-  var reviewer=prof?.full_name||personFullName(prof);
-  if(!reviewer){toast('Your reviewer name is required before closure.',false);return;}
-  try{await api('/audit_findings?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(ccid()),{m:'PATCH',p:'return=minimal',b:{status:'closed',closed_date:new Date().toISOString().slice(0,10),verified_by:reviewer,verification_evidence:evidence.trim(),updated_at:new Date().toISOString()}});toast('Finding verified and closed.');findingsLoad();}
-  catch(e){toast(actionErrorMessage('Close audit finding','Audits & Inspections',e.message),false);}
+ var cached=(auditFindingsData||[]).find(function(row){return String(row.id)===String(id);});if(!auditFindingEligible(cached)){toast('This finding type, state or current role does not support verification and closure.',false);return false;}var state;try{state=auditBeginEditor('verification',{id:id,section:'findings',action:'edit',manager:true});}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;function valid(t){auditAssertEditor(state,t||ticket);if(!isMgr())throw Error('Finding verification requires the existing manager authority.');}
+ async function sources(t){var finding=auditExact(await auditRead('/audit_findings?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){valid(t);}),id,state.auditContext.companyId);if(!auditFindingEligible(finding))throw Error('The saved finding is no longer eligible for verification.');var source=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(finding.inspection_id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){valid(t);}),finding.inspection_id,state.auditContext.companyId);if(finding.linked_action_id){var action=auditExact(await auditRead('/action_tracker?select=*&id=eq.'+encodeURIComponent(finding.linked_action_id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){valid(t);}),finding.linked_action_id,state.auditContext.companyId);if(action.source_module!=='inspection'||String(action.source_id)!==String(source.id)||!['pending_verification','pending_closure','closed'].includes(action.status))throw Error('The exact linked Action must be submitted for verification or closure first. Its status is managed independently.');}return {finding:finding,source:source};}
+ try{var saved=await sources(ticket),finding=saved.finding,modal=auditDialog(state,'audit-verification-modal','Verify and close finding','<p><strong>'+escH(finding.finding_ref||finding.id)+'</strong> · '+escH(String(finding.finding_type).replace(/_/g,' '))+' · '+escH(AurisAuditListWorkspace.findingStatusLabel(finding.status))+'</p><p>Source: '+escH(saved.source.reference_no||saved.source.id)+' · '+escH(saved.source.site||'Inspection')+'</p><p>'+escH(finding.description||'')+'</p><p>Confirm the corrective action was resolved and record what you verified. Closing this finding does not close its linked Action.</p><label for="audit-verification-evidence">Required verification evidence</label><textarea id="audit-verification-evidence" rows="4"></textarea><button type="button" class="btn btn-primary" data-audit-submit>Verify and close finding</button>');modal.querySelector('[data-audit-submit]').onclick=async function(){if(state.busy)return false;var t=state.ticket;try{valid(t);var evidence=modal.querySelector('#audit-verification-evidence').value.trim(),reviewer=prof?.full_name||personFullName(prof);if(!evidence)throw Error('Describe the closure evidence and how you verified the corrective action.');if(!reviewer)throw Error('Your reviewer name is required.');auditBusy(state,true);if(!state.steps?.verification)await sources(t);var body={company_id:state.auditContext.companyId,status:'closed',closed_date:auditLocalDate(),verified_by:reviewer,verification_evidence:evidence,updated_at:new Date().toISOString()};await auditWriteStep(state,t,'verification','audit_findings',body,id,'inspection_id',finding.inspection_id);valid(t);if(!await findingsLoad())throw Error('The finding is closed but its register could not refresh.');valid(t);await auditUI().completeEditor(state);toast('Finding verified and closed. Linked Action status is unchanged.');return true;}catch(error){return auditDialogError(state,t,error);}finally{auditFinish(state,t);}};return state;}catch(error){return auditFormFailure(state,ticket,error);}
 }
-
 // -- Offline detection -----------------------------------------------
 function auditWatchOffline() {
+  if(auditWatchOffline.bound){auditWatchOffline.update();return;}auditWatchOffline.bound=true;
   function update(){
     var banner=document.getElementById('audit-offline-banner');
     if(banner)banner.style.display=navigator.onLine?'none':'flex';
   }
-  window.addEventListener('online',update); window.addEventListener('offline',update);
+  auditWatchOffline.update=update;window.addEventListener('online',update); window.addEventListener('offline',update);
   update();
 }
 
 // -- Pre-start (enhanced, preserving existing functions) ------------
-async function psLoad(){
-  var btn=document.getElementById('ps-add-btn'); if(btn)btn.style.display=isMgr()?'inline-flex':'none';
-  var el=document.getElementById('ps-list'); if(!el)return;
-  el.innerHTML='<div class="loading-msg">Loading...</div>';
-  try{
-    var d=await api('/inspections?select=*'+cf()+'&inspection_type=eq.prestart&order=created_at.desc');
-    if(!d||!d.length){el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)"><div style="font-size:40px;margin-bottom:12px"><i class="ti ti-circle-dot"></i></div><div style="font-weight:600;margin-bottom:8px">No pre-start inspections yet</div>'+(isMgr()?'<button class="btn btn-primary" data-auris-generated-onclick="g0334"><i class="ti ti-plus"></i>New pre-start</button>':'')+'</div>';return;}
-    var decColors={go:'#1D9E75',hold:'#EF9F27',stop:'#DC2626'};
-    var h='<div class="table-scroll"><table class="data-table" style="min-width:900px"><thead><tr><th>Date</th><th>Activity</th><th>Location</th><th>Decision</th><th>Score</th><th>Supervisor</th><th style="width:50px"></th></tr></thead><tbody>';
-    d.forEach(function(x,i){
-      var bg=i%2===0?'#fff':'#f9fafb';
-      var dec=x.decision||'go'; var dc=decColors[dec]||decColors.go;
-      var score=x.score_good!=null&&(x.score_good+x.score_insuf)>0?Math.round(x.score_good/(x.score_good+x.score_insuf)*100):null;
-      var dt=x.inspection_date||x.if_date||x.created_at||'';
-      h+='<tr style="border-bottom:1px solid #f0f0f0;background:'+bg+';cursor:pointer" data-auris-runtime-onclick="r0106" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([x.id]))+'">'
-        +'<td style="padding:8px 14px;font-size:11px">'+(dt?new Date(dt).toLocaleDateString('en-GB'):'-')+'</td>'
-        +'<td style="padding:8px;font-weight:600">'+escH(x.site||x.activity||'-')+'</td>'
-        +'<td style="padding:8px;font-size:11px">'+escH(x.location||'-')+'</td>'
-        +'<td style="padding:8px;text-align:center"><span style="background:'+dc+';color:#fff;padding:2px 10px;border-radius:99px;font-size:10px;font-weight:800;text-transform:uppercase">'+dec.toUpperCase()+'</span></td>'
-        +'<td style="padding:8px;text-align:center;font-weight:700;color:'+(score!=null?(score>=80?'#1D9E75':score>=60?'#EF9F27':'#DC2626'):'#9CA3AF')+'">'+(score!=null?score+'%':'-')+'</td>'
-        +'<td style="padding:8px;font-size:11px">'+escH(x.inspector||x.supervisor||'-')+'</td>'
-        +'<td style="padding:8px"><button class="btn btn-sm" data-id="'+x.id+'" data-auris-generated-onclick="g0335"><i class="ti ti-edit"></i></button></td>'
-        +'</tr>';
-    });
-    el.innerHTML=h+'</tbody></table></div>';
-  }catch(e){el.innerHTML=registerErrorHtml('Pre-start inspections register',e.message);}
-}
-
-function psShowList(){
-  if(window.psSaving)return;
-  if(typeof wsReturnToWork==='function'&&wsReturnToWork('prestart'))return;
-  document.getElementById('ps-form3view').style.display='none';
-  document.getElementById('ps-list-view').style.display='block';
-  psLoad();
-}
-
+async function psLoad(){var el=document.getElementById('ps-list');if(!el)return false;var valid=auditReadGuard('prestart'),company=String(ccid()),button=document.getElementById('ps-add-btn');try{auditPermission('prestart','view');if(button){try{auditPermission('prestart','create',true);button.style.display='inline-flex';}catch(_){button.style.display='none';}}el.innerHTML='<p role="status">Loading pre-start inspections…</p>';var rows=await auditReadAll('/inspections?select=*&company_id=eq.'+encodeURIComponent(company)+'&inspection_type=eq.prestart&order=created_at.desc,id.desc',valid);valid();if(rows.some(function(row){return !row.id||String(row.company_id)!==company||row.inspection_type!=='prestart';}))throw Error('Pre-start source did not match this company.');auditSourceState.prestart={loaded:true};if(!rows.length){el.innerHTML='<p>No pre-start inspections match this company. Use New pre-start above to create one.</p>';return true;}var colors={go:'#1D9E75',hold:'#8A5900',stop:'#DC2626'};el.innerHTML='<div class="table-scroll"><table class="data-table"><thead><tr><th>Reference / date</th><th>Activity</th><th>Location</th><th>Recorded decision</th><th>Score</th><th>Supervisor</th><th>Actions</th></tr></thead><tbody>'+rows.map(function(row){var decision=String(row.decision||''),total=Number(row.score_good)+Number(row.score_insuf),score=total>0?Math.round(Number(row.score_good)/total*100)+'%':'Not recorded';return '<tr data-id="'+escH(row.id)+'"><td data-audit-label="Reference / date">'+escH(row.reference_no||row.id)+'<br>'+escH(AurisAuditListWorkspace.dateText(row.inspection_date||row.if_date))+'</td><td data-audit-label="Activity">'+escH(row.site||row.activity||'Not recorded')+'</td><td data-audit-label="Location">'+escH(row.location||'Not recorded')+'</td><td data-audit-label="Recorded decision" style="color:'+(colors[decision]||'var(--text2)')+'">'+escH(decision?decision.toUpperCase():'Not recorded')+'</td><td data-audit-label="Score">'+escH(score)+'</td><td data-audit-label="Supervisor">'+escH(row.inspector||row.supervisor||'Not recorded')+'</td><td><button type="button" class="btn" data-audit-prestart-view="'+escH(row.id)+'">View</button>'+(isMgr()?'<button type="button" class="btn" data-audit-prestart-edit="'+escH(row.id)+'">Edit</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div>';el.querySelectorAll('[data-audit-prestart-view]').forEach(function(node){node.onclick=function(){return psOpenReadOnly(node.dataset.auditPrestartView);};});el.querySelectorAll('[data-audit-prestart-edit]').forEach(function(node){node.onclick=function(){return psOpen(node.dataset.auditPrestartEdit);};});return true;}catch(error){try{valid();auditSourceState.prestart={loaded:false,error:true,denied:Number(error.status)===403};auditSourceError(el,'Pre-start inspections',error,psLoad);}catch(_){}return false;}}
+async function psShowList(){var state=auditPrestartEditor;if(state?.active)return auditUI().requestEditorClose(state,{returnToWork:auditWorkContextValid(state)});auditRestoreSection();return psLoad();}
+// Pre-start checklist helpers:
 // Pre-start checklist helpers: never share controls or draft state with #if-checklist.
 function psDefaultChecklist(){
   return [
@@ -33842,8 +33542,8 @@ function psPopulateTeam(value){
   if(select.dataset&&!select.dataset.clickToggleBound&&select.addEventListener){select.dataset.clickToggleBound='1';select.addEventListener('mousedown',function(event){var option=event.target.closest('option');if(!option)return;event.preventDefault();option.selected=!option.selected;select.focus();});}
 }
 function psTeamValue(){return Array.from(document.getElementById('ps-team')?.selectedOptions||[]).map(function(o){return o.textContent;}).join(', ');}
-function psNew(){
-  if(window.psSaving)return;
+async function psNew(options){
+  var state;try{state=auditBeginEditor('prestart',Object.assign({},options,{section:'prestart',action:'create',manager:true}));auditPrestartEditor=state;}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;state.original=null;
   psPopulateTeam('');
   window.psFormContext={company:ccid(),id:null};
   window.psLegacySignDate=null;
@@ -33864,37 +33564,13 @@ function psNew(){
   // Load pre-start checklist
   psBuildChecklist(psDefaultChecklist());
   document.getElementById('ps-list-view').style.display='none';
-  document.getElementById('ps-form3view').style.display='block';
+  auditFormEnter(state,document.getElementById('ps-form3view'),'ps-form3title');auditDateCaptions(state);state.prestartBaseline=JSON.stringify(psCollectChecklist());state.prestartInputs=psInputSnapshot();auditUI().markEditorClean(state);return state;
 }
 
-async function psOpenReadOnly(id){
-  var company=String(ccid()||''),user=String(prof?.id||'');
-  if(!company||!user||!canAccessPage('inspection'))return;
-  try{
-    var rows=await api('/inspections?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(company)+'&limit=1');
-    if(company!==String(ccid()||'')||user!==String(prof?.id||'')||!canAccessPage('inspection'))return;
-    if(!rows?.[0]||String(rows[0].company_id)!==company)throw new Error('Inspection not found or access denied.');
-    auditAllData=auditAllData.filter(function(x){return String(x.id)!==String(id);});auditAllData.push(rows[0]);
-    auditOpenReadOnly(id);
-  }catch(error){toastActionError('View pre-start','Inspections',error);}
-}
-function psOpen(id){
-  if(window.psSaving)return;
-  var company=ccid();
-  // Load from audit data or fetch
-  var x = auditAllData.find(function(r){return r.id===id;});
-  if(x){
-    psOpenData(x);
-  } else {
-    api('/inspections?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(company)).then(function(d){
-      if(String(ccid())!==String(company))return;
-      if(d&&d[0])psOpenData(d[0]);else toast('Pre-start inspection not found or access denied.',false);
-    }).catch(function(){if(String(ccid())===String(company))toast('Could not load the pre-start inspection. Please retry.',false);});
-  }
-}
-
-function psOpenData(x){
-  if(window.psSaving)return;
+async function psOpenReadOnly(id,options){return auditOpenReadOnly(id,options);}
+async function psOpen(id,options){options=options||{};var state;try{state=auditBeginEditor('prestart',Object.assign({},options,{id:id,section:'prestart',action:'edit',manager:true}));auditPrestartEditor=state;}catch(error){toast(error.message,false);return false;}var ticket=state.ticket;try{var row=auditExact(await auditRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(state.auditContext.companyId)+'&limit=2',function(){auditAssertEditor(state,ticket);}),id,state.auditContext.companyId);if(row.inspection_type!=='prestart')throw Error('The exact saved record is not a pre-start inspection.');return psOpenData(row,{state:state});}catch(error){return auditFormFailure(state,ticket,error);}}
+function psOpenData(x,options){
+  var state=options?.state;if(!state)return psOpen(x.id,options);var ticket=state.ticket;try{auditAssertEditor(state,ticket);if(x.inspection_type!=='prestart')throw Error('The saved type is not pre-start.');if(['pending_review','approved'].includes(x.review_status))throw Error('The saved record is locked for independent review.');}catch(error){return auditFormFailure(state,ticket,error);}state.original=JSON.parse(JSON.stringify(x));auditPrestartEditor=state;
   if(!x.company_id||String(x.company_id)!==String(ccid())){toast('Select this inspection\'s company before editing it.',false);return;}
   window.psFormContext={company:x.company_id,id:x.id,status:x.status};
   psFormError('');psResetSupplementary(x);psBindFormLabels();
@@ -33919,11 +33595,11 @@ function psOpenData(x){
   if(!savedItems.length)psFormError('This record has no saved checklist answers. Complete the checklist before saving.');
   window.psLegacySignDate=x.sign_date||null;
   document.getElementById('ps-list-view').style.display='none';
-  document.getElementById('ps-form3view').style.display='block';
+  auditFormEnter(state,document.getElementById('ps-form3view'),'ps-form3title');auditDateCaptions(state);state.prestartBaseline=JSON.stringify(psCollectChecklist());state.prestartInputs=psInputSnapshot();auditUI().markEditorClean(state);return state;
 }
 
 async function psSave(){
-  if(window.psSaving||!workflowCanMutate('inspection','pre-start inspections'))return;
+  var state=auditPrestartEditor;if(!state||state.busy||!workflowCanMutate('inspection','pre-start inspections'))return false;var ticket=state.ticket;try{auditAssertEditor(state,ticket);}catch(_){return false;}if(state.uncertain&&!state.pending||state.cancelledOutcome){psFormError('The previous outcome is unconfirmed. Close and review saved records before another write.');return false;}
   psFormError('');
   var context=window.psFormContext;
   if(!context||!context.company||String(context.company)!==String(ccid())){psFormError('Company changed. Reopen this inspection in its original company before saving.');return;}
@@ -33955,64 +33631,13 @@ async function psSave(){
     sign_inspector:g('ps-sign-name'),sign_date:g('ps-sign-datetime')?.split('T')[0]||window.psLegacySignDate||null,
     prestart_signed_at:g('ps-sign-datetime')||null,
     score_good:goodCnt,score_insuf:insufCnt,items,status:context.status||'completed',updated_at:new Date().toISOString()};
-  var controls=Array.from(document.getElementById('ps-form3view').querySelectorAll('input,select,textarea,button')).map(function(el){return {el:el,disabled:el.disabled};});
-  window.psSaving=true;controls.forEach(function(x){x.el.disabled=true;});
-  var saved=false;
-  try{
-    if(!context.id)body.created_by=prof?.id;
-    var result=await api(context.id?'/inspections?id=eq.'+encodeURIComponent(context.id)+'&company_id=eq.'+encodeURIComponent(context.company):'/inspections',
-      {m:context.id?'PATCH':'POST',p:'return=representation',b:body});
-    if(!Array.isArray(result)||result.length!==1||!result[0].id||String(result[0].company_id)!==String(context.company)||(context.id&&String(result[0].id)!==String(context.id)))throw new Error('Save was not confirmed. Keep this form open and check the register before retrying.');
-    saved=true;
-    if(window.psFormContext!==context||String(ccid())!==String(context.company))return;
-    window.psEditId=result[0].id;context.id=result[0].id;
-    toast('Pre-start inspection saved.');
-    if(dec==='stop')toast('STOP decision - work must not proceed until issues resolved.',false);
-  }catch(e){
-    if(window.psFormContext===context){
-      var message=e.message||'Unable to save this inspection.';
-      if(/schema cache|column.*does not exist/i.test(message))message='Pre-start database setup is incomplete. The inspection form migration must be deployed before saving. Your entries remain here. Technical detail: '+message;
-      psFormError(message);
-    }
-  }finally{window.psSaving=false;controls.forEach(function(x){x.el.disabled=x.disabled;});}
-  if(saved&&window.psFormContext===context&&String(ccid())===String(context.company)){
-    if(wsRecordReturnMatches('prestart')){
-      try{await wsAttachSavedRecord('prestart',Object.assign({},body,{id:context.id,reference_no:result[0].reference_no||context.id}));wsReturnToWork('prestart');}
-      catch(linkError){psFormError('The inspection was saved, but it could not be linked to the work order. Please retry from the work order. '+(linkError.message||''));}
-    }else psShowList();
-  }
+if(state.original){if(JSON.stringify(items)===state.prestartBaseline){body.items=state.original.items;body.score_good=state.original.score_good;body.score_insuf=state.original.score_insuf;}var unchanged=psInputSnapshot();Object.keys(state.prestartInputs||{}).forEach(function(id){if(unchanged[id]!==state.prestartInputs[id])return;var keys={'ps-activity':['site','activity'],'ps-location':['location'],'ps-supervisor':['inspector','supervisor','if_by'],'ps-duration':['duration_hours'],'ps-sign-datetime':['prestart_signed_at','sign_date'],'ps-date':['inspection_date','if_date','inspection_time']};(keys[id]||[]).forEach(function(key){if(Object.hasOwn(state.original,key))body[key]=state.original[key];});});}
+  if(!state.plan)state.plan={body:body};auditBusy(state,true);window.psSaving=true;
+  try{if(!state.id)state.plan.body.created_by=state.auditContext.userId;var result=await auditWriteStep(state,ticket,'inspection','inspections',state.plan.body,state.id);auditAssertEditor(state,ticket);state.primaryRow=result;context.id=window.psEditId=state.id=result.id;state.followupPending=true;if(!result.reference_no)throw Error('The UUID is saved but the display reference is unavailable. Creation will not be repeated.');if(auditWorkContextValid(state)){var work=state.workContext;await wsAttachSavedRecord('prestart',result);auditAssertEditor(state,ticket);await auditUI().completeEditor(state,{restore:false});if(work===auditWorkOrigin&&work===window.wsRecordReturnContext)wsReturnToWork('prestart');}else{if(!await psLoad())throw Error('The pre-start is saved but its register could not refresh.');auditAssertEditor(state,ticket);await auditUI().completeEditor(state);}toast('Pre-start '+result.reference_no+' saved.');return result.id;}catch(error){if(auditEditorCurrent(state,ticket))psFormError((state.primaryRow?'Pre-start '+state.id+' is saved; a follow-up remains pending. ':'')+error.message+' Your entries and confirmed UUID are retained.');return false;}finally{if(auditUI().activeEditor()===state)window.psSaving=false;auditFinish(state,ticket);}
 }
-
-async function psDelete(){
-  if(!window.psEditId)return;
-  var current=auditAllData.find(function(x){return x.id===window.psEditId;})||{};
-  if((current.status||'completed')!=='archived'){
-    if(!(await appConfirmAction({title:'Archive pre-start inspection',message:'Archive this pre-start inspection instead of deleting it?',detail:'The record will remain available for traceability and evidence.',confirmText:'Archive inspection',cancelText:'Back'})))return;
-    try{
-      await api('/inspections?id=eq.'+window.psEditId,{m:'PATCH',p:'return=minimal',b:{status:'archived',archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}});
-      toast('Pre-start inspection archived');psShowList();
-    }catch(e){toast(actionErrorMessage('Archive pre-start inspection','Audits & Inspections',e.message),false);}
-    return;
-  }
-  if(!(await appConfirmDelete('pre-start inspection','Permanent deletion is intended only for archived duplicate/test records.')))return;
-  try{
-    var deleted=await api('/inspections?id=eq.'+window.psEditId,{m:'DELETE',p:'return=representation'});
-    if(Array.isArray(deleted)&&!deleted.length)throw new Error('Record not found or permission denied');
-    toast('Pre-start inspection permanently deleted');psShowList();
-  }catch(e){toast(actionErrorMessage('Delete pre-start inspection','Audits & Inspections',e.message),false);}
-}
-
-async function psDeleteFromList(id){
-  var current=auditAllData.find(function(x){return x.id===id;})||{};
-  if((current.status||'completed')!=='archived'){
-    if(!(await appConfirmAction({title:'Archive pre-start inspection',message:'Archive this pre-start inspection instead of deleting it?',detail:'The record will remain available for traceability and evidence.',confirmText:'Archive inspection',cancelText:'Back'})))return;
-    api('/inspections?id=eq.'+id,{m:'PATCH',p:'return=minimal',b:{status:'archived',archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}}).then(function(){psLoad();toast('Pre-start inspection archived');}).catch(function(e){toast(actionErrorMessage('Archive pre-start inspection','Audits & Inspections',e.message),false);});
-    return;
-  }
-  if(!(await appConfirmDelete('pre-start inspection','Permanent deletion is intended only for archived duplicate/test records.')))return;
-  api('/inspections?id=eq.'+id,{m:'DELETE',p:'return=representation'}).then(function(d){if(Array.isArray(d)&&!d.length)throw new Error('Record not found or permission denied');psLoad();toast('Pre-start inspection permanently deleted');}).catch(function(e){toast(actionErrorMessage('Delete pre-start inspection','Audits & Inspections',e.message),false);});
-}
-
+function psInputSnapshot(){return Object.fromEntries(Array.from(document.querySelectorAll('#ps-form3view input,#ps-form3view select,#ps-form3view textarea')).filter(function(node){return node.id;}).map(function(node){return [node.id,String(node.value)+'|'+String(!!node.checked)];}));}
+async function psDelete(){return auditDeleteRecord(auditPrestartEditor,true);}
+async function psDeleteFromList(id){var state=await psOpen(id);return state?auditDeleteRecord(state,true):false;}
 function psDecisionChange(){}  // handled by radio onchange
 function psBuildChecklist(items){
   var el=document.getElementById('ps-checklist-body');if(!el)return;

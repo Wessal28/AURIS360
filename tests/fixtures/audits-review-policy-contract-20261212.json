@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "Parser-derived schema policy/constraint contract from the independently executed full98 plus reviewed Audits setup; no business contents/provenance/identities.",
+  "policies": [
+    {
+      "polcmd": "*",
+      "polname": "audits_escalation_access",
+      "table_name": "inspection_escalation_policy",
+      "polpermissive": false,
+      "check_expression": "(user_access_allowed('inspection'::text, 'view'::text) AND user_access_allowed('inspection'::text, 'edit'::text) AND (EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.status = 'active'::text) AND ((p.role = 'sephs_admin'::text) OR (p.company_id = inspection_escalation_policy.company_id))))))",
+      "using_expression": "(user_access_allowed('inspection'::text, 'view'::text) AND (EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.status = 'active'::text) AND ((p.role = 'sephs_admin'::text) OR (p.company_id = inspection_escalation_policy.company_id))))))",
+      "role_scope": "authenticated"
+    },
+    {
+      "polcmd": "*",
+      "polname": "inspection_escalation_manage",
+      "table_name": "inspection_escalation_policy",
+      "polpermissive": true,
+      "check_expression": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND ((p.role = 'sephs_admin'::text) OR ((p.company_id = inspection_escalation_policy.company_id) AND (p.role = ANY (ARRAY['admin'::text, 'hse_manager'::text])))))))",
+      "using_expression": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND ((p.role = 'sephs_admin'::text) OR ((p.company_id = inspection_escalation_policy.company_id) AND (p.role = ANY (ARRAY['admin'::text, 'hse_manager'::text])))))))",
+      "role_scope": "authenticated"
+    },
+    {
+      "polcmd": "r",
+      "polname": "inspection_escalation_read",
+      "table_name": "inspection_escalation_policy",
+      "polpermissive": true,
+      "check_expression": null,
+      "using_expression": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND ((p.role = 'sephs_admin'::text) OR (p.company_id = inspection_escalation_policy.company_id)))))",
+      "role_scope": "authenticated"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "inspection_escalation_order_check",
+      "type": "c",
+      "table": "inspection_escalation_policy",
+      "validated": true,
+      "definition": "CHECK ((((due_soon_days >= 0) AND (due_soon_days <= 90)) AND (level_1_overdue_days >= 1) AND (level_2_overdue_days > level_1_overdue_days) AND (level_3_overdue_days > level_2_overdue_days)))"
+    },
+    {
+      "name": "inspection_escalation_policy_company_id_fkey",
+      "type": "f",
+      "table": "inspection_escalation_policy",
+      "validated": true,
+      "definition": "FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "inspection_escalation_policy_pkey",
+      "type": "p",
+      "table": "inspection_escalation_policy",
+      "validated": true,
+      "definition": "PRIMARY KEY (company_id)"
+    },
+    {
+      "name": "inspection_reviewer_grants_company_id_fkey",
+      "type": "f",
+      "table": "inspection_reviewer_grants",
+      "validated": true,
+      "definition": "FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "inspection_reviewer_grants_granted_by_fkey",
+      "type": "f",
+      "table": "inspection_reviewer_grants",
+      "validated": true,
+      "definition": "FOREIGN KEY (granted_by) REFERENCES profiles(id)"
+    },
+    {
+      "name": "inspection_reviewer_grants_pkey",
+      "type": "p",
+      "table": "inspection_reviewer_grants",
+      "validated": true,
+      "definition": "PRIMARY KEY (company_id, profile_id)"
+    },
+    {
+      "name": "inspection_reviewer_grants_profile_id_fkey",
+      "type": "f",
+      "table": "inspection_reviewer_grants",
+      "validated": true,
+      "definition": "FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE"
+    }
+  ]
+}

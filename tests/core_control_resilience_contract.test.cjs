@@ -27,13 +27,18 @@ assert.match(functionSource('imsLoadRegister'), /api\(['"]\/events\?select=/);
 assert.match(functionSource('imsLoadRegister'), /catch\(e\)[\s\S]*el\.innerHTML/);
 assert.match(functionSource('imsLoadInlineEvidence'), /catch\(e\)[\s\S]*Could not load evidence/);
 
-// Audits & Inspections renders the primary register even when templates or
-// findings are unavailable. Built-in templates remain available as fallback.
-assert.match(functionSource('auditLoad'), /api\(q\)[\s\S]*catch\(e\)[\s\S]*el\.innerHTML/);
-assert.match(functionSource('auditLoad'), /Load findings count separately/);
-assert.match(functionSource('auditLoad'), /catch\(ex\) \{\}/);
-assert.match(functionSource('auditLoadTemplates'), /Use built-in default templates if DB not available/);
-assert.match(functionSource('auditLoadTemplates'), /AUDIT_DEFAULT_CHECKLISTS|auditBuiltinTemplateOptions/);
+// Audits reads the complete exact-company register under a current-scope guard,
+// with a controlled local Retry. Optional findings never turn read failure into
+// a zero count, and built-in new-form templates remain available separately.
+const auditRegister=functionSource('auditLoad'),auditTemplates=functionSource('auditLoadTemplates');
+assert.match(auditRegister, /auditReadGuard\(['"]register['"]\)/);
+assert.match(auditRegister, /auditReadAll\(['"]\/inspections\?select=\*&company_id=eq\.['"]\+encodeURIComponent\(company\)/);
+assert.match(auditRegister, /catch\(error\)\{try\{valid\(\);[\s\S]*auditSourceError\(el,[\s\S]*auditLoad\(typeFilter\)/);
+assert.match(auditRegister, /auditFilter\(\);[\s\S]*\/audit_findings\?/);
+assert.match(auditRegister, /auditSourceState\.findings=\{loaded:false,error:true,denied:[\s\S]*Not accessible[\s\S]*Unavailable/);
+assert.match(auditTemplates, /auditReadGuard\(['"]templates['"]\)[\s\S]*company_id=eq\.[\s\S]*encodeURIComponent\(company\)/);
+assert.match(auditTemplates, /catch\(error\)\{try\{valid\(\);auditTemplates=\[\];auditSourceState\.templates=\{loaded:false,error:true\}/);
+assert.match(auditTemplates, /!auditEditor\?\.original[\s\S]*auditBuiltinTemplateOptions\(\)/);
 
 // Risk Assessment separates the core assessment register from optional JSA
 // data; failure of the latter resolves to an empty optional data set.
