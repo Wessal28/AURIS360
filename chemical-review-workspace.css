@@ -5,6 +5,7 @@
 #page-chemical .ccu-hero>div,#page-chemical .ccu-row>div{min-width:0;overflow-wrap:anywhere}
 body:has(#auris-module-print:not([hidden])) #page-chemical .ccu-hero [data-auris-module-onclick="c0039"]{display:none}
 #page-chemical .ccu-btn,#page-chemical .btn,#chem-record-window .btn{min-height:36px;white-space:normal;overflow-wrap:anywhere}
+#page-chemical #chem3form3title{scroll-margin-top:160px}
 #page-chemical .ccu-pill{white-space:normal;display:inline-block;line-height:1.45}
 #page-chemical .ccu-row{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
 #page-chemical .ccu-row small,#page-chemical .ccu-emergency dd{overflow-wrap:anywhere}
@@ -35,6 +36,11 @@ body:has(#auris-module-print:not([hidden])) #page-chemical .ccu-hero [data-auris
 #chem-record-window [data-chem-retry-progress]{font-weight:650;color:#174d41}
 .chem-report-scope{padding:12px;border-left:4px solid #008f68;background:#f3f8f7;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:1024px){#page-chemical .chem-review-filters{grid-template-columns:repeat(2,minmax(0,1fr))}#page-chemical .ccu-row{align-items:start}#page-chemical .ccu-grid.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:601px) and (max-width:768px){
+ #chem3table .ave-table-wrap:not(.ave-table-expanded) table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed}
+ #chem3table .ave-table-wrap:not(.ave-table-expanded) th,#chem3table .ave-table-wrap:not(.ave-table-expanded) td{min-width:0!important;white-space:normal!important;padding:8px!important}
+ #chem3table .ave-table-wrap:not(.ave-table-expanded) [data-view-field="sds_evidence"]{white-space:pre-line!important}
+}
 @media(max-width:600px){
  #page-chemical .ccu-grid.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
  #page-chemical .ccu-metric{padding-left:14px!important;padding-top:55px!important;min-width:0}
