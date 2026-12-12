@@ -369,7 +369,17 @@ async function esgLoadFuel(){
   }catch(e){el.innerHTML=registerErrorHtml('register',e.message);}
 }
 
-function esgFuelNew(){esgFuelEditId=null;document.getElementById('fleet-fuel-vehicle-select')?.remove();var vehicleField=document.getElementById('ff-vehicle');if(vehicleField)vehicleField.hidden=false;document.getElementById('esg-fuel-form3title').textContent='New Fuel / Energy Record';esgResetForm(['ff-vehicle','ff-odo-start','ff-odo-end','ff-purpose','ff-dept','ff-cost','ff-notes'],['ff-date'],{'ff-type':'diesel','ff-unit':'litres'});document.getElementById('ff-date').value=esgLocalDate();document.getElementById('ff-qty').value='';document.getElementById('ff-document-ref').value='';esgInitFuelFactor(null);esgLoadFuelAssets(null);esgShowForm('esg-fuel-form');}
+function esgFuelNew(options){
+  options=options||{};if(options.isCurrent&&!options.isCurrent())return Promise.resolve(false);
+  esgFuelEditId=null;document.getElementById('fleet-fuel-vehicle-select')?.remove();var vehicleField=document.getElementById('ff-vehicle');if(vehicleField)vehicleField.hidden=false;document.getElementById('esg-fuel-form3title').textContent='New Fuel / Energy Record';esgResetForm(['ff-vehicle','ff-odo-start','ff-odo-end','ff-purpose','ff-dept','ff-cost','ff-notes'],['ff-date'],{'ff-type':'diesel','ff-unit':'litres'});document.getElementById('ff-date').value=esgLocalDate();document.getElementById('ff-qty').value='';document.getElementById('ff-document-ref').value='';esgInitFuelFactor(null);esgShowForm('esg-fuel-form');
+  var context=esgEditingContext,form=document.getElementById('esg-fuel-form');
+  function current(){return esgEditingContext===context&&String(ccid())===context.company&&String(prof?.id||'')===context.user&&form===document.getElementById('esg-fuel-form')&&form.style.display!=='none'&&(!options.isCurrent||options.isCurrent());}
+  return esgLoadFuelAssets(null,{isCurrent:current,requireAvailable:!!options.isCurrent}).then(function(loaded){
+    if(loaded===false||!current())return false;
+    if(options.equipmentId){var asset=esgFuelAssets.find(function(row){return String(row.id)===String(options.equipmentId)&&String(row.company_id)===context.company&&row.is_vehicle===true;});if(!asset)throw new Error('The selected Fleet vehicle is unavailable in this company. Return to Fleet and reopen Log fuel.');document.getElementById('ff-equipment').value=asset.id;esgFuelAssetChanged(true);}
+    return true;
+  });
+}
 function esgFuelEdit(id){
   var x=esgFuelData.find(function(r){return r.id===id;});if(!x)return;esgFuelEditId=id;
   document.getElementById('esg-fuel-form3title').textContent='Edit Fuel Record';

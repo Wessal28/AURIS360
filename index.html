@@ -50,7 +50,7 @@
 <script src="auris-application-lifecycle-persistence.js?v=20260901-13"></script>
 <script src="auris-command-centre.js?v=20260911-trigger-fix-1"></script>
 <script src="auris-view-engine.js?v=20261002-3&expanded-audit-20261209-1&work-review-20261212-1&training-review-20261212-1"></script>
-<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1&ppe-review-20261212-1"></script>
+<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1&ppe-review-20261212-1&fleet-review-20261212-1"></script>
 <script src="auris-module-layout.js?v=20260831-4&legal-meetings-fix-20261020-1"></script>
 <script src="auris-workflow-service.js?v=20260903-29"></script>
 <script src="auris-approval-centre.js?v=20260901-10"></script>
@@ -68,7 +68,7 @@
 <script src="auris-incident-list-workspace.js?v=20260915-1&record-views-20261128-1"></script>
 <script src="auris-audit-list-workspace.js?v=20260915-1&record-views-20261128-1"></script>
 <script src="auris-contractor-list-workspace.js?v=20260915-1"></script>
-<script src="auris-fleet-list-workspace.js?v=20261002-3&expanded-audit-20261209-1"></script>
+<script src="auris-fleet-list-workspace.js?v=20261002-3&expanded-audit-20261209-1&fleet-review-20261212-1"></script>
 <script src="auris-atex-list-workspace.js?v=20260920-1"></script>
 <script src="auris-fire-list-workspace.js?v=20260920-1&fire-review-20261212-1"></script>
 <link rel="prefetch" as="script" href="chemical-review-status.js?v=chemical-review-20261212-1">
@@ -126,8 +126,8 @@
 <link rel="prefetch" href="auris-fire-workflow.js?v=20261014-1&fire-review-20261212-1" as="script"/>
 <link rel="stylesheet" href="auris-atex-records.css?v=20260920-1">
 <script src="auris-atex-records.js?v=20260920-1&developer-review-20261210-1"></script>
-<link rel="stylesheet" href="auris-fleet-records.css?v=20261003-1">
-<script src="auris-fleet-records.js?v=20261002-3&tools-fleet-print-20261022-1&developer-review-20261210-1"></script>
+<link rel="stylesheet" href="auris-fleet-records.css?v=20261003-1&fleet-review-20261212-1">
+<script src="auris-fleet-records.js?v=20261002-3&tools-fleet-print-20261022-1&developer-review-20261210-1&fleet-review-20261212-1"></script>
 <link rel="stylesheet" href="auris-user-access.css?v=20260927-1">
 <script src="auris-user-access.js?v=20260927-1&settings-20261020-1&idle-20261020-1&meeting-occurrences-20261125-1"></script>
 <script src="meeting-action-status.js?v=20261129-1"></script>
@@ -139,7 +139,7 @@
 <script src="auris-source-recovery.js?v=20261209-1"></script>
 <link rel="stylesheet" href="auris-startup-guard.css?v=20261210-1">
 <script src="auris-startup-guard.js?v=20261210-1"></script>
-<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-2fa21df99a7c"></script>
+<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-7d37db08c596"></script>
 <link rel="stylesheet" href="auris-ohealth-workflow.css?v=20261013-1">
 <link rel="stylesheet" href="auris-emergency-workflow.css?v=20261013-2">
 <script src="kpi-definition-editor.js?v=20260913-objective-atomic-1"></script>
@@ -4464,19 +4464,31 @@ Offline mode - changes will sync when connection is restored
 <div class="auris-fleet-s-9c40389b4a">
 <button class="btn" id="fleet-print-btn" data-auris-onclick="h0490"><i class="ti ti-printer" aria-hidden="true"></i>Print preview / reports</button>
 <button class="btn btn-primary auris-fleet-s-6aa34d7432" id="fleet-add-vehicle-btn" data-auris-onclick="h0491"><i class="ti ti-plus"></i>Add vehicle</button>
-<button class="btn" id="fleet-fuel-log-btn" data-auris-onclick="h0492"><i class="ti ti-gas-station"></i>Fuel log</button>
-<button class="btn" id="fleet-show-inspections" type="button"><i class="ti ti-clipboard-check"></i>Inspection register</button>
+<button class="btn" id="fleet-fuel-log-btn" data-auris-onclick="h0492"><i class="ti ti-gas-station" aria-hidden="true"></i>Log fuel</button>
+<button class="btn" id="fleet-show-inspections" type="button" hidden>Inspection register</button>
 </div>
 </div>
+<div class="fleet-review-controls">
+<label class="auris-section-picker" for="fleet-section-select">Go to page<select id="fleet-section-select"><option value="vehicles">Vehicles</option><option value="inspections">Inspections</option><option value="fuel">Fuel records</option></select></label>
+<label for="fleet-fuel-month">Fuel reporting month<input id="fleet-fuel-month" type="month"/></label>
+</div>
+<div id="fleet-source-status" role="status" hidden></div>
+<p id="fleet-m3scope" class="fleet-scope-note">Vehicle counts cover the company fleet. Fuel totals use the selected reporting month.</p>
 <div class="auris-fleet-s-61d5ffe04d">
 <div class="card auris-fleet-s-624468e090"><div class="auris-fleet-s-4422804ebb">Vehicles</div><div id="fleet-m3total" class="auris-fleet-s-2b9ad58fbd">--</div></div>
-<div class="card auris-fleet-s-4a56dafc2a"><div class="auris-fleet-s-4422804ebb">Active</div><div id="fleet-m3active" class="auris-fleet-s-a1d0a4c7f2">--</div></div>
-<div class="card auris-fleet-s-3b299d6ce4"><div class="auris-fleet-s-4422804ebb">Checks overdue</div><div id="fleet-m3overdue" class="auris-fleet-s-01137f2f4c">--</div></div>
-<div class="card auris-fleet-s-bf5033d99d"><div class="auris-fleet-s-4422804ebb">Fuel logged</div><div class="auris-fleet-s-97309bb0fa"><span id="fleet-m3fuel">--</span> L</div></div>
-<div class="card auris-fleet-s-7650de7f10"><div class="auris-fleet-s-4422804ebb">CO2e</div><div class="auris-fleet-s-3fa9419540"><span id="fleet-m3co2">--</span> kg</div></div>
+<div class="card auris-fleet-s-4a56dafc2a"><button type="button" class="fleet-metric-button" id="fleet-lifecycle-btn"><span class="auris-fleet-s-4422804ebb">Lifecycle active</span><span id="fleet-m3active" class="auris-fleet-s-a1d0a4c7f2">--</span></button><p id="fleet-m3active-note" class="fleet-scope-note">Saved lifecycle; independent of operating restrictions.</p></div>
+<div class="card auris-fleet-s-3b299d6ce4"><button type="button" class="fleet-metric-button" id="fleet-attention-btn"><span class="auris-fleet-s-4422804ebb">Checks needing attention</span><span id="fleet-m3overdue" class="auris-fleet-s-01137f2f4c">--</span></button><p id="fleet-m3overdue-note" class="fleet-scope-note">Monthly checks overdue, due today or never recorded.</p></div>
+<div class="card auris-fleet-s-bf5033d99d"><div class="auris-fleet-s-4422804ebb">Fuel logged by recorded unit</div><div class="auris-fleet-s-97309bb0fa" id="fleet-m3fuel">--</div><p id="fleet-m3fuel-note" class="fleet-scope-note">Selected month; units remain separate.</p></div>
+<div class="card auris-fleet-s-7650de7f10"><div class="auris-fleet-s-4422804ebb">Recorded CO₂e estimates</div><div class="auris-fleet-s-3fa9419540"><span id="fleet-m3co2">--</span> kg</div><p id="fleet-m3co2-note" class="fleet-scope-note">Saved estimates; missing factors are not zero emissions.</p></div>
+</div>
+<div class="fleet-review-filters">
+<label for="fleet-search">Search fleet<input id="fleet-search" type="search" placeholder="Vehicle, registration, location…"/></label>
+<label for="fleet-status-filter">Lifecycle<select id="fleet-status-filter"><option value="">All lifecycle states</option><option value="active">Active</option><option value="out_of_service">Out of service</option><option value="under_maintenance">Under maintenance</option><option value="maintenance">Maintenance</option><option value="archived">Archived</option></select></label>
+<label for="fleet-check-filter">Check and restriction<select id="fleet-check-filter"><option value="">All monthly checks</option><option value="attention">Checks needing attention</option><option value="overdue">Overdue monthly check</option><option value="never">Never monthly checked</option><option value="restricted">Operating restriction</option><option value="unknown">Evidence unavailable</option><option value="with_incidents">With linked incidents</option></select></label>
 </div>
 <div id="fleet-list"><div class="loading-msg">Loading fleet...</div></div>
-<section id="fleet-inspection-register" hidden><div class="fleet-inspection-heading"><h2>Vehicle inspection register</h2><button class="btn" id="fleet-show-vehicles" type="button"><i class="ti ti-arrow-left"></i>Vehicles</button></div><div id="fleet-inspection-list"></div></section>
+<section id="fleet-inspection-register" hidden><div class="fleet-inspection-heading"><h2>Vehicle inspection register</h2><button class="btn" id="fleet-show-vehicles" type="button" hidden>Vehicles</button></div><div id="fleet-inspection-list"></div></section>
+<section id="fleet-fuel-register" hidden><div class="fleet-inspection-heading"><h2>Fleet fuel records</h2></div><div id="fleet-fuel-list"></div></section>
 </div>
 
 <div id="page-atex" class="page">
@@ -11932,7 +11944,9 @@ I can help you:<br>
 <link rel="prefetch" href="action-print-reports.js?v=20260901-12&action-chemical-reports-20261020-1" as="script">
 <link rel="prefetch" href="chemical-print-reports.js?v=20260901-12&action-chemical-reports-20261020-1&chemical-review-20261212-1" as="script">
 <link rel="prefetch" href="tools-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1" as="script">
-<link rel="prefetch" href="fleet-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1&developer-review-20261210-1" as="script">
+<link rel="prefetch" href="fleet-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1&developer-review-20261210-1&fleet-review-20261212-1" as="script">
+<link rel="prefetch" href="auris-esg-followup.js?v=20261018-1&fleet-review-20261212-1" as="script">
+<link rel="prefetch" href="auris-esg-module.js?v=20261015-1&developer-review-20261210-1&fleet-review-20261212-1" as="script">
 <link rel="prefetch" href="legal-assessment-viewer.js?v=20260901-12&report-preview-20261020-1&legal-meetings-fix-20261020-1" as="script">
 <link rel="prefetch" href="legal-assessment-viewer.css?v=20261020-1" as="style">
 <script src="kpi-workflow.js?v=20260904-locked-monthly-1"></script>

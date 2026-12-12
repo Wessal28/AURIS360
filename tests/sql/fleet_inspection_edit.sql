@@ -73,7 +73,7 @@ begin
  begin perform public.update_fleet_monthly_check(company,target,
    jsonb_set(after_edit,'{checklist_results}',jsonb_build_array(amended->1,amended->0)),
    '2026-11-26','Reordered expected checklist',passed,null,null);
- exception when serialization_failure then stale:=true;end;
+ exception when sqlstate 'PT409' then stale:=true;end;
  if not stale then raise exception 'A reordered expected checklist passed the concurrency check';end if;
 
  before_edit:=after_edit;
@@ -208,7 +208,7 @@ do $$declare target uuid; rejected boolean; invalid jsonb;begin
  begin perform public.update_fleet_monthly_check('f2240000-0000-4000-8000-000000000010',target,
    public.qa_fleet_edit_snapshot(target)-'defects_found','2026-11-25','Inspector',
    '[{"item":"Rollback check","result":"ok","note":""}]',null,null);
- exception when serialization_failure then rejected:=true;end;
+ exception when sqlstate 'PT409' then rejected:=true;end;
  if not rejected then raise exception 'An expected snapshot missing a nullable key passed concurrency validation';end if;
  foreach invalid in array array[null::jsonb,'{}'::jsonb,'[]'::jsonb,'[{"item":"Check","result":"fail","note":""}]'::jsonb,'[{"item":"Check","result":"na","note":""}]'::jsonb] loop
    rejected:=false;begin perform public.update_fleet_monthly_check('f2240000-0000-4000-8000-000000000010',target,public.qa_fleet_edit_snapshot(target),'2026-11-25','Inspector',invalid,'Defect','Action');
@@ -244,7 +244,7 @@ do $$declare rejected boolean:=false;target uuid:=current_setting('qa.fleet.roll
  perform public.update_fleet_monthly_check('f2240000-0000-4000-8000-000000000010',target,expected,'2026-11-24','Fixture inspector',
    '[{"item":"Rollback check","result":"ok","note":""}]',null,null);
  begin perform public.update_fleet_monthly_check('f2240000-0000-4000-8000-000000000010',target,expected,'2026-11-24','Fixture inspector',
-   '[{"item":"Rollback check","result":"ok","note":""}]',null,null);exception when serialization_failure then rejected:=true;end;
+   '[{"item":"Rollback check","result":"ok","note":""}]',null,null);exception when sqlstate 'PT409' then rejected:=true;end;
  if not rejected or ((public.qa_fleet_edit_snapshot(target))->>'fleet_edit_revision')::integer<>revision+1 then
    raise exception 'An already consumed revision accepted a second identical edit';
  end if;
@@ -326,6 +326,8 @@ insert into public.tool_inspections(id,company_id,tool_id,inspection_type,inspec
  ('f2240050-0000-4000-8000-000000000501','f2240000-0000-4000-8000-000000000010','f2240000-0000-4000-8000-000000000105','periodic','2026-01-01',
  'Historic inspector','pass','[{"item":"Historical check","result":"ok","note":""}]','2026-01-31','Fleet monthly check',
  'f2240000-0000-4000-8000-000000000001','2000-01-01T00:00:00Z');
+-- A release is an authenticated decision even when local fixtures seed old dates.
+select set_config('request.jwt.claim.sub','f2240000-0000-4000-8000-000000000001',true);
 insert into public.equipment_maintenance_events(company_id,equipment_id,reference,maintenance_type,status,problem_description,completed_date,work_performed,
  post_work_test_reference,release_authority,release_status,release_date,updated_at) values
  ('f2240000-0000-4000-8000-000000000010','f2240000-0000-4000-8000-000000000105','QA-OLD-RELEASE','corrective','completed','Historical fixture repair','2001-01-01','Old repair',
@@ -351,6 +353,7 @@ do $$declare rejected boolean:=false;message text;begin
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claim.sub','f2240000-0000-4000-8000-000000000001',true);
 update public.equipment_maintenance_events set status='completed',completed_date='2026-11-24',work_performed='New fictional repair',
  post_work_test_reference='QA-NEW-TEST',release_authority='Fixture authority',release_status='released',release_date='2026-11-24',
  updated_at=clock_timestamp()+interval '1 second'

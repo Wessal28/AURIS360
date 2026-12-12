@@ -173,26 +173,22 @@ run(psql, [...commonArgs, '--file', '-'], {
   })
 });
 
-// Restore the named Fleet save RPC after an omitted database deployment, then
-// reapply it to prove the installer remains safe on an upgraded database.
+// Restore the current Fleet workflow after an omitted named RPC, without
+// downgrading the current CAS/release/incident guards to superseded versions.
 run(psql, [...commonArgs, '--command', 'drop function public.record_fleet_monthly_check(uuid,uuid,date,text,jsonb,text,text);'], {
   label: 'simulate a missing Fleet inspection save function', quiet: true
 });
-for (let pass=0; pass<2; pass++) run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261124010000_fleet_monthly_check_repair.sql')], {
-  label: pass?'idempotent Fleet inspection save repair':'restore missing Fleet inspection save RPC', quiet: true
-});
-
-run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261124020000_fleet_inspection_edit.sql')], {
-  label: 'idempotent Fleet inspection editing installation', quiet: true
+for (let pass=0; pass<2; pass++) run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261212060000_fleet_review_workflow_repair.sql')], {
+  label: pass?'idempotent current Fleet workflow repair':'restore missing Fleet inspection save RPC with current guards', quiet: true
 });
 
 run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261125010000_meeting_occurrences.sql')], {
   label: 'idempotent meeting occurrence identity and cancellation installation', quiet: true
 });
 
-run(psql, [...commonArgs, '--file', path.join(migrationDir, '20261126010000_incident_notification_relationship.sql')], {
-  label: 'idempotent draft-aware incident notification relationship repair', quiet: true
-});
+// The ordered chain already applied the incident notification migration.
+// Its optional Fleet helper is superseded by the current ambiguity guard;
+// incident notification behavior remains covered below without a downgrade.
 
 const inventorySql = [
   "select json_build_object(",
@@ -289,6 +285,7 @@ run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'settings_re
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_monthly_check_repair.sql')], {label: 'Fleet inspection authenticated saving, tenant protection and atomic failed checks'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_inspection_edit.sql')], {label: 'Fleet saved inspection editing, immutable history, revision conflicts and retained repair chains'});
+run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_review_workflow.sql')], {label: 'Fleet current CAS conflicts, all-state restrictions, release evidence/time, exact incident actions, legacy-safe fuel and rollback'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meeting_occurrences.sql')], {label: 'stable meeting occurrence dates, reversible cancellation, retained minutes/actions and company protection'});
 

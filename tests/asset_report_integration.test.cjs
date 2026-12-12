@@ -18,7 +18,7 @@ test('saved asset printing reports unavailable builders and fresh read errors wi
 test('asset readers and lazy loaders route to the intended saved reports',()=>{
  assert.match(core,/assetPrintSaved\('tools','inspection',x.id\)/);
  assert.match(core,/assetPrintSaved\('tools','record',x.id\)/);
- assert.match(core,/assetPrintSaved\('fleet','inspection',record.id\)/);
+ assert.equal(/function fleetOpenInspectionRecord\(id\)\{return fleetInspectionRecordWindow\(id\);\}/.test(core),true,'Fleet inspection View delegates to the fresh saved-record route');
  assert.match(core,/assetPrintSaved\('fleet','service',service.id,vehicle.id\)/);
  const registry=fs.readFileSync('auris-module-registry.js','utf8'),index=fs.readFileSync('index.html','utf8');
  for(const key of ['tools','fleet']){
@@ -26,4 +26,14 @@ test('asset readers and lazy loaders route to the intended saved reports',()=>{
   assert.match(entry,/module-report-preview.js/);assert.ok(entry.includes(key+'-print-reports.js'));assert.ok(index.includes('href="'+key+'-print-reports.js?'));
  }
  assert.match(index,/id="fleet-print-btn"[^\n]+Print preview \/ reports/);
+});
+
+test('Fleet saved inspection printing uses the guarded current drawer and exact saved inspection ID',async()=>{
+ const {runtime,inspectionId}=require('./helpers/fleet_review_runtime.cjs'),h=runtime(),calls=[];
+ try{
+  h.c.AurisFleetPrint.inspection=id=>{calls.push(id);return Promise.resolve('saved preview');};
+  await h.view();const host=h.doc.getElementById('fleet-inspection-modal'),button=host?.querySelector('[data-fleet-print]');assert.equal(!!button,true);
+  await button.trigger('click');assert.deepEqual(calls,[inspectionId]);
+  h.state.companyId='another-company';await assert.rejects(button.trigger('click'),/account|company|changed/i);assert.deepEqual(calls,[inspectionId],'A stale drawer cannot print another source context');
+ }finally{h.dispose();}
 });

@@ -22650,10 +22650,10 @@ async function cirDeleteRow(id){
 // Load the environmental module only when opened.
 var aurisEsgModulePromise,aurisEsgFollowupPromise;
 async function loadESG(){
-  if(!aurisEsgFollowupPromise)aurisEsgFollowupPromise=new Promise(function(resolve,reject){var script=document.createElement('script');script.src='auris-esg-followup.js?v=20261018-1';script.onload=resolve;script.onerror=function(){aurisEsgFollowupPromise=null;reject(new Error('Environmental follow-up could not be loaded. Please retry.'));};document.head.appendChild(script);});
+  if(!aurisEsgFollowupPromise)aurisEsgFollowupPromise=new Promise(function(resolve,reject){var script=document.createElement('script');script.src='auris-esg-followup.js?v=20261018-1&fleet-review-20261212-1';script.onload=resolve;script.onerror=function(){aurisEsgFollowupPromise=null;reject(new Error('Environmental follow-up could not be loaded. Please retry.'));};document.head.appendChild(script);});
   await aurisEsgFollowupPromise;
   if(!aurisEsgModulePromise)aurisEsgModulePromise=new Promise(function(resolve,reject){
-    var script=document.createElement('script');script.src='auris-esg-module.js?v=20261015-1&developer-review-20261210-1';
+    var script=document.createElement('script');script.src='auris-esg-module.js?v=20261015-1&developer-review-20261210-1&fleet-review-20261212-1';
     script.onload=resolve;script.onerror=function(){aurisEsgModulePromise=null;reject(new Error('Environmental module could not be loaded. Please retry.'));};
     document.head.appendChild(script);
   });
@@ -25568,6 +25568,35 @@ function toolsInspectionDetailLine(label,value){
 
 // ===== FLEET MANAGEMENT MODULE =====
 let fleetVehicles=[], fleetFuel=[], fleetInspections=[], fleetIncidents=[], fleetServices=[];
+var fleetDefects=[],fleetAudits=[],fleetSourceState={},fleetCurrentSection='vehicles',fleetLoadGeneration=0;
+function fleetUI(){if(!window.AurisFleetRecords)throw new Error('Fleet record controls are unavailable. Reload Fleet.');return window.AurisFleetRecords;}
+function fleetAllowed(module,action){return !window.AurisUserAccess||window.AurisUserAccess.allowed(prof,module,action);}
+function fleetMutation(context,action,section){AurisFleetListWorkspace.assertSession(context);if(!isMgr()||!fleetAllowed('fleet',action)||section&&(!fleetAllowed('fleet.'+section,action)||!fleetAllowed('fleet.'+section,'view')||window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'fleet',section)))throw new Error('Your Fleet editing access changed. Reopen this record.');}
+function fleetStartEditor(kind,id,readonly,options){var context=AurisFleetListWorkspace.session(),section=kind==='monthly'?'inspections':'vehicles';if(!readonly)fleetMutation(context,id?'edit':'create',section);var state=fleetUI().beginEditor(kind,Object.assign({},options,{id:id||null,readonly:!!readonly}));state.fleetContext=context;state.operationSection=section;state.operationAction=id?'edit':'create';return state;}
+function fleetAssertOperation(state,ticket,action){fleetUI().assertEditor(state,ticket);fleetMutation(state.fleetContext,action,state.operationSection);}
+function fleetCurrent(state,ticket){try{fleetUI().assertEditor(state,ticket);return true;}catch(_){return false;}}
+function fleetExact(rows,id,company,parent){if(!Array.isArray(rows)||rows.length!==1)throw new Error('The saved Fleet record could not be confirmed.');var row=rows[0];if(!row||!row.id||(id&&String(row.id)!==String(id))||String(row.company_id)!==String(company)||(parent&&String(row.equipment_id)!==String(parent)))throw new Error('The saved Fleet identity could not be confirmed.');return row;}
+function fleetConfirmFields(row,body){Object.keys(body).forEach(function(key){if(['created_by','updated_at','service_schedule_override_reason'].includes(key))return;var a=row[key],b=body[key];if(b===null){if(a!==null&&a!==undefined&&a!=='')throw new Error('Saved '+key.replace(/_/g,' ')+' was not confirmed.');}else if(typeof b==='number'){if(a===null||a===''||Number(a)!==b)throw new Error('Saved '+key.replace(/_/g,' ')+' was not confirmed.');}else if(JSON.stringify(a)!==JSON.stringify(b))throw new Error('Saved '+key.replace(/_/g,' ')+' was not confirmed.');});return row;}
+function fleetDefiniteRejection(error){return error?.code==='PGRST202'||Number(error?.status)>=400&&Number(error?.status)<500&&!['408','429'].includes(String(error.status));}
+function fleetFeedback(state,message){var node=state.host?.querySelector('[data-fleet-save-status]');if(!node&&state.host){node=document.createElement('p');node.setAttribute('data-fleet-save-status','');node.setAttribute('role','alert');state.host.querySelector('footer')?.before(node);if(!node.isConnected)state.host.querySelector('.card')?.appendChild(node);}if(node)node.textContent=message;}
+function fleetEditorControls(state,busy){state.busy=busy;state.host?.querySelectorAll('input,select,textarea,button').forEach(function(node){if(node.matches('.r5-close,.fleet-vehicle-close,.fleet-check-close'))return;if(busy||state.pending||state.uncertain||state.serviceConfirmed){if(!node.disabled){node.dataset.fleetBusyDisabled='1';node.disabled=true;}}else if(node.dataset.fleetBusyDisabled){delete node.dataset.fleetBusyDisabled;node.disabled=false;}});state.host?.querySelectorAll('[data-fleet-submit]').forEach(function(save){save.disabled=busy||state.cancelledOutcome||(state.uncertain&&!state.pending);if(state.cancelledOutcome)save.textContent='Outcome uncertain';else if(state.pending)save.textContent=busy?'Confirming…':'Confirm saved record';else if(state.serviceConfirmed)save.textContent=busy?'Confirming vehicle…':'Confirm vehicle activation';});}
+function fleetFinishOperation(state,ticket){if(fleetCurrent(state,ticket)){fleetEditorControls(state,false);return;}if(fleetUI().settleEditor?.(state,ticket)){state.cancelledOutcome=true;fleetEditorControls(state,false);}}
+async function fleetPersist(state,ticket,table,body,parent){
+  var action=state.operationAction||(state.id?'edit':'create');fleetAssertOperation(state,ticket,action);
+  var pending=state.pending;if(state.uncertain&&!pending)throw new Error('The previous save outcome is unknown. Review the saved register before starting another record; this form will not repeat the write.');
+  if(!pending){pending={id:state.id||null,body:JSON.parse(JSON.stringify(body)),parent:parent||null,table:table};state.uncertain=true;
+    try{var rows=await api('/'+table+(pending.id?'?id=eq.'+encodeURIComponent(pending.id)+'&company_id=eq.'+encodeURIComponent(body.company_id):''),{m:pending.id?'PATCH':'POST',p:'return=representation',b:body});fleetAssertOperation(state,ticket,action);
+      var row=fleetExact(rows,pending.id,body.company_id,parent);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(row.id)))throw new Error('The save returned no valid record reference.');pending.id=String(row.id);state.id=pending.id;state.pending=pending;fleetConfirmFields(row,pending.body);state.uncertain=false;state.pending=null;return row;
+    }catch(error){if(fleetCurrent(state,ticket)){if(pending.id)state.pending=pending;if(fleetDefiniteRejection(error)){state.uncertain=false;state.pending=null;}}throw error;}
+  }
+  var result=await api('/'+pending.table+'?select=*&id=eq.'+encodeURIComponent(pending.id)+'&company_id=eq.'+encodeURIComponent(pending.body.company_id)+'&limit=1');fleetAssertOperation(state,ticket,action);var saved=fleetExact(result,pending.id,pending.body.company_id,pending.parent);fleetConfirmFields(saved,pending.body);state.id=pending.id;state.uncertain=false;state.pending=null;return saved;
+}
+function fleetPeriod(){var control=document.getElementById('fleet-fuel-month'),d=new Date(),fallback=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');if(control&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(control.value||''))control.value=fallback;return control?.value||fallback;}
+function fleetDateCaption(input){if(!input)return;var text=document.createElement('span');text.className='fleet-date-caption';function update(){text.textContent=input.value?AurisFleetListWorkspace.dateText(input.value):'No date selected';}input.parentElement.appendChild(text);input.addEventListener('change',update);input.addEventListener('input',update);update();}
+function fleetOptions(){return {vehicles:fleetVehicles,inspections:fleetInspections,services:fleetServices,defects:fleetDefects,audits:fleetAudits,fuel:fleetFuel,incidents:fleetIncidents,sourceState:fleetSourceState,period:fleetPeriod()};}
+function fleetFilters(){return {search:document.getElementById('fleet-search')?.value||'',status:document.getElementById('fleet-status-filter')?.value||'',check:document.getElementById('fleet-check-filter')?.value||''};}
+function fleetSourceReady(name){var source=fleetSourceState[name];return source?.loaded===true&&!source.error&&!source.denied&&!source.limited;}
+async function fleetReadRows(path,assertCurrent){var rows=[];for(var page=0;page<100;page++){assertCurrent();var batch=await api(path+'&limit=500&offset='+page*500);assertCurrent();if(!Array.isArray(batch))throw new Error('Fleet evidence did not return a record list.');rows.push.apply(rows,batch);if(batch.length<500)return rows;}throw new Error('Fleet evidence exceeds the safe read boundary. Narrow the query before using these figures.');}
 
 function fleetLabel(v){
   return (v.registration_number||v.ref_number||v.name||'Vehicle').trim();
@@ -25578,6 +25607,7 @@ function fleetKey(v){
 }
 
 function fleetFuelMatchesVehicle(f,v){
+  if(window.AurisFleetListWorkspace?.fuelMatch)return AurisFleetListWorkspace.fuelMatch(f,v,fleetVehicles);
   if(f.equipment_id)return String(f.equipment_id)===String(v.id)&&String(f.company_id)===String(v.company_id);
   var hay=fleetKey(f.vehicle_equipment||'');
   if(!hay)return false;
@@ -25596,7 +25626,11 @@ function fleetIncidentMatchesVehicle(ev,v){
   return !!(label&&text&&text.indexOf(label)!==-1);
 }
 
-async function loadFleet(){
+async function loadFleet(expectedTicket){
+  var loaderContext=expectedTicket&&expectedTicket.key==='fleet'&&!Object.hasOwn(expectedTicket,'revision')&&!Object.hasOwn(expectedTicket,'navigation')&&!Object.hasOwn(expectedTicket,'context');
+  if(expectedTicket&&!loaderContext&&(!expectedTicket.context||!Number.isInteger(expectedTicket.revision)||!Number.isInteger(expectedTicket.navigation)||typeof expectedTicket.section!=='string'))throw new Error('The Fleet refresh context is invalid. Reopen the intended view.');
+  var current=AurisFleetListWorkspace.session(),ticket=expectedTicket&&!loaderContext?expectedTicket:fleetUI().beginIntent(),generation=++fleetLoadGeneration;
+  function valid(){AurisFleetListWorkspace.assertSession(current);fleetUI().assertIntent(ticket);if(generation!==fleetLoadGeneration)throw new Error('A newer Fleet load replaced this request.');}
   fleetBindInspectionRegister();
   var addBtn=document.getElementById('fleet-add-vehicle-btn');
   if(addBtn)addBtn.style.display=isMgr()?'inline-flex':'none';
@@ -25605,192 +25639,92 @@ async function loadFleet(){
   var fuelBtn=document.getElementById('fleet-fuel-log-btn');if(fuelBtn)fuelBtn.style.display=isMgr()?'inline-flex':'none';
   var el=document.getElementById('fleet-list');
   if(!el)return;
+  valid();fleetVehicles=[];fleetFuel=[];fleetInspections=[];fleetIncidents=[];fleetServices=[];fleetDefects=[];fleetAudits=[];fleetSourceState={};
+  ['fleet-inspection-list','fleet-fuel-list'].forEach(function(id){var host=document.getElementById(id);if(host)host.innerHTML='<div class="loading-msg">Loading Fleet evidence…</div>';});
+  ['fleet-m3total','fleet-m3active','fleet-m3overdue','fleet-m3fuel','fleet-m3co2'].forEach(function(id){var node=document.getElementById(id);if(node)node.textContent='Loading…';});
   el.innerHTML='<div class="loading-msg">Loading fleet...</div>';
   try{
-    var optional=function(p,label){return p.catch(function(e){console.warn('Fleet optional data unavailable: '+label,e);return[];});};
+    var states={},company=current.companyId,query='&company_id=eq.'+encodeURIComponent(company);
+    var read=async function(name,path,required){try{var rows=await fleetReadRows(path+query,valid);valid();if(!Array.isArray(rows)||rows.some(function(row){return !row||!row.id||String(row.company_id)!==company;}))throw new Error('Invalid or outside-company '+name+' response.');states[name]={loaded:true,error:false,denied:false,limited:false};return rows;}catch(error){valid();states[name]={loaded:false,error:true,denied:Number(error.status)===403,limited:false};if(required)throw error;return [];}};
     var res=await Promise.all([
-      api('/tools_register?is_vehicle=eq.true'+cf()+'&order=name&select=*'),
-      optional(api('/tool_inspections?select=*&status=eq.active'+cf()+'&order=inspection_date.desc&limit=500'),'vehicle inspections'),
-      optional(api('/fuel_consumption?select=*'+cf()+'&order=record_date.desc&limit=500'),'fuel log'),
-      optional(api('/events?select=id,event_type,vehicle_reg,created_at,event_date,description,location'+cf()+'&order=created_at.desc&limit=200'),'vehicle incidents'),
-      optional(api('/equipment_maintenance_events?select=*'+cf()+'&order=created_at.desc&limit=500'),'service history')
+      read('vehicles','/tools_register?is_vehicle=eq.true&order=name.asc,id.asc&select=*',true),
+      read('inspections','/tool_inspections?select=*&order=inspection_date.desc,created_at.desc,id.asc'),
+      read('fuel','/fuel_consumption?select=*&order=record_date.desc,id.asc'),
+      read('events','/events?select=id,company_id,event_type,vehicle_reg,created_at,event_date,description,location&order=created_at.desc,id.asc'),
+      read('services','/equipment_maintenance_events?select=*&order=created_at.desc,id.asc'),
+      read('defects','/equipment_defects?select=*&order=id.asc'),
+      read('audits','/fleet_inspection_edit_audit?select=*&order=changed_at.desc,id.asc')
     ]);
-    fleetVehicles=res[0]||[]; fleetInspections=res[1]||[]; fleetFuel=res[2]||[]; fleetIncidents=res[3]||[]; fleetServices=res[4]||[];
-    fleetRender();fleetRenderInspectionRegister();
+    valid();var ids=new Set(res[0].filter(function(row){return row.is_vehicle===true;}).map(function(row){return String(row.id);}));
+    fleetVehicles=res[0].filter(function(row){return ids.has(String(row.id));});fleetInspections=res[1].filter(function(row){return ids.has(String(row.tool_id));});fleetFuel=res[2];fleetIncidents=res[3];fleetServices=res[4].filter(function(row){return ids.has(String(row.equipment_id));});fleetDefects=res[5].filter(function(row){return ids.has(String(row.equipment_id));});var checks=new Set(fleetInspections.map(function(row){return String(row.id);}));fleetAudits=res[6].filter(function(row){return checks.has(String(row.inspection_id));});fleetSourceState=states;
+    fleetRender();fleetRenderInspectionRegister();fleetRenderFuelRegister();fleetSwitchSection(fleetCurrentSection,true);return true;
   }catch(e){
-    el.innerHTML=setupFriendlyMessage('Fleet module',e.message);
+    try{valid();var message=setupFriendlyMessage('Fleet module',e.message);el.innerHTML=message;['fleet-inspection-list','fleet-fuel-list'].forEach(function(id){var host=document.getElementById(id);if(host)host.innerHTML=message;});['fleet-m3total','fleet-m3active','fleet-m3overdue','fleet-m3fuel','fleet-m3co2'].forEach(function(id){var node=document.getElementById(id);if(node)node.textContent='Unavailable';});}catch(_){}return false;
   }
 }
 
 function fleetRender(){
-  var el=document.getElementById('fleet-list');
-  if(!el)return;
-  var q=(document.getElementById('fleet-search')?.value||'').toLowerCase();
-  var statusFilter='';
-  var checkFilter='';
-  var today=new Date();today.setHours(0,0,0,0);
-  var lastInsp={};
-  fleetInspections.forEach(function(x){if(x.tool_id&&!lastInsp[x.tool_id])lastInsp[x.tool_id]=x;});
-  var active=fleetVehicles.filter(function(v){return (v.status||'active')==='active';}).length;
-  var overdue=0,totalFuel=0,totalCo2=0;
-  fleetVehicles.forEach(function(v){
-    var li=lastInsp[v.id], dt=li&&li.inspection_date?new Date(li.inspection_date):null;
-    if(!dt || Math.floor((today-dt)/(1000*60*60*24))>35)overdue++;
-    fleetFuel.filter(function(f){return fleetFuelMatchesVehicle(f,v);}).forEach(function(f){
-      totalFuel+=parseFloat(f.quantity)||0; totalCo2+=parseFloat(f.carbon_kg)||0;
-    });
-  });
-  var setM=function(id,v){var m=document.getElementById(id);if(m)m.textContent=v;};
-  setM('fleet-m3total',fleetVehicles.length);
-  setM('fleet-m3active',active);
-  setM('fleet-m3overdue',overdue);
-  setM('fleet-m3fuel',Math.round(totalFuel));
-  setM('fleet-m3co2',Math.round(totalCo2));
-  if(window.AurisFleetListWorkspace){
-    try{
-      return window.AurisFleetListWorkspace.mount(el,fleetVehicles||[],{
-        inspections:fleetInspections||[],fuel:fleetFuel||[],incidents:fleetIncidents||[],services:fleetServices||[],recordHref:fleetRecordHref,
-        filters:{search:q,status:statusFilter,check:checkFilter},canEdit:typeof isMgr==='function'&&isMgr(),
-        onApplyFilters:function(value){
-          var set=function(id,next){var control=document.getElementById(id);if(control)control.value=next||'';};
-          set('fleet-search',value.search);fleetRender();
-        },
-        openRecord:function(id){
-          var vehicle=(fleetVehicles||[]).find(function(item){return String(item.id)===String(id);});
-          if(!vehicle||String(vehicle.company_id||'')!==String(typeof ccid==='function'?ccid():''))throw new Error('This vehicle is outside the current company. Reload the fleet.');
-          if(typeof fleetOpenVehicleDetail!=='function')throw new Error('Vehicle details are unavailable. Reload the fleet.');return fleetOpenVehicleDetail(id);
-        },
-        checkRecord:function(id){
-          var vehicle=(fleetVehicles||[]).find(function(item){return String(item.id)===String(id);});
-          if(!vehicle||String(vehicle.company_id||'')!==String(typeof ccid==='function'?ccid():''))throw new Error('This vehicle is outside the current company. Reload the fleet.');
-          if(!(typeof isMgr==='function'&&isMgr())||typeof fleetMonthlyCheck!=='function')throw new Error('Manager access is required to record a monthly vehicle check.');return fleetMonthlyCheck(id);
-        },
-        editRecord:function(id){
-          var vehicle=(fleetVehicles||[]).find(function(item){return String(item.id)===String(id);});
-          if(!vehicle||String(vehicle.company_id||'')!==String(typeof ccid==='function'?ccid():''))throw new Error('This vehicle is outside the current company. Reload the fleet.');
-          if(!(typeof isMgr==='function'&&isMgr())||typeof fleetEditVehicle!=='function')throw new Error('Manager access is required to edit vehicles.');return fleetEditVehicle(id);
-        }
-      });
-    }catch(error){el.innerHTML=setupFriendlyMessage('Fleet module',error.message||String(error));console.error(error);return;}
-  }
-  var rows=fleetVehicles.filter(function(v){
-    var li=lastInsp[v.id], lastDt=li&&li.inspection_date?new Date(li.inspection_date):null;
-    var days=lastDt?Math.floor((today-lastDt)/(1000*60*60*24)):999;
-    var due=days>35, soon=days>21&&days<=35;
-    var incCount=fleetIncidents.filter(function(ev){return fleetIncidentMatchesVehicle(ev,v);}).length;
-    var text=[fleetLabel(v),v.name,v.brand,v.model,v.location,v.assigned_to_name,v.status].join(' ').toLowerCase();
-    if(q&&text.indexOf(q)===-1)return false;
-    if(statusFilter&&(v.status||'active')!==statusFilter)return false;
-    if(checkFilter==='overdue'&&!due)return false;
-    if(checkFilter==='due_soon'&&!soon)return false;
-    if(checkFilter==='with_incidents'&&!incCount)return false;
-    return true;
-  });
-  if(!fleetVehicles.length){
-    el.innerHTML='<div class="card" style="text-align:center;padding:42px;color:var(--text2)"><div style="font-size:40px;margin-bottom:10px"><i class="ti ti-car"></i></div><div style="font-weight:700;color:var(--text);margin-bottom:8px">No vehicles registered yet</div><div style="font-size:12px;margin-bottom:14px">Add company vehicles from here, then track inspections, fuel and incidents.</div>'+(isMgr()?'<button class="btn btn-primary" data-auris-generated-onclick="g0239"><i class="ti ti-plus"></i>Add vehicle</button>':'')+'</div>';
-    return;
-  }
-  if(!rows.length){
-    el.innerHTML='<div class="card" style="text-align:center;padding:34px;color:var(--text2)"><div style="font-weight:800;color:var(--text);margin-bottom:6px">No vehicles match the current filters</div><button class="btn btn-sm" data-auris-generated-onclick="g0240">Clear filters</button></div>';
-    return;
-  }
-  var h='<div class="table-scroll"><table class="data-table" style="min-width:1180px">'
-    +'<thead><tr>'
-    +'<th>Vehicle</th>'
-    +'<th>Assigned / location</th>'
-    +'<th>Status</th>'
-    +'<th>Last monthly check</th>'
-    +'<th>Fuel logged</th>'
-    +'<th style="text-align:center">Vehicle incidents</th>'
-    +'<th style="text-align:right">Actions</th>'
-    +'</tr></thead><tbody>';
-  rows.forEach(function(v,i){
-    var li=lastInsp[v.id], lastDt=li&&li.inspection_date?new Date(li.inspection_date):null;
-    var days=lastDt?Math.floor((today-lastDt)/(1000*60*60*24)):999;
-    var due=days>35, soon=days>21&&days<=35;
-    var fList=fleetFuel.filter(function(f){return fleetFuelMatchesVehicle(f,v);});
-    var fuelSum=fList.reduce(function(s,f){return s+(parseFloat(f.quantity)||0);},0);
-    var incCount=fleetIncidents.filter(function(ev){return fleetIncidentMatchesVehicle(ev,v);}).length;
-    var status=(v.status||'active').replace(/_/g,' ');
-    var stCfg=(v.status||'active')==='active'?['#EAF3DE','#3B6D11']:(v.status==='out_of_service'?['#FCEBEB','#A32D2D']:['#FEF9EC','#854F0B']);
-    h+='<tr data-fleet-detail-id="'+escH(v.id)+'" title="Open vehicle record" style="cursor:pointer;border-bottom:1px solid #f0f0f0;background:'+(i%2?'#fafafa':'#fff')+(due?';border-left:4px solid var(--red)':soon?';border-left:4px solid var(--amber)':'')+'">'
-      +'<td style="padding:10px 12px"><div style="font-weight:800;font-size:13px">'+escH(fleetLabel(v))+'</div><div style="font-size:11px;color:var(--text2)">'+escH((v.name||'')+(v.brand?' - '+v.brand:'')+(v.model?' '+v.model:''))+'</div></td>'
-      +'<td style="padding:10px 12px"><div>'+escH(v.assigned_to_name||'General use')+'</div><div style="font-size:11px;color:var(--text2)">'+escH(v.location||'--')+'</div></td>'
-      +'<td style="padding:10px 12px"><span style="background:'+stCfg[0]+';color:'+stCfg[1]+';padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;text-transform:capitalize">'+escH(status)+'</span></td>'
-      +'<td style="padding:10px 12px;'+(due?'color:var(--red);font-weight:700':'')+'">'+(lastDt?lastDt.toLocaleDateString('en-GB'):'Never')+'<div style="font-size:11px;color:'+(due?'var(--red)':soon?'#C2410C':'var(--text2)')+'">'+(lastDt?(days+' days ago'):'Check due')+(due?'<br><strong>OVERDUE</strong>':soon?'<br><strong>DUE SOON</strong>':'')+'</div></td>'
-      +'<td style="padding:10px 12px;font-weight:700">'+(fuelSum?fuelSum.toFixed(1):'0')+' L<div style="font-size:11px;color:var(--text2);font-weight:400">'+fList.length+' entries</div></td>'
-      +'<td style="padding:10px 12px;text-align:center;font-weight:800;color:'+(incCount?'var(--red)':'var(--text2)')+'">'+incCount+'</td>'
-      +'<td style="padding:10px 12px;text-align:right;white-space:nowrap">'
-      +(isMgr()?'<button class="btn btn-sm" aria-label="Monthly check" title="Monthly check" data-id="'+v.id+'" data-auris-generated-onclick="g0241"><i class="ti ti-clipboard-check"></i></button> ':'')
-      +(isMgr()?'<button class="btn btn-sm" aria-label="Fuel log" title="Fuel log" data-label="'+escH(fleetLabel(v))+'" data-auris-generated-onclick="g0242"><i class="ti ti-gas-station"></i></button> ':'')
-      +(isMgr()?'<button class="btn btn-sm" aria-label="Edit vehicle" title="Edit vehicle" data-id="'+v.id+'" data-auris-generated-onclick="g0243"><i class="ti ti-edit"></i></button>':'')
-      +'</td></tr>';
-  });
-  h+='</tbody></table></div>';
-  el.innerHTML=h;
-  el.querySelectorAll('[data-fleet-detail-id]').forEach(function(row){row.addEventListener('click',function(ev){if(ev.target.closest('button'))return;fleetOpenVehicleDetail(row.dataset.fleetDetailId);});});
+  var host=document.getElementById('fleet-list');if(!host)return;
+  var apiModel=window.AurisFleetListWorkspace,options=fleetOptions(),filters=fleetFilters();
+  if(!apiModel?.describeVehicle){host.innerHTML=setupFriendlyMessage('Fleet module','Fleet selectors are unavailable. Reload the application.');return;}
+  var models=fleetVehicles.map(function(row){return apiModel.describeVehicle(row,options);}),active=models.filter(function(m){return m.lifecycle.key==='active';}).length,overdue=models.filter(function(m){return m.freshness.key==='overdue';}).length,never=models.filter(function(m){return m.freshness.key==='never';}).length;
+  var set=function(id,value){var node=document.getElementById(id);if(node)node.textContent=value;};
+  set('fleet-m3total',fleetVehicles.length);set('fleet-m3active',active);set('fleet-m3active-note','Saved lifecycle; operating restrictions are separate.');
+  var dueToday=models.filter(function(m){return m.freshness.key==='due_today';}).length;
+  set('fleet-m3overdue',fleetSourceReady('inspections')?overdue+never+dueToday:'Unavailable');set('fleet-m3overdue-note',fleetSourceReady('inspections')?overdue+' overdue · '+never+' never checked · '+dueToday+' due today; saved monthly due dates.':'Monthly history is unavailable or incomplete; no attention total is established.');
+  var summary=apiModel.fuelSummary(fleetFuel,{period:options.period,vehicles:fleetVehicles,sourceState:fleetSourceState}),units=summary.byUnit||{};
+  var entries=Array.isArray(units)?units:Object.entries(units).map(function(pair){return {unit:pair[0],quantity:pair[1]};});
+  set('fleet-m3fuel',fleetSourceReady('fuel')?(entries.map(function(entry){return Number(entry.quantity??entry.total??entry.value).toLocaleString('en-GB')+' '+entry.unit;}).join(' · ')||'No recorded quantities'):'Unavailable');
+  set('fleet-m3co2',!fleetSourceReady('fuel')?'Unavailable':summary.carbonKg!=null?Number(summary.carbonKg).toLocaleString('en-GB'):'Not recorded');
+  set('fleet-m3scope','Fuel reporting month: '+options.period+' · All company vehicles; vehicle filters do not change these totals.');set('fleet-m3fuel-note','Recorded units remain separate. Open Fuel for this period.'+(summary.ambiguous?' '+summary.ambiguous+' ambiguous legacy matches excluded.':''));set('fleet-m3co2-note','Recorded estimates; see saved factors and evidence in Fuel.');
+  var missing=Object.keys(fleetSourceState).filter(function(key){return !fleetSourceReady(key);}),status=document.getElementById('fleet-source-status');
+  if(status){status.hidden=!missing.length;status.textContent=missing.length?'Evidence unavailable: '+missing.join(', ')+'. Missing evidence does not establish unrestricted operation.':'';}
+  try{return apiModel.mount(host,fleetVehicles,Object.assign({},options,{filters:filters,recordHref:fleetRecordHref,canEdit:isMgr(),
+    onApplyFilters:function(value){['search','status','check'].forEach(function(key){var node=document.getElementById('fleet-'+(key==='search'?'search':key+'-filter'));if(node)node.value=value[key]||'';});fleetRender();},
+    openRecord:function(id){return fleetOpenVehicleDetail(id);},checkRecord:function(id){return fleetMonthlyCheck(id);},editRecord:function(id){return fleetEditVehicle(id);},
+    openInspection:function(id){return fleetOpenInspectionRecord(id);}
+  }));}catch(error){host.innerHTML=setupFriendlyMessage('Fleet module',error.message||String(error));}
 }
-
+function fleetSwitchSection(section,keepIntent){
+  if(!['vehicles','inspections','fuel'].includes(section))section='vehicles';
+  if(!keepIntent&&section!==fleetCurrentSection)fleetUI().sectionChanged(section);
+  fleetCurrentSection=section;var selector=document.getElementById('fleet-section-select');if(selector)selector.value=section;
+  [['fleet-list','vehicles'],['fleet-inspection-register','inspections'],['fleet-fuel-register','fuel']].forEach(function(pair){var node=document.getElementById(pair[0]);if(node)node.hidden=pair[1]!==section;});
+  ['fleet-show-inspections','fleet-show-vehicles'].forEach(function(id){var node=document.getElementById(id);if(node)node.hidden=true;});
+  var title=document.getElementById('mobile-page-title');if(title&&document.getElementById('page-fleet')?.classList.contains('active'))title.textContent='Fleet Management';
+  if(section==='inspections')fleetRenderInspectionRegister();if(section==='fuel')fleetRenderFuelRegister();
+}
 function fleetBindInspectionRegister(){
-  var show=document.getElementById('fleet-show-inspections'),back=document.getElementById('fleet-show-vehicles');
-  if(show&&!show.dataset.bound){show.dataset.bound='1';show.addEventListener('click',function(){document.getElementById('fleet-list').hidden=true;document.getElementById('fleet-inspection-register').hidden=false;show.hidden=true;fleetRenderInspectionRegister();});}
-  if(back&&!back.dataset.bound){back.dataset.bound='1';back.addEventListener('click',function(){document.getElementById('fleet-inspection-register').hidden=true;document.getElementById('fleet-list').hidden=false;if(show)show.hidden=false;});}
+  var bind=function(id,event,fn){var node=document.getElementById(id);if(node&&!node.dataset.fleetBound){node.dataset.fleetBound='1';node.addEventListener(event,fn);}};
+  bind('fleet-section-select','change',function(event){fleetSwitchSection(event.target.value);});
+  bind('fleet-show-inspections','click',function(){fleetSwitchSection('inspections');});bind('fleet-show-vehicles','click',function(){fleetSwitchSection('vehicles');});
+  ['fleet-search','fleet-status-filter','fleet-check-filter'].forEach(function(id){bind(id,id==='fleet-search'?'input':'change',fleetRender);});
+  bind('fleet-fuel-month','change',function(){fleetUI().invalidate();fleetRender();fleetRenderFuelRegister();});
+  bind('fleet-attention-btn','click',function(){document.getElementById('fleet-check-filter').value='attention';document.getElementById('fleet-status-filter').value='';document.getElementById('fleet-search').value='';fleetSwitchSection('vehicles');fleetRender();});
+  bind('fleet-lifecycle-btn','click',function(){document.getElementById('fleet-status-filter').value='active';document.getElementById('fleet-check-filter').value='';document.getElementById('fleet-search').value='';fleetSwitchSection('vehicles');fleetRender();});
 }
 function fleetRenderInspectionRegister(){
-  var host=document.getElementById('fleet-inspection-list');if(!host)return;
-  var company=String(typeof ccid==='function'?ccid():'');
-  var vehicles=new Map((fleetVehicles||[]).filter(function(v){return String(v.company_id)===company;}).map(function(v){return [String(v.id),v];}));
-  var rows=(fleetInspections||[]).filter(function(r){return String(r.company_id)===company&&vehicles.has(String(r.tool_id));}).sort(function(a,b){return String(b.inspection_date||'').localeCompare(String(a.inspection_date||''));});
-  if(!rows.length){host.innerHTML='<div class="card empty">No vehicle inspections recorded for this company.</div>';return;}
-  host.innerHTML='<div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th>Inspector</th><th>Result</th><th>Defects</th><th>Next due</th><th>Actions</th></tr></thead><tbody>'+rows.map(function(r){var vehicle=vehicles.get(String(r.tool_id)),result=String(r.overall_result||'Not recorded'),type=r.inspection_type==='periodic'&&r.notes==='Fleet monthly check'?'Monthly check':String(r.inspection_type||'').replace(/_/g,' ');return '<tr><td>'+escH(r.inspection_date||'-')+'</td><td>'+escH(fleetLabel(vehicle))+'</td><td>'+escH(type)+'</td><td>'+escH(r.inspected_by_name||'-')+'</td><td><span class="fleet-inspection-result'+(result.toLowerCase()==='fail'?' is-fail':'')+'">'+escH(result)+'</span></td><td>'+escH(r.defects_found||'-')+'</td><td>'+escH(r.next_inspection_date||'-')+'</td><td><button type="button" class="btn btn-sm fleet-inspection-open" data-inspection-id="'+escH(r.id)+'" aria-label="View inspection" title="View inspection"><i class="ti ti-eye" aria-hidden="true"></i></button></td></tr>';}).join('')+'</tbody></table></div>';
+  var host=document.getElementById('fleet-inspection-list');if(!host)return;var company=String(ccid()),model=AurisFleetListWorkspace;
+  if(!fleetSourceReady('inspections')){host.innerHTML='<div class="card empty">Inspection history is unavailable or incomplete. No empty or passing state is inferred.</div>';return;}
+  var vehicles=new Map(fleetVehicles.map(function(row){return [String(row.id),row];})),rows=fleetInspections.filter(function(row){return String(row.company_id)===company&&row.status!=='archived'&&vehicles.has(String(row.tool_id));}).sort(function(a,b){return String(b.inspection_date||'').localeCompare(String(a.inspection_date||''))||String(b.created_at||'').localeCompare(String(a.created_at||''))||String(a.id).localeCompare(String(b.id));});
+  if(!rows.length){host.innerHTML='<div class="card empty">No active vehicle inspections recorded for this company.</div>';return;}
+  host.innerHTML='<div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th>Inspector</th><th>Result</th><th>Defects</th><th>Next due</th><th>Actions</th></tr></thead><tbody>'+rows.map(function(row){return '<tr data-id="'+escH(row.id)+'"><td data-fleet-label="Date">'+escH(model.dateText(row.inspection_date))+'</td><td data-fleet-label="Vehicle">'+escH(fleetLabel(vehicles.get(String(row.tool_id))))+'</td><td data-fleet-label="Type">'+escH(model.inspectionLabel(row))+'</td><td data-fleet-label="Inspector">'+escH(row.inspected_by_name||'Not recorded')+'</td><td data-fleet-label="Result">'+escH(model.resultLabel(row.overall_result))+'</td><td data-fleet-label="Defects">'+escH(row.defects_found||'Not recorded')+'</td><td data-fleet-label="Next due">'+escH(model.dateText(row.next_inspection_date))+'</td><td data-fleet-label="Actions"><button type="button" class="btn btn-sm fleet-inspection-open" data-inspection-id="'+escH(row.id)+'" aria-label="View inspection">View</button></td></tr>';}).join('')+'</tbody></table></div>';
   host.querySelectorAll('.fleet-inspection-open').forEach(function(button){button.addEventListener('click',function(){fleetOpenInspectionRecord(button.dataset.inspectionId);});});
 }
-function fleetOpenInspectionRecord(id){
-  var company=String(typeof ccid==='function'?ccid():'');
-  var record=(fleetInspections||[]).find(function(r){return String(r.id)===String(id)&&String(r.company_id)===company;});
-  var vehicle=record&&(fleetVehicles||[]).find(function(v){return String(v.id)===String(record.tool_id)&&String(v.company_id)===company;});
-  if(!record||!vehicle){toast('This inspection is unavailable in the selected company.',false);return;}
-  document.getElementById('fleet-inspection-modal')?.remove();
-  var checks=Array.isArray(record.checklist_results)?record.checklist_results:[];
-  var modal=document.createElement('div');modal.id='fleet-inspection-modal';modal.className='r5-record-modal';
-  var displayType=record.inspection_type==='periodic'&&record.notes==='Fleet monthly check'?'Monthly check':record.inspection_type;
-  modal.innerHTML='<div class="card r5-record-dialog" role="dialog" aria-modal="true" aria-label="Vehicle inspection"><header><div><div class="r5-kicker">Fleet inspection</div><h2>'+escH(fleetLabel(vehicle))+'</h2><p>'+escH(record.inspection_date||'Date not recorded')+'</p></div><button type="button" class="btn btn-sm fleet-inspection-close" aria-label="Close"><i class="ti ti-x"></i></button></header><div class="r5-detail-grid">'+[['Type',displayType],['Inspector',record.inspected_by_name],['Result',record.overall_result],['Defects',record.defects_found],['Actions taken',record.actions_taken],['Next due',record.next_inspection_date]].map(function(pair){return '<div><span>'+escH(pair[0])+'</span><strong>'+escH(pair[1]||'Not recorded')+'</strong></div>';}).join('')+'</div><h3>Checklist</h3>'+(checks.length?'<div class="table-scroll"><table class="data-table"><thead><tr><th>Item</th><th>Result</th><th>Note</th></tr></thead><tbody>'+checks.map(function(item){return '<tr><td>'+escH(item.item||'')+'</td><td>'+escH(item.result||'')+'</td><td>'+escH(item.note||'-')+'</td></tr>';}).join('')+'</tbody></table></div>':'<p>No checklist items recorded.</p>')+'<footer>'+(isMgr()&&record.inspection_type==='periodic'&&record.notes==='Fleet monthly check'&&!record.signed_off?'<button type="button" class="btn btn-primary fleet-inspection-edit"><i class="ti ti-edit" aria-hidden="true"></i>Edit inspection</button>':'')+'<button type="button" class="btn fleet-inspection-print"><i class="ti ti-printer" aria-hidden="true"></i>Preview / print inspection</button><button type="button" class="btn fleet-inspection-close">Close</button></footer></div>';
-  document.body.appendChild(modal);modal.querySelector('.fleet-inspection-edit')?.addEventListener('click',function(){fleetEditInspection(record.id);});modal.querySelector('.fleet-inspection-print').addEventListener('click',function(){assetPrintSaved('fleet','inspection',record.id);});modal.querySelectorAll('.fleet-inspection-close').forEach(function(button){button.addEventListener('click',function(){modal.remove();});});modal.addEventListener('click',function(event){if(event.target===modal)modal.remove();});
+function fleetRenderFuelRegister(){
+  var host=document.getElementById('fleet-fuel-list');if(!host)return;var period=fleetPeriod(),model=AurisFleetListWorkspace;
+  if(!fleetSourceReady('fuel')){host.innerHTML='<div class="card empty">Fuel records are unavailable or incomplete.</div>';return;}
+  var summary=model.fuelSummary(fleetFuel,{period:period,vehicles:fleetVehicles,sourceState:fleetSourceState}),rows=summary.rows;
+  host.innerHTML='<p>Fuel records · '+escH(period)+' · recorded units and CO₂e estimates retain their saved evidence.</p>'+(summary.ambiguous?'<p>'+summary.ambiguous+' ambiguous legacy text matches are excluded; verify their equipment source in Environmental records.</p>':'')+(rows.length?'<div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Vehicle / equipment</th><th>Quantity</th><th>Recorded CO₂e estimate</th><th>Factor / source</th></tr></thead><tbody>'+rows.map(function(row){return '<tr data-id="'+escH(row.id)+'"><td data-fleet-label="Date">'+escH(model.dateText(row.record_date))+'</td><td data-fleet-label="Vehicle / equipment">'+escH(row.vehicle_equipment||'Not recorded')+(row.equipment_id?'':' · Legacy text link')+'</td><td data-fleet-label="Quantity">'+escH(row.quantity==null?'Not recorded':row.quantity)+' '+escH(row.unit||'Unit not recorded')+'</td><td data-fleet-label="Recorded CO₂e estimate">'+escH(row.carbon_kg==null?'Not recorded':row.carbon_kg+' kg CO₂e')+'</td><td data-fleet-label="Factor / source">'+escH([row.factor_value==null?'Factor not recorded':row.factor_value+' '+(row.factor_unit||''),row.factor_source,row.factor_version,row.factor_source_url,row.factor_scope,row.factor_confirmed===true?'Applicability confirmation recorded':'Applicability not confirmed',row.document_reference].filter(Boolean).join(' · '))+'</td></tr>';}).join('')+'</tbody></table></div>':'<div class="card empty">No saved Fleet fuel records match this month.</div>');
 }
+function fleetOpenInspectionRecord(id){return fleetInspectionRecordWindow(id);}
 
 function fleetDetailRows(rows,columns){
   if(!rows.length)return '<div class="empty">No records available.</div>';
   return '<div class="table-scroll"><table class="data-table"><thead><tr>'+columns.map(function(c){return '<th>'+escH(c[0])+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(r){return '<tr>'+columns.map(function(c){var v=typeof c[1]==='function'?c[1](r):r[c[1]];return '<td>'+escH(v===null||v===undefined||v===''?'-':v)+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';
 }
 
-function fleetOpenVehicleDetail(id){
-  if(!fleetOpeningLinkedRecord)return fleetRecordWindow(id,'view');
-  var v=fleetVehicles.find(function(x){return String(x.id)===String(id);});if(!v)return;
-  document.getElementById('fleet-detail-modal')?.remove();
-  var inspections=fleetInspections.filter(function(x){return String(x.tool_id)===String(id);});
-  var fuel=fleetFuel.filter(function(x){return fleetFuelMatchesVehicle(x,v);});
-  var services=fleetServices.filter(function(x){return String(x.equipment_id)===String(id);});
-  var modal=document.createElement('div');modal.id='fleet-detail-modal';modal.className='r5-record-modal';
-  modal.innerHTML='<div class="card r5-record-dialog" role="dialog" aria-modal="true" aria-label="Vehicle record"><header><div><div class="r5-kicker">Fleet record · Read only</div><h2>'+escH(fleetLabel(v))+'</h2><p>'+escH([v.name,v.brand,v.model].filter(Boolean).join(' - '))+'</p></div><button class="btn btn-sm r5-close" aria-label="Close vehicle record" title="Close vehicle record"><i class="ti ti-x"></i></button></header><nav class="r5-view-tabs"><button class="active" data-tab="details">Details</button><button data-tab="inspections">Inspection records ('+inspections.length+')</button><button data-tab="fuel">Fuel consumption ('+fuel.length+')</button><button data-tab="services">Servicing records ('+services.length+')</button></nav><section data-panel="details" class="r5-view-panel"><div class="r5-detail-grid">'+[['Registration',v.registration_number],['Reference',v.ref_number],['Make',v.brand],['Model',v.model],['Location',v.location],['Assigned to',v.assigned_to_name||'General use'],['Status',fleetDisplayLabel(v.status||'active')],['Notes',v.notes]].map(function(x){return '<div><span>'+escH(x[0])+'</span><strong>'+escH(x[1]||'-')+'</strong></div>';}).join('')+'</div></section><section data-panel="inspections" class="r5-view-panel" hidden>'+fleetDetailRows(inspections,[['Date',function(x){return x.inspection_date?new Date(x.inspection_date).toLocaleDateString('en-GB'):'-';}],['Type',function(x){return fleetDisplayLabel(x.inspection_type);}],['Inspector','inspected_by_name'],['Result',function(x){return fleetDisplayLabel(x.overall_result);}],['Defects','defects_found']])+'</section><section data-panel="fuel" class="r5-view-panel" hidden>'+fleetDetailRows(fuel,[['Date',function(x){return x.record_date?new Date(x.record_date).toLocaleDateString('en-GB'):'-';}],['Quantity (L)','quantity'],['Cost','cost'],['Odometer','odometer'],['CO2 kg','carbon_kg']])+'</section><section data-panel="services" class="r5-view-panel" hidden><div class="r5-panel-actions">'+(isMgr()?'<button type="button" class="btn btn-primary r5-add-service">Add servicing record</button>':'')+'</div>'+fleetDetailRows(services,[['Reference','reference'],['Type',function(x){return fleetDisplayLabel(x.maintenance_type);}],['Status',function(x){return fleetDisplayLabel(x.status);}],['Planned','planned_date'],['Completed','completed_date'],['Next due','next_due_date'],['Next meter','next_due_meter'],['Technician','technician'],['Cost','cost']])+'</section><footer><button class="btn" id="r5-fleet-print"><i class="ti ti-printer"></i>Print vehicle record</button>'+(isMgr()?'<button type="button" class="btn" id="r5-fleet-edit">Edit vehicle</button>':'')+'<button class="btn btn-primary r5-close">Close</button></footer></div>';
-  document.body.appendChild(modal);
-  var serviceTable=modal.querySelector('[data-panel="services"] table');
-  if(serviceTable){
-    serviceTable.querySelector('thead tr')?.insertAdjacentHTML('beforeend','<th>Actions</th>');
-    serviceTable.querySelectorAll('tbody tr').forEach(function(row,index){var service=services[index];if(!service)return;var cell=document.createElement('td'),button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.textContent='Open service';button.setAttribute('aria-label','Open service '+(service.reference||''));button.addEventListener('click',function(){modal.remove();fleetOpenServiceRecord(id,service.id);});cell.appendChild(button);row.appendChild(cell);});
-  }
-  modal.querySelectorAll('a[href*="fleetMode"]').forEach(function(link){
-    var mode=new URL(link.href).searchParams.get('fleetMode');
-    var button=document.createElement('button');button.type='button';button.className=link.className;
-    button.textContent=mode==='service'?'Add servicing record':'Edit vehicle';
-    button.addEventListener('click',function(){fleetRecordWindow(id,mode);});link.replaceWith(button);
-  });
-  modal.querySelectorAll('.r5-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
-  modal.querySelectorAll('.r5-view-tabs button').forEach(function(b){b.addEventListener('click',function(){modal.querySelectorAll('.r5-view-tabs button').forEach(function(x){x.classList.toggle('active',x===b);});modal.querySelectorAll('.r5-view-panel').forEach(function(p){p.hidden=p.dataset.panel!==b.dataset.tab;});});});
-  modal.querySelector('.r5-add-service')?.addEventListener('click',function(){modal.remove();fleetOpenServiceForm(id);});
-  modal.querySelector('#r5-fleet-edit')?.addEventListener('click',function(){modal.remove();fleetOpenVehicleForm(id);});
-  modal.querySelector('#r5-fleet-print')?.addEventListener('click',function(){fleetPrintVehicleRecord(v);});
-  modal.addEventListener('click',function(ev){if(ev.target===modal)modal.remove();});
-}
+function fleetOpenVehicleDetail(id){return fleetRecordWindow(id,'view');}
 
 function fleetServiceScheduleFields(modal,record){
   var section=document.createElement('div');section.className='form3row fleet-service-schedule';
@@ -25807,90 +25741,114 @@ function fleetServiceScheduleValues(modal,completedDate){
 }
 function fleetOpenServiceForm(vehicleId){
   var editContext=AurisFleetListWorkspace.session();fleetAssertEditor(editContext);
-  var v=fleetVehicles.find(function(x){return String(x.id)===String(vehicleId);});if(!v)return;
+  var v=fleetVehicles.find(function(x){return String(x.id)===String(vehicleId)&&String(x.company_id)===editContext.companyId&&x.is_vehicle===true;});if(!v)return;
+  var state=fleetStartEditor('service',null);
   var modal=document.createElement('div');modal.className='r5-record-modal';modal.id='fleet-service-modal';
   modal.innerHTML='<div class="card r5-record-dialog r5-record-form"><header><div><div class="r5-kicker">Fleet maintenance</div><h2>Add servicing record</h2><p>'+escH(fleetLabel(v))+'</p></div><button class="btn btn-sm r5-close"><i class="ti ti-x"></i></button></header><div class="form3row"><div class="form3group"><label class="form3label">Reference *</label><input id="r5-svc-ref" placeholder="e.g. SVC-2026-014"></div><div class="form3group"><label class="form3label">Service type</label><select id="r5-svc-type"><option value="preventive">Preventive</option><option value="corrective">Corrective</option><option value="breakdown">Breakdown</option><option value="recall">Recall</option><option value="modification">Modification</option></select></div><div class="form3group"><label class="form3label">Status</label><select id="r5-svc-status"><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div></div><div class="form3row"><div class="form3group"><label class="form3label">Planned date</label><input id="r5-svc-planned" type="date"></div><div class="form3group"><label class="form3label">Completed date</label><input id="r5-svc-completed" type="date"></div><div class="form3group"><label class="form3label">Technician / provider</label><input id="r5-svc-tech"></div></div><div class="form3group"><label class="form3label">Work required / problem</label><textarea id="r5-svc-problem"></textarea></div><div class="form3group"><label class="form3label">Work performed</label><textarea id="r5-svc-work"></textarea></div><div class="form3row"><div class="form3group"><label class="form3label">Cost</label><input id="r5-svc-cost" type="number" min="0" step="0.01"></div><div class="form3group"><label class="form3label">Evidence reference</label><input id="r5-svc-evidence"></div></div><footer><button class="btn r5-close">Cancel</button><button class="btn btn-primary r5-save-service"><i class="ti ti-device-floppy"></i>Save servicing record</button></footer></div>';
-  document.body.appendChild(modal);fleetServiceScheduleFields(modal,{});var generatedRef='SVC-'+new Date().getFullYear()+'-'+String(Date.now()).slice(-8);modal.querySelector('#r5-svc-ref').value=generatedRef;modal.querySelector('#r5-svc-ref').readOnly=true;modal.querySelectorAll('.r5-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
-  modal.querySelector('.r5-save-service').addEventListener('click',async function(){try{fleetAssertEditor(editContext);}catch(error){toast(error.message,false);return;}var ref=modal.querySelector('#r5-svc-ref').value.trim();if(!ref){toast('Service reference is required.',false);return;}var body={company_id:ccid(),equipment_id:vehicleId,reference:ref,maintenance_type:modal.querySelector('#r5-svc-type').value,status:modal.querySelector('#r5-svc-status').value,planned_date:modal.querySelector('#r5-svc-planned').value||null,completed_date:modal.querySelector('#r5-svc-completed').value||null,technician:modal.querySelector('#r5-svc-tech').value||null,problem_description:modal.querySelector('#r5-svc-problem').value||null,work_performed:modal.querySelector('#r5-svc-work').value||null,cost:parseFloat(modal.querySelector('#r5-svc-cost').value)||null,evidence_reference:modal.querySelector('#r5-svc-evidence').value||null,created_by:prof?.id||null};try{Object.assign(body,fleetServiceScheduleValues(modal,body.completed_date));await api('/equipment_maintenance_events',{m:'POST',p:'return=minimal',b:body});toast('Servicing record saved.');modal.remove();await loadFleet();await fleetOpenLinkedRecord({record:vehicleId,company:editContext.companyId,table:'tools_register',mode:'view'});}catch(e){toastActionError('Save servicing record','Fleet',e);}});
+  document.body.appendChild(modal);fleetServiceScheduleFields(modal,{});var generatedRef='SVC-'+new Date().getFullYear()+'-'+String(Date.now()).slice(-8);modal.querySelector('#r5-svc-ref').value=generatedRef;modal.querySelector('#r5-svc-ref').readOnly=true;fleetDateCaption(modal.querySelector('#r5-svc-planned'));fleetDateCaption(modal.querySelector('#r5-svc-completed'));fleetUI().attachEditor(state,modal);modal.querySelector('.r5-save-service').setAttribute('data-fleet-submit','');
+  modal.querySelectorAll('.r5-close').forEach(function(button){button.addEventListener('click',function(){return fleetUI().requestEditorClose(state);});});
+  modal.querySelector('.r5-save-service').addEventListener('click',async function(){
+    if(state.busy)return;var ticket=state.ticket;try{fleetAssertOperation(state,ticket,'create');}catch(_){return;}
+    var ref=modal.querySelector('#r5-svc-ref').value.trim();if(!ref){fleetFeedback(state,'Service reference is required.');return;}
+    var cost=modal.querySelector('#r5-svc-cost').value,body={company_id:editContext.companyId,equipment_id:vehicleId,reference:ref,maintenance_type:modal.querySelector('#r5-svc-type').value,status:modal.querySelector('#r5-svc-status').value,planned_date:modal.querySelector('#r5-svc-planned').value||null,completed_date:modal.querySelector('#r5-svc-completed').value||null,technician:modal.querySelector('#r5-svc-tech').value||null,problem_description:modal.querySelector('#r5-svc-problem').value||null,work_performed:modal.querySelector('#r5-svc-work').value||null,cost:cost===''?null:Number(cost),evidence_reference:modal.querySelector('#r5-svc-evidence').value||null,created_by:editContext.userId};
+    try{if(body.cost!==null&&(!Number.isFinite(body.cost)||body.cost<0))throw new Error('Enter a valid nonnegative cost.');Object.assign(body,fleetServiceScheduleValues(modal,body.completed_date));fleetEditorControls(state,true);var saved=await fleetPersist(state,ticket,'equipment_maintenance_events',body,vehicleId);fleetAssertOperation(state,ticket,'create');state.saved=saved;if(await loadFleet(ticket)!==true)throw new Error('Servicing record saved; refresh is pending.');fleetAssertOperation(state,ticket,'create');await fleetUI().completeEditor(state);toast('Servicing record saved.');}
+    catch(error){if(fleetCurrent(state,ticket)){if(state.saved&&!state.pending)state.pending={id:state.id,body:body,parent:vehicleId,table:'equipment_maintenance_events'};fleetFeedback(state,(state.id?'Saved reference '+state.id+'. ':'')+(error.message||error)+' Your entries are retained.');}}
+    finally{fleetFinishOperation(state,ticket);}
+  });return modal;
 }
 
-function fleetOpenServiceRecord(vehicleId,serviceId){
-  var vehicle=(fleetVehicles||[]).find(function(v){return String(v.id)===String(vehicleId)&&String(v.company_id)===String(ccid());});
-  var service=(fleetServices||[]).find(function(s){return String(s.id)===String(serviceId)&&String(s.equipment_id)===String(vehicleId)&&String(s.company_id)===String(ccid());});
-  if(!vehicle||!service){toast('This service record is unavailable in the selected company.',false);return;}
+function fleetOpenServiceRecord(vehicleId,serviceId,prepared){
+  var company=String(ccid()),vehicle=prepared?prepared.vehicle:(fleetVehicles||[]).find(function(v){return String(v.id)===String(vehicleId)&&String(v.company_id)===company&&v.is_vehicle===true;});
+  var service=prepared?prepared.service:(fleetServices||[]).find(function(s){return String(s.id)===String(serviceId)&&String(s.equipment_id)===String(vehicleId)&&String(s.company_id)===company;});
+  if(!vehicle||!service||String(vehicle.id)!==String(vehicleId)||vehicle.is_vehicle!==true||String(vehicle.company_id)!==company||String(service.id)!==String(serviceId)||String(service.equipment_id)!==String(vehicleId)||String(service.company_id)!==company){toast('This service record is unavailable in the selected company.',false);return;}
+  var editable=isMgr(),state=fleetStartEditor('serviceRecord',serviceId,!editable,{origin:prepared?.origin}),openingTicket=state.ticket;
   document.getElementById('fleet-service-record-modal')?.remove();
   var modal=document.createElement('div');modal.id='fleet-service-record-modal';modal.className='r5-record-modal';
-  var editable=isMgr();
-  modal.innerHTML='<div class="card r5-record-dialog r5-record-form" role="dialog" aria-modal="true" aria-label="Service record"><header><div><div class="r5-kicker">Fleet servicing · '+escH(vehicle.registration_number||vehicle.ref_number||'')+'</div><h2>'+escH(service.reference||'Service record')+'</h2></div><button class="btn btn-sm r5-close" aria-label="Close"><i class="ti ti-x"></i></button></header><div class="r5-detail-grid">'+[['Type',service.maintenance_type],['Status',service.status],['Planned',service.planned_date],['Completed',service.completed_date],['Technician',service.technician],['Work required',service.problem_description],['Work performed',service.work_performed],['Release',service.release_status]].map(function(x){return '<div><span>'+escH(x[0])+'</span><strong>'+escH(x[1]||'-')+'</strong></div>';}).join('')+'</div>'+(editable?'<div class="form3row"><div class="form3group"><label class="form3label">Work performed</label><textarea id="fleet-service-work">'+escH(service.work_performed||'')+'</textarea></div><div class="form3group"><label class="form3label">Completed date</label><input id="fleet-service-completed" type="date" value="'+escH(service.completed_date||'')+'"></div></div><div class="form3row"><div class="form3group"><label class="form3label">Post-work test / evidence reference</label><input id="fleet-service-evidence" value="'+escH(service.post_work_test_reference||'')+'"></div><div class="form3group"><label class="form3label">Release authority</label><input id="fleet-service-authority" value="'+escH(service.release_authority||'')+'"></div></div>':'')+'<footer><button class="btn fleet-service-print"><i class="ti ti-printer" aria-hidden="true"></i>Preview / print saved service</button><button class="btn r5-close">Close</button>'+(editable?'<button class="btn fleet-service-complete">Complete service</button><button class="btn btn-primary fleet-service-release">Verify release</button>':'')+'</footer></div>';
+  modal.innerHTML='<div class="card r5-record-dialog r5-record-form" role="dialog" aria-modal="true" aria-label="Service record"><header><div><div class="r5-kicker">Fleet servicing · '+escH(vehicle.registration_number||vehicle.ref_number||'')+'</div><h2>'+escH(service.reference||'Service record')+'</h2></div><button class="btn btn-sm r5-close" aria-label="Close"><i class="ti ti-x"></i></button></header><div class="r5-detail-grid">'+[['Type',service.maintenance_type],['Status',service.status],['Planned',AurisFleetListWorkspace.dateText(service.planned_date)],['Completed',AurisFleetListWorkspace.dateText(service.completed_date)],['Technician',service.technician],['Work required',service.problem_description],['Work performed',service.work_performed],['Release',service.release_status]].map(function(x){return '<div><span>'+escH(x[0])+'</span><strong>'+escH(x[1]||'-')+'</strong></div>';}).join('')+'</div>'+(editable?'<div class="form3row"><div class="form3group"><label class="form3label">Work performed</label><textarea id="fleet-service-work">'+escH(service.work_performed||'')+'</textarea></div><div class="form3group"><label class="form3label">Completed date</label><input id="fleet-service-completed" type="date" value="'+escH(service.completed_date||'')+'"></div></div><div class="form3row"><div class="form3group"><label class="form3label">Post-work test / evidence reference</label><input id="fleet-service-evidence" value="'+escH(service.post_work_test_reference||'')+'"></div><div class="form3group"><label class="form3label">Release authority</label><input id="fleet-service-authority" value="'+escH(service.release_authority||'')+'"></div></div>':'')+'<footer><button class="btn fleet-service-print"><i class="ti ti-printer" aria-hidden="true"></i>Preview / print saved service</button><button class="btn r5-close">Close</button>'+(editable?'<button class="btn fleet-service-complete">Complete service</button><button class="btn btn-primary fleet-service-release">Verify release</button>':'')+'</footer></div>';
   document.body.appendChild(modal);
-  modal.querySelector('.fleet-service-print').addEventListener('click',function(){assetPrintSaved('fleet','service',service.id,vehicle.id);});
+  modal.querySelector('.fleet-service-print').addEventListener('click',function(){try{fleetUI().assertEditor(state);assetPrintSaved('fleet','service',service.id,vehicle.id);}catch(_){}});
   if(editable)fleetServiceScheduleFields(modal,service);
+  fleetDateCaption(modal.querySelector('#fleet-service-completed'));
+  fleetUI().attachEditor(state,modal);
   var auditHost=document.createElement('section');auditHost.className='fleet-service-audit';
   auditHost.innerHTML='<h3>Schedule changes</h3><p>Loading change history...</p>';
   modal.querySelector('footer')?.before(auditHost);
-  api('/fleet_service_schedule_audit?select=changed_at,reason,previous_schedule,new_schedule&maintenance_event_id=eq.'+encodeURIComponent(serviceId)+cf()+'&order=changed_at.desc&limit=20').then(function(rows){
-    if(!modal.isConnected)return;
-    auditHost.innerHTML='<h3>Schedule changes</h3>'+(rows?.length?rows.map(function(row){return '<div class="r5-detail-grid"><div><span>Changed</span><strong>'+escH(new Date(row.changed_at).toLocaleString('en-GB'))+'</strong></div><div><span>Reason</span><strong>'+escH(row.reason||'-')+'</strong></div><div><span>Previous due</span><strong>'+escH([row.previous_schedule?.next_due_date,row.previous_schedule?.next_due_meter].filter(Boolean).join(' / ')||'-')+'</strong></div><div><span>New due</span><strong>'+escH([row.new_schedule?.next_due_date,row.new_schedule?.next_due_meter].filter(Boolean).join(' / ')||'-')+'</strong></div></div>';}).join(''):'<p>No completed-service schedule overrides recorded.</p>');
-  }).catch(function(){if(modal.isConnected)auditHost.innerHTML='<h3>Schedule changes</h3><p>Change history is unavailable.</p>';});
-  modal.querySelectorAll('.r5-close').forEach(function(button){button.addEventListener('click',function(){modal.remove();});});
-  modal.addEventListener('click',function(event){if(event.target===modal)modal.remove();});
+  api('/fleet_service_schedule_audit?select=company_id,maintenance_event_id,changed_at,reason,previous_schedule,new_schedule&maintenance_event_id=eq.'+encodeURIComponent(serviceId)+'&company_id=eq.'+encodeURIComponent(state.fleetContext.companyId)+'&order=changed_at.desc&limit=20').then(function(rows){
+    fleetUI().assertEditor(state,openingTicket);if(!Array.isArray(rows)||rows.some(function(row){return String(row.company_id)!==state.fleetContext.companyId||String(row.maintenance_event_id)!==String(serviceId);}))throw new Error('Invalid service history response.');
+    auditHost.innerHTML='<h3>Schedule changes</h3>'+(rows?.length?rows.map(function(row){return '<div class="r5-detail-grid"><div><span>Changed</span><strong>'+escH(new Date(row.changed_at).toLocaleString('en-GB'))+'</strong></div><div><span>Reason</span><strong>'+escH(row.reason||'-')+'</strong></div><div><span>Previous due</span><strong>'+escH([row.previous_schedule?.next_due_date?AurisFleetListWorkspace.dateText(row.previous_schedule.next_due_date):'',row.previous_schedule?.next_due_meter].filter(function(value){return value!==null&&value!==undefined&&value!=='';}).join(' / ')||'-')+'</strong></div><div><span>New due</span><strong>'+escH([row.new_schedule?.next_due_date?AurisFleetListWorkspace.dateText(row.new_schedule.next_due_date):'',row.new_schedule?.next_due_meter].filter(function(value){return value!==null&&value!==undefined&&value!=='';}).join(' / ')||'-')+'</strong></div></div>';}).join(''):'<p>No completed-service schedule overrides recorded.</p>');
+  }).catch(function(){if(fleetCurrent(state,openingTicket))auditHost.innerHTML='<h3>Schedule changes</h3><p>Change history is unavailable.</p>';});
+  modal.querySelectorAll('.r5-close').forEach(function(button){button.addEventListener('click',function(){return fleetUI().requestEditorClose(state);});});
+  modal.addEventListener('click',function(event){if(event.target===modal)return fleetUI().requestEditorClose(state);});
   if(!editable)return;
   var editContext=AurisFleetListWorkspace.session();
   var save=async function(release){
-    try{fleetAssertEditor(editContext);}catch(error){toast(error.message,false);return;}
+    if(state.busy)return;var ticket=state.ticket;
+    try{fleetAssertOperation(state,ticket,'edit');}catch(_){return;}
+    if(state.serviceConfirmed)release=state.releaseMode;
     var work=modal.querySelector('#fleet-service-work').value.trim(),completed=modal.querySelector('#fleet-service-completed').value,evidence=modal.querySelector('#fleet-service-evidence').value.trim(),authority=modal.querySelector('#fleet-service-authority').value.trim();
     if(!work||!completed){toast('Work performed and completion date are required.',false);return;}
     if(release&&(!evidence||!authority)){toast('Release requires post-work test evidence and an authority.',false);return;}
-    var buttons=modal.querySelectorAll('.fleet-service-complete,.fleet-service-release');buttons.forEach(function(b){b.disabled=true;});
+    fleetEditorControls(state,true);
     try{
-      if(release){var open=await api('/equipment_defects?select=id&equipment_id=eq.'+encodeURIComponent(vehicleId)+'&status=in.(open,quarantined,under_repair,awaiting_verification)'+cf()+'&limit=1');if(open?.length)throw new Error('Close and verify the linked defect before releasing this vehicle.');}
-      var body={status:'completed',completed_date:completed,work_performed:work,post_work_test_reference:evidence||null,release_status:release?'released':'pending',release_authority:release?authority:null,release_date:release?new Date().toISOString().slice(0,10):null,updated_at:new Date().toISOString()};
-      Object.assign(body,fleetServiceScheduleValues(modal,completed));
-      await api('/equipment_maintenance_events?id=eq.'+encodeURIComponent(serviceId)+cf(),{m:'PATCH',p:'return=minimal',b:body});
-      if(release)await api('/tools_register?id=eq.'+encodeURIComponent(vehicleId)+cf(),{m:'PATCH',p:'return=minimal',b:{status:'active',updated_at:new Date().toISOString()}});
-      await loadFleet();modal.remove();toast(release?'Vehicle release verified and recorded.':'Service completed; authorised release remains pending.');
-    }catch(error){toast('Service update failed: '+error.message,false);}finally{buttons.forEach(function(b){b.disabled=false;});}
+      if(!state.serviceConfirmed){
+        if(release){var open=await fleetReadRows('/equipment_defects?select=id,company_id,equipment_id,status&equipment_id=eq.'+encodeURIComponent(vehicleId)+'&company_id=eq.'+encodeURIComponent(editContext.companyId)+'&order=id.asc',function(){fleetAssertOperation(state,ticket,'edit');});fleetAssertOperation(state,ticket,'edit');if(!Array.isArray(open)||open.some(function(row){return String(row.company_id)!==editContext.companyId||String(row.equipment_id)!==String(vehicleId);}))throw new Error('Defect evidence could not be confirmed.');if(open.some(function(row){return !['closed','disposed'].includes(row.status);}))throw new Error('Close and verify the linked defect before releasing this vehicle.');}
+        var body={company_id:editContext.companyId,status:'completed',completed_date:completed,work_performed:work,post_work_test_reference:evidence||null,release_status:release?'released':'pending',release_authority:release?authority:null,release_date:release?new Date().toISOString().slice(0,10):null,updated_at:new Date().toISOString()};
+        Object.assign(body,fleetServiceScheduleValues(modal,completed));state.releaseMode=release;
+        state.serviceConfirmed=await fleetPersist(state,ticket,'equipment_maintenance_events',body,vehicleId);fleetAssertOperation(state,ticket,'edit');
+      }
+      if(release&&!state.activationConfirmed){
+        var activating=state.activationPending;state.activationPending=true;
+        try{var rows=await api('/tools_register?'+(activating?'select=*&':'')+'id=eq.'+encodeURIComponent(vehicleId)+'&company_id=eq.'+encodeURIComponent(editContext.companyId)+(activating?'&limit=1':''),activating?{}:{m:'PATCH',p:'return=representation',b:{status:'active',updated_at:new Date().toISOString()}});fleetAssertOperation(state,ticket,'edit');var confirmed=fleetExact(rows,vehicleId,editContext.companyId);if(confirmed.status!=='active'||confirmed.is_vehicle!==true)throw new Error('Vehicle activation could not be confirmed.');state.activationConfirmed=true;state.activationPending=false;}
+        catch(error){if(fleetDefiniteRejection(error))state.activationPending=false;throw new Error('Service release is saved. Vehicle activation is '+(state.activationPending?'unconfirmed; use confirmation without repeating the service update. ':'not saved. ')+(error.message||error));}
+      }
+      if(await loadFleet(ticket)!==true)throw new Error('Service update is saved; the Fleet register could not refresh.');fleetAssertOperation(state,ticket,'edit');await fleetUI().completeEditor(state);toast(release?'Vehicle release verified and recorded.':'Service completed; authorised release remains pending.');
+    }catch(error){if(fleetCurrent(state,ticket))fleetFeedback(state,'Service '+(state.serviceConfirmed?'saved; follow-up pending: ':'update not confirmed: ')+(error.message||error));}finally{fleetFinishOperation(state,ticket);}
   };
-  modal.querySelector('.fleet-service-complete').addEventListener('click',function(){save(false);});
-  modal.querySelector('.fleet-service-release').addEventListener('click',function(){save(true);});
+  modal.querySelectorAll('.fleet-service-complete,.fleet-service-release').forEach(function(button){button.setAttribute('data-fleet-submit','');});
+  modal.querySelector('.fleet-service-complete').addEventListener('click',function(){return save(false);});
+  modal.querySelector('.fleet-service-release').addEventListener('click',function(){return save(true);});
 }
 
-function fleetNewVehicle(){fleetOpenVehicleForm(null);}
-function fleetEditVehicle(id){fleetOpenVehicleForm(id);}
+function fleetNewVehicle(){return fleetOpenVehicleForm(null);}
+function fleetEditVehicle(id){return fleetRecordWindow(id,'edit');}
 async function fleetEditInspection(id){
-  var viewer=document.getElementById('fleet-inspection-modal'),button=viewer?.querySelector('.fleet-inspection-edit');
+  var viewer=document.getElementById('fleet-inspection-modal'),button=viewer?.querySelector('[data-fleet-edit],.fleet-inspection-edit');
   if(button?.disabled)return;
+  var returnTo=fleetUI().snapshot();
   var request=(fleetEditInspection.request||0)+1;fleetEditInspection.request=request;
-  var current,buttonHtml=button?.innerHTML;
+  var current,ticket=fleetUI().beginIntent(),buttonHtml=button?.innerHTML;
   if(button){button.disabled=true;button.textContent='Loading inspection…';}
   function isCurrent(){return request===fleetEditInspection.request&&(!viewer||document.getElementById('fleet-inspection-modal')===viewer);}
   try{
     current=AurisFleetListWorkspace.session();fleetAssertEditor(current);
     var rows=await api('/tool_inspections?select=*&id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(current.companyId)+'&limit=1');
+    fleetUI().assertIntent(ticket);
     if(!isCurrent())return;
     fleetAssertEditor(current);
     var record=Array.isArray(rows)&&rows.length===1?rows[0]:null;
     if(!record||String(record.id)!==String(id)||String(record.company_id)!==current.companyId)throw new Error('This inspection is unavailable in the selected company.');
     if(record.inspection_type!=='periodic'||record.notes!=='Fleet monthly check'||record.signed_off)throw new Error('Only unsigned monthly vehicle checks can be edited.');
-    if(fleetMonthlyCheck(record.tool_id,record))viewer?.remove();
-  }catch(error){if(isCurrent())toast(error.message||'This inspection could not be opened for editing.',false);}
-  finally{if(button&&document.getElementById('fleet-inspection-modal')===viewer){button.disabled=false;button.innerHTML=buttonHtml;}}
+    if(fleetMonthlyCheck(record.tool_id,record,{returnTo:returnTo}))viewer?.remove();
+  }catch(error){try{fleetUI().assertIntent(ticket);if(isCurrent())toast(error.message||'This inspection could not be opened for editing.',false);}catch(_){}}
+  finally{try{fleetUI().assertIntent(ticket);if(button&&document.getElementById('fleet-inspection-modal')===viewer){button.disabled=false;button.innerHTML=buttonHtml;}}catch(_){}}
 }
-function fleetMonthlyCheck(id,record){
+function fleetMonthlyCheck(id,record,options){
   var editContext;
   try{editContext=AurisFleetListWorkspace.session();fleetAssertEditor(editContext);}catch(error){toast(error.message,false);return;}
   var v=(fleetVehicles||[]).find(function(x){return String(x.id)===String(id);});
   if(!v||v.is_vehicle!==true||String(v.company_id)!==editContext.companyId){toast('This vehicle is unavailable in the selected company.',false);return;}
   var editing=record?JSON.parse(JSON.stringify(record)):null;
   if(editing&&(String(editing.id||'')===''||String(editing.company_id)!==editContext.companyId||String(editing.tool_id)!==String(v.id)||editing.inspection_type!=='periodic'||editing.notes!=='Fleet monthly check'||editing.signed_off)){toast('This inspection cannot be edited in the selected company.',false);return;}
-  var saving=false,pendingInspection=null;
+  var saving=false,pendingInspection=null,unknownWrite=false,confirmedInspection=false;
   fleetEditInspection.request=(fleetEditInspection.request||0)+1;
-  document.getElementById('fleet-check-modal')?.remove();var modal=document.createElement('div');modal.id='fleet-check-modal';
+  var modal=document.createElement('div');modal.id='fleet-check-modal';
   var checks=TOOL_INSPECTION_CHECKLISTS.vehicle;
   var vehicleType=String(v.vehicle_type||v.category||'').toLowerCase();
   if(/plant|forklift|excavat|loader|crane/.test(vehicleType))checks=checks.concat(['Hydraulic system and leaks','Attachments and lifting controls','Emergency stop and warning devices']);
   else if(/truck|lorry|bus|van/.test(vehicleType))checks=checks.concat(['Load restraint and body condition','Mirrors and blind-spot aids']);
   if(editing){if(!Array.isArray(editing.checklist_results)||!editing.checklist_results.length){toast('The saved checklist is unavailable. Refresh the inspection before editing.',false);return;}checks=editing.checklist_results.map(function(item){return String(item.item||'');});}
+  var state=fleetStartEditor('monthly',editing&&editing.id,false,options),openingTicket=state.ticket;
+  document.getElementById('fleet-check-modal')?.remove();
   var today=new Date(),localDate=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
   modal.innerHTML='<div class="card fleet-check-dialog" role="dialog" aria-modal="true" aria-labelledby="fleet-check-title"><header class="fleet-check-header"><div><span class="fleet-check-eyebrow">Fleet monthly check</span><h2 id="fleet-check-title">'+escH(fleetLabel(v))+'</h2></div><button type="button" class="btn btn-sm fleet-check-close" aria-label="Close"><i class="ti ti-x"></i></button></header><div class="fleet-check-body"><div class="fleet-check-meta"><div class="form3group"><label class="form3label" for="fleet-check-inspector">Inspector *</label><select id="fleet-check-inspector" required aria-describedby="fleet-check-inspector-status"></select><input id="fleet-check-inspector-other" hidden placeholder="Enter inspector name" aria-label="Other inspector name"><p id="fleet-check-inspector-status" class="fleet-check-hint" role="status">Loading employees…</p></div><div class="form3group"><label class="form3label" for="fleet-check-date">Inspection date *</label><input id="fleet-check-date" type="date" required value="'+localDate+'"></div></div><div class="fleet-check-list">'+checks.map(function(c,index){return '<div class="fleet-check-row"><label for="fleet-check-result-'+index+'">'+escH(c)+'</label><select id="fleet-check-result-'+index+'" class="fleet-check-item" data-label="'+escH(c)+'" aria-label="Result for '+escH(c)+'" required><option value="">Not checked</option><option value="ok">Pass</option><option value="fail">Fail</option><option value="na">N/A - justified</option></select><input class="fleet-check-note" hidden placeholder="Reason for N/A or failure" aria-label="Note for '+escH(c)+'"></div>';}).join('')+'</div><div class="fleet-check-notes"><div class="form3group"><label class="form3label" for="fleet-check-defects">Defects found</label><textarea id="fleet-check-defects" rows="2"></textarea></div><div class="form3group"><label class="form3label" for="fleet-check-actions">Actions taken</label><textarea id="fleet-check-actions" rows="2"></textarea></div></div></div><p id="fleet-check-error" role="alert" hidden></p><footer class="fleet-check-footer"><button type="button" class="btn fleet-check-close">Cancel</button><button type="button" class="btn btn-primary fleet-check-save"><i class="ti ti-device-floppy"></i>Save monthly check</button></footer></div>';
   if(editing){
@@ -25915,29 +25873,29 @@ function fleetMonthlyCheck(id,record){
   setInspectorOptions([]);
   inspector.addEventListener('change',updateInspector);
   modal.querySelectorAll('.fleet-check-item').forEach(function(control){
-    function showReason(){var note=control.parentElement.querySelector('.fleet-check-note');note.hidden=!['fail','na'].includes(control.value);note.required=!note.hidden;}
+    function showReason(){var note=control.parentElement.querySelector('.fleet-check-note');note.hidden=!['fail','na'].includes(control.value)&&!note.value;note.required=['fail','na'].includes(control.value);}
     control.addEventListener('change',showReason);showReason();
   });
   var feedback=modal.querySelector('#fleet-check-error'),save=modal.querySelector('.fleet-check-save');
   function showError(message){feedback.textContent=message;feedback.hidden=false;}
   function updateControls(){
-    modal.querySelectorAll('input,select,textarea').forEach(function(control){control.disabled=saving||!!pendingInspection;});
-    modal.querySelectorAll('.fleet-check-close').forEach(function(button){button.disabled=saving;});
-    save.disabled=saving;save.textContent=saving?(pendingInspection?'Confirming...':'Saving...'):(pendingInspection?'Retry confirmation':(editing?'Save changes':'Save monthly check'));
+    modal.querySelectorAll('input,select,textarea').forEach(function(control){control.disabled=saving||!!pendingInspection||unknownWrite;});
+    save.disabled=saving||unknownWrite;save.textContent=saving?(pendingInspection?'Confirming...':'Saving...'):(pendingInspection?'Retry confirmation':(unknownWrite?'Save outcome unknown':editing?'Save changes':'Save monthly check'));
   }
-  function close(){if(!saving)modal.remove();}
+  function close(){return fleetUI().requestEditorClose(state);}
   updateControls();
   document.body.appendChild(modal);
+  fleetDateCaption(modal.querySelector('#fleet-check-date'));
+  fleetUI().attachEditor(state,modal,{titleId:'fleet-check-title'});
   api('/people?select=company_id,first_name,last_name&company_id=eq.'+encodeURIComponent(editContext.companyId)+'&status=eq.active&order=last_name,first_name&limit=1000').then(function(rows){
-    fleetAssertEditor(editContext);
-    if(document.getElementById('fleet-check-modal')!==modal)return;
+    fleetAssertOperation(state,openingTicket,state.operationAction);
     var count=setInspectorOptions(Array.isArray(rows)?rows:[]);
     inspectorStatus.textContent=count?'Choose an employee or Other inspector.':'No active employees found. You can use Other inspector.';
-  }).catch(function(){if(document.getElementById('fleet-check-modal')===modal)inspectorStatus.textContent='Employees could not load. You can use Other inspector.';});
+  }).catch(function(){if(fleetCurrent(state,openingTicket))inspectorStatus.textContent='Employees could not load. You can use Other inspector.';});
   modal.querySelectorAll('.fleet-check-close').forEach(function(button){button.addEventListener('click',close);});
   save.addEventListener('click',async function(){
-    if(saving)return;
-    try{fleetAssertEditor(editContext);}catch(error){showError(error.message+' Your entries are retained.');return;}
+    if(saving||unknownWrite)return;var ticket=state.ticket;
+    try{fleetAssertOperation(state,ticket,state.operationAction);}catch(error){return;}
     var body=pendingInspection&&pendingInspection.body;
     if(!body){
       var inspectorField=inspector.value==='__other__'?otherInspector:inspector,inspectorName=inspectorField.value.trim();
@@ -25950,56 +25908,78 @@ function fleetMonthlyCheck(id,record){
       if(failed&&!defects){defects=items.filter(function(item){return item.result==='fail';}).map(function(item){return item.item+' - '+item.note;}).join('; ');modal.querySelector('#fleet-check-defects').value=defects;}
       if(failed&&!actions){showError('Failed checks require corrective actions.');return;}
       var inspectionDate=modal.querySelector('#fleet-check-date').value;
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(inspectionDate||'')||Number.isNaN(new Date(inspectionDate+'T12:00:00').getTime())){showError('Select a valid inspection date.');return;}
+      var parsedDate=new Date(inspectionDate+'T12:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(inspectionDate||'')||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==inspectionDate){showError('Select a valid inspection date.');return;}
       body={company_id:editContext.companyId,tool_id:v.id,inspection_date:inspectionDate,inspection_type:'periodic',inspected_by_name:inspectorName,overall_result:failed?'fail':'pass',checklist_results:items,defects_found:defects||null,actions_taken:actions||null};
     }
-    saving=true;feedback.hidden=true;updateControls();
+    saving=true;state.busy=true;feedback.hidden=true;updateControls();
     try{
       if(!pendingInspection){
-        fleetAssertEditor(editContext);
+        fleetAssertOperation(state,ticket,state.operationAction);
         var command={p_company_id:body.company_id,p_inspection_date:body.inspection_date,p_inspector_name:body.inspected_by_name,p_checklist:body.checklist_results,p_defects:body.defects_found,p_actions:body.actions_taken};
         if(editing){command.p_id=editing.id;command.p_expected=editing;}else command.p_vehicle_id=body.tool_id;
+        unknownWrite=true;state.uncertain=true;
         var savedId=await api(editing?'/rpc/update_fleet_monthly_check':'/rpc/record_fleet_monthly_check',{m:'POST',p:'return=representation',b:command});
+        fleetAssertOperation(state,ticket,state.operationAction);
         if(editing&&savedId!==editing.id)throw new Error('The edit returned a different inspection reference. Check the inspection register before trying again.');
         if(typeof savedId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(savedId))throw new Error('The save returned no inspection reference. Check the Fleet inspection register before trying again.');
-        pendingInspection={id:savedId,body:body};
+        pendingInspection={id:savedId,body:body};state.id=savedId;unknownWrite=false;
       }
-      fleetAssertEditor(editContext);
+      fleetAssertOperation(state,ticket,state.operationAction);
       var records=await api('/tool_inspections?select=id,company_id,tool_id,inspection_date,inspection_type,inspected_by_name,overall_result,checklist_results,defects_found,actions_taken&id=eq.'+encodeURIComponent(pendingInspection.id)+'&company_id=eq.'+encodeURIComponent(body.company_id)+'&tool_id=eq.'+encodeURIComponent(body.tool_id)+'&limit=1');
-      fleetAssertEditor(editContext);
+      fleetAssertOperation(state,ticket,state.operationAction);
       var record=Array.isArray(records)&&records.length===1?records[0]:null;
       if(!record||String(record.id)!==pendingInspection.id||String(record.company_id)!==body.company_id||String(record.tool_id)!==String(body.tool_id)||record.inspection_date!==body.inspection_date||record.inspection_type!==body.inspection_type||record.inspected_by_name!==body.inspected_by_name||record.overall_result!==body.overall_result||JSON.stringify((record.checklist_results||[]).map(function(item){return [item.item,item.result,item.note||''];}))!==JSON.stringify(body.checklist_results.map(function(item){return [item.item,item.result,item.note||''];}))||(record.defects_found||null)!==body.defects_found||(record.actions_taken||null)!==body.actions_taken)throw new Error('The saved inspection could not be confirmed.');
-      modal.remove();
+      state.uncertain=false;confirmedInspection=true;
+      if(await loadFleet(ticket)!==true)throw new Error('Inspection is confirmed saved; refresh is pending.');fleetAssertOperation(state,ticket,state.operationAction);await fleetUI().completeEditor(state);
       toast(editing?'Vehicle inspection changes saved.':(body.overall_result==='fail'?'Failed check saved; vehicle restricted with linked defect and repair task.':'Monthly vehicle check saved in Fleet.'));
-      try{await loadFleet();}catch(refreshError){toast('Inspection saved. Refresh Fleet to reload the register.',false);}
     }catch(error){
+      if(!fleetCurrent(state,ticket))return;
+      if(fleetDefiniteRejection(error)&&!pendingInspection){unknownWrite=false;state.uncertain=false;}
+      else if(editing&&unknownWrite&&!pendingInspection){pendingInspection={id:editing.id,body:body};state.id=editing.id;unknownWrite=false;}
       var message=String(error.message||error);
-      if(pendingInspection)showError('The save returned an inspection reference, but confirmation is pending. Use Retry confirmation to check it without creating another inspection. '+message);
+      if(confirmedInspection)showError('Inspection confirmed saved. Register refresh is pending. Use Retry confirmation to check the same saved reference without repeating the write. '+message);
+      else if(pendingInspection)showError('The save returned an inspection reference, but confirmation is pending. Use Retry confirmation to check it without creating another inspection. '+message);
+      else if(unknownWrite)showError('The save outcome is unknown. Check the Fleet inspection register before starting a separate check. This form will not repeat the write. Your entries are retained. '+message);
       else if(/PGRST202|could not find.*(?:record|update)_fleet_monthly_check|(?:record|update)_fleet_monthly_check.*schema cache/i.test(message))showError('Vehicle inspection '+(editing?'editing':'saving')+' is unavailable in this environment. An administrator must apply the Fleet inspection database update. Your entries are retained.');
       else showError(message+' Your entries are retained.');
-    }finally{saving=false;updateControls();}
+    }finally{saving=false;if(fleetCurrent(state,ticket)){state.busy=false;updateControls();}else if(fleetUI().settleEditor?.(state,ticket)){unknownWrite=true;state.busy=false;updateControls();}}
   });
-  modal.addEventListener('click',function(event){if(event.target===modal)close();});
+  modal.addEventListener('click',function(event){if(event.target===modal)return close();});
   return modal;
 
 }
-async function fleetFuelNew(label){await showPage('esg',null);await loadESG();esgFuelNew();await esgLoadFuelAssets(null);var match=esgFuelAssets.find(function(v){return label&&[v.registration_number,v.ref_number,v.name].includes(label);});if(match){document.getElementById('ff-equipment').value=match.id;esgFuelAssetChanged(true);}}
+async function fleetFuelNew(vehicleId){
+  var context=AurisFleetListWorkspace.session();fleetMutation(context,'create','fuel');if(!fleetAllowed('esg','create'))throw new Error('Environmental creation access is required to log fuel.');
+  var selected=null;if(vehicleId){var matches=fleetVehicles.filter(function(row){return String(row.company_id)===context.companyId&&row.is_vehicle===true&&(String(row.id)===String(vehicleId)||[row.registration_number,row.ref_number,row.name].includes(vehicleId));});if(matches.length!==1)throw new Error('Choose one exact registered Fleet vehicle.');selected=matches[0].id;}
+  var request=(fleetFuelNew.request||0)+1;fleetFuelNew.request=request;var page=document.getElementById('page-esg'),route;
+  function current(){try{AurisFleetListWorkspace.assertSession(context);fleetMutation(context,'create','fuel');return request===fleetFuelNew.request&&showPage.activeRequest===route&&!!page?.classList.contains('active')&&fleetAllowed('esg','create');}catch(_){return false;}}
+  try{var opening=showPage('esg',null);route=showPage.activeRequest;var result=await opening;if(result?.cancelled||result?.ok===false||!current())return false;var ready=await esgFuelNew({equipmentId:selected,isCurrent:current});if(!current())return false;return ready!==false;}
+  catch(error){if(current())toast('Fuel entry could not open: '+(error.message||error),false);return false;}
+}
 
 function fleetOpenVehicleForm(id){
   var editContext=AurisFleetListWorkspace.session();fleetAssertEditor(editContext);
-  var x=(fleetVehicles||[]).find(function(v){return String(v.id)===String(id);})||{};
+  var x=(fleetVehicles||[]).find(function(v){return String(v.id)===String(id)&&String(v.company_id)===editContext.companyId&&v.is_vehicle===true;})||{};
+  if(id&&!x.id)throw new Error('This vehicle is unavailable in the selected company.');
+  var state=fleetStartEditor('vehicle',id);
   document.getElementById('fleet-vehicle-modal')?.remove();
   var modal=document.createElement('div');modal.id='fleet-vehicle-modal';modal.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
   modal.innerHTML='<div class="card" role="dialog" aria-modal="true" aria-label="'+(id?'Edit':'Add')+' vehicle" style="width:100%;max-width:760px;padding:20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:11px;color:var(--text2);font-weight:800;text-transform:uppercase">Fleet register</div><h2 style="margin:3px 0">'+(id?'Edit vehicle':'Add vehicle')+'</h2></div><button class="btn btn-sm fleet-vehicle-close"><i class="ti ti-x"></i></button></div><div class="form3row" style="margin-top:16px"><div class="form3group"><label class="form3label">Vehicle name</label><input id="fleet-v-name" value="'+escH(x.name||'')+'" placeholder="e.g. Site pickup 01"/></div><div class="form3group"><label class="form3label">Registration number</label><input id="fleet-v-reg" value="'+escH(x.registration_number||'')+'"/></div><div class="form3group"><label class="form3label">Make</label><input id="fleet-v-brand" value="'+escH(x.brand||'')+'"/></div></div><div class="form3row"><div class="form3group"><label class="form3label">Model</label><input id="fleet-v-model" value="'+escH(x.model||'')+'"/></div><div class="form3group"><label class="form3label">Location</label><input id="fleet-v-location" value="'+escH(x.location||'')+'"/></div><div class="form3group"><label class="form3label">Status</label><select id="fleet-v-status"><option value="active">Active</option><option value="under_maintenance">Under maintenance</option><option value="out_of_service">Out of service</option></select></div></div><div class="form3group"><label class="form3label">Notes</label><textarea id="fleet-v-notes">'+escH(x.notes||'')+'</textarea></div><div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn fleet-vehicle-close">Cancel</button><button class="btn btn-primary fleet-vehicle-save"><i class="ti ti-device-floppy"></i>Save vehicle</button></div></div>';
-  document.body.appendChild(modal);var status=modal.querySelector('#fleet-v-status');if(status)status.value=x.status||'active';
-  modal.querySelectorAll('.fleet-vehicle-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
+  document.body.appendChild(modal);var status=modal.querySelector('#fleet-v-status');if(status){if(id&&!Array.from(status.options).some(function(option){return option.value===x.status;})){var option=document.createElement('option');option.value=x.status||'';option.textContent=x.status||'Not recorded';status.appendChild(option);}status.value=id?(x.status||''):'active';}
+  fleetUI().attachEditor(state,modal);modal.querySelector('.fleet-vehicle-save').setAttribute('data-fleet-submit','');
+  modal.querySelectorAll('.fleet-vehicle-close').forEach(function(b){b.addEventListener('click',function(){return fleetUI().requestEditorClose(state);});});
   modal.querySelector('.fleet-vehicle-save')?.addEventListener('click',async function(){
-    try{fleetAssertEditor(editContext);}catch(error){toast(error.message,false);return;}
+    if(state.busy)return;var ticket=state.ticket;
+    try{fleetAssertOperation(state,ticket,state.operationAction);}catch(error){return;}
     var name=modal.querySelector('#fleet-v-name')?.value.trim(),reg=modal.querySelector('#fleet-v-reg')?.value.trim();if(!name||!reg){toast('Vehicle name and registration number are required.',false);return;}
-    var body={company_id:ccid(),category:'vehicle',is_vehicle:true,name:name,registration_number:reg,brand:modal.querySelector('#fleet-v-brand')?.value||null,model:modal.querySelector('#fleet-v-model')?.value||null,location:modal.querySelector('#fleet-v-location')?.value||null,status:modal.querySelector('#fleet-v-status')?.value||'active',inspection_frequency:'monthly',notes:modal.querySelector('#fleet-v-notes')?.value||null,updated_at:new Date().toISOString()};
-    try{if(id)await api('/tools_register?id=eq.'+encodeURIComponent(id)+'&company_id=eq.'+encodeURIComponent(editContext.companyId),{m:'PATCH',p:'return=minimal',b:body});else{body.created_by=prof?.id;await api('/tools_register',{m:'POST',p:'return=minimal',b:body});}toast(id?'Vehicle updated.':'Vehicle added to Fleet.');modal.remove();loadFleet();}catch(e){toastActionError('Save vehicle','Fleet',e);}
+    var body={company_id:editContext.companyId,name:name,registration_number:reg,brand:modal.querySelector('#fleet-v-brand')?.value||null,model:modal.querySelector('#fleet-v-model')?.value||null,location:modal.querySelector('#fleet-v-location')?.value||null,status:modal.querySelector('#fleet-v-status')?.value||null,notes:modal.querySelector('#fleet-v-notes')?.value||null,updated_at:new Date().toISOString()};
+    if(!id){body.category='vehicle';body.is_vehicle=true;body.inspection_frequency='monthly';body.created_by=editContext.userId;}
+    fleetEditorControls(state,true);
+    try{var saved=await fleetPersist(state,ticket,'tools_register',body);fleetAssertOperation(state,ticket,state.operationAction);state.saved=saved;if(await loadFleet(ticket)!==true)throw new Error('Vehicle saved; the register could not refresh. Your saved reference is retained.');fleetAssertOperation(state,ticket,state.operationAction);await fleetUI().completeEditor(state);toast(id?'Vehicle updated.':'Vehicle added to Fleet.');}
+    catch(error){if(fleetCurrent(state,ticket)){if(state.saved&&!state.pending)state.pending={id:state.id,body:body,parent:null,table:'tools_register'};fleetFeedback(state,(state.id?'Saved reference '+state.id+'. ':'')+(error.message||error)+' Your entries are retained.');}}
+    finally{fleetFinishOperation(state,ticket);}
   });
-  modal.addEventListener('click',function(ev){if(ev.target===modal)modal.remove();});
+  modal.addEventListener('click',function(ev){if(ev.target===modal)return fleetUI().requestEditorClose(state);});return modal;
 }
 
 // ===== ATEX / HAZARDOUS AREA MODULE =====
