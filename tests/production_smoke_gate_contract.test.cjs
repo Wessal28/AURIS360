@@ -69,7 +69,7 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.equal(result.status, 'passed');
   assert.equal(result.stage, 'complete');
   assert.equal(result.deployed_release_sha, releaseSha);
-  assert.equal(result.assets.length, 77);
+  assert.equal(result.assets.length, 82);
   assert.equal(result.verification_scope, 'public_deployment_smoke');
   assert.deepEqual(result.minutes_rpc, { installed: null, verified: false, result: 'database_not_verified', required_check: 'authenticated_staging_check_required' });
   assert.ok(!response.requests.some(url=>url.includes('/rest/v1/')));
@@ -85,6 +85,7 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.ok(response.requests.includes('/auris-fleet-list-workspace.js'));
   assert.ok(response.requests.includes('/auris-atex-list-workspace.js'));
   assert.ok(response.requests.includes('/auris-fire-list-workspace.js'));
+  for(const file of ['fire-review-status.js','fire-review-workspace.js','auris-fire-layout-workspace.js','auris-fire-workflow.js','fire-review-workspace.css'])assert.ok(response.requests.includes('/'+file));
   assert.ok(response.requests.includes('/auris-chemical-list-workspace.js'));
   assert.ok(response.requests.includes('/auris-legal-list-workspace.js'));
   assert.ok(response.requests.includes('/auris-ppe-list-workspace.js'));
@@ -127,6 +128,7 @@ test('real smoke failures remain blocking and retain stage-specific evidence', a
     { name: 'invalid runtime JSON', overrides: { runtimeText: 'Object.freeze({invalid});' }, stage: 'runtime', message: /invalid JSON/ },
     { name: 'old live commit', overrides: { runtime: { releaseSha: 'b6db71ef9f856392569f79b1e37afec552cd9409' } }, stage: 'release_identity', message: /Canonical production is serving/ },
     { name: 'broken critical asset', overrides: { assets: { 'incident-management-upgrade.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /incident-management-upgrade.js is missing/ },
+    { name: 'broken Fire context guard', overrides: { assets: { 'fire-review-workspace.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /fire-review-workspace.js is missing/ },
     { name: 'request failure', overrides: { networkError: true }, stage: 'shell', message: /simulated connection failure/ }
   ];
   for (const scenario of cases) await t.test(scenario.name, async (t) => {
@@ -140,7 +142,7 @@ test('real smoke failures remain blocking and retain stage-specific evidence', a
     assert.doesNotMatch(fs.readFileSync(report, 'utf8'), /do-not-retain-runtime-key/);
     if (scenario.stage === 'release_identity') assert.equal(saved.deployed_release_sha, scenario.overrides.runtime.releaseSha);
     if (scenario.stage === 'critical_assets') {
-      assert.equal(saved.checking_asset, 'incident-management-upgrade.js');
+      assert.equal(saved.checking_asset, scenario.name==='broken Fire context guard'?'fire-review-workspace.js':'incident-management-upgrade.js');
       assert.ok(saved.assets.length > 0);
     }
   });

@@ -152,6 +152,16 @@ async function main() {
   const fireRecordSource=await responseText(deployedAssetUrl(appHtml,preview,'auris-fire-records.js'),{headers:previewHeaders});
   requireMarkers(fireRecordSource,'Fire certificate records',['fireOpenRecordRequest','fireAssertEditor']);
   assetSources.set('auris-fire-records.js',fireRecordSource);
+  for(const [fileName,markers] of [
+    ['fire-review-status.js',['AurisFireStatus','renewalPending:pending','expiryDate:dateText']],
+    ['fire-review-workspace.js',['AurisFireRecordUI','assertIntent:assertIntent','restoreOrigin:restoreOrigin']],
+    ['auris-fire-layout-workspace.js',['fireLayoutAssert','fireSaveLayoutState','fireSelectLayoutPlan']],
+    ['auris-fire-workflow.js',['fireViewInspection','fireViewEquipment']],
+    ['fire-review-workspace.css',['#page-fire','fire-filter-sheet','fire-review-detail']]
+  ]){
+    const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
+    requireMarkers(source,fileName,markers);assetSources.set(fileName,source);
+  }
   for(const fileName of ['auris-atex-records.js','auris-atex-records.css']){
     const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
     requireMarkers(source,fileName,fileName.endsWith('.js')?['atexOpenRecordRequest','atexAssertEditor']:['atex-record-dialog']);
@@ -569,6 +579,10 @@ async function main() {
   const chemicalReview = await require('./verify-chemical-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','chemical-review-staging.json')});
   if(chemicalReview.status==='failed')fail(chemicalReview.error||'Chemical disposable fixture verification failed.');
   checks.push({label:'Chemical authenticated disposable workflows',accessible:true,checks:chemicalReview.checks.length,cleanup:chemicalReview.cleanup.status,limitations:chemicalReview.limitations});
+
+  const fireReview = await require('./verify-fire-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','fire-review-staging.json')});
+  if(!['passed','passed_with_limitations'].includes(fireReview.status)||fireReview.cleanup.status!=='pass')fail(fireReview.error||'Fire disposable fixture verification or exact cleanup failed.');
+  checks.push({label:'Fire authenticated disposable workflows',accessible:true,checks:fireReview.checks.length,cleanup:fireReview.cleanup.status,limitations:fireReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 

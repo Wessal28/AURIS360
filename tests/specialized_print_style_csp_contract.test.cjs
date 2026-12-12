@@ -5,6 +5,7 @@ const test = require('node:test');
 
 const root = path.resolve(__dirname, '..');
 const core = fs.readFileSync(path.join(root, 'auris-core.js'), 'utf8');
+const fireLayout = fs.readFileSync(path.join(root, 'auris-fire-layout-workspace.js'), 'utf8');
 const assets = [
   'auris-print-qr.css', 'auris-print-noise-survey.css', 'auris-print-sop-editor.css',
   'auris-print-sop-saved.css', 'auris-print-swms.css', 'auris-print-incident.css',
@@ -15,8 +16,9 @@ const assets = [
 
 test('specialised print templates contain no inline style elements', () => {
   assert.doesNotMatch(core, /<style\b/i);
+  assert.doesNotMatch(fireLayout, /<style\b/i);
   for (const asset of assets) {
-    assert.match(core, new RegExp(`href=["']/${asset.replace('.', '\\.')}`));
+    assert.match(asset==='auris-print-fire-layout.css'?fireLayout:core, new RegExp(`href=["']/${asset.replace('.', '\\.')}`));
     assert.ok(fs.statSync(path.join(root, asset)).size > 0, `${asset} is empty`);
   }
 });
