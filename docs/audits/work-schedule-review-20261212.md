@@ -23,7 +23,7 @@ Work Schedule JavaScript is loaded through its module preparation path. Cold lin
 ## Evidence and release boundary
 
 - `node --test`: 2,854 tests passed at the final full-suite checkpoint.
-- `node scripts/release-readiness.cjs`: automated checks passed, including 1,967 tests and the existing asset/security/performance checks.
+- `node scripts/release-readiness.cjs`: automated checks passed, including 1,968 tests and the existing asset/security/performance checks.
 - Additional navigation regressions cover standalone RA/PTW use before Work Schedule has loaded, canceled Back followed by retry, and preservation of unsaved editor fields.
 - `node scripts/check-work-review-preview.cjs` runs the actual frontend, delegates, module loaders and report renderers in a fresh isolated Chrome profile against fictional loopback Auth/REST. Its results and screenshots are written to `release-evidence/work-review-20261212/`.
 - The final main browser run passed 23 checks with no uncaught exceptions. Separate `--scroll-only` and `--phone-return-only` runs verified sticky actions and native tabs at all four widths, plus exact phone document-scroll restoration through Edit/Back/Close and HSE navigation. The compact scroll probe dismisses/parks the floating assistant through its normal UI preference controls to keep the tested controls unobscured.
