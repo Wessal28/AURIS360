@@ -33041,7 +33041,7 @@ async function tpLoad(){
     setM('tp-m3planned',planned);setM('tp-m3completed',completed);
     setM('tp-m3progress',progress);setM('tp-m3overdue',overdue,'#E24B4A');
     if(window.AurisTrainingPlanListWorkspace){
-      try{return window.AurisTrainingPlanListWorkspace.mount(el,tpAllData||[],{records:trainingRecords||[],canEdit:isMgr(),openRecord:function(id,current){var selected=(tpAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected)throw new Error('This training plan item is unavailable or outside your company access.');return TrainingWorkflow.viewPlan(id);},editRecord:function(id,current){var selected=(tpAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected)throw new Error('This training plan item is unavailable or outside your company access.');if(!isMgr())throw new Error('Manager access is required to edit the training plan.');return tpOpen(id);},createAttendance:function(id){return TrainingWorkflow.attendance(id);},onApplyFilters:function(){tpLoad();}});}
+      try{return window.AurisTrainingPlanListWorkspace.mount(el,tpAllData||[],{records:trainingRecords||[],canEdit:isMgr(),filters:{search:document.getElementById('tp-search')?.value||'',type:document.getElementById('tp-filter-type')?.value||'',status:document.getElementById('tp-filter-status')?.value||''},openRecord:function(id,current){var selected=(tpAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected)throw new Error('This training plan item is unavailable or outside your company access.');return TrainingWorkflow.viewPlan(id);},editRecord:function(id,current){var selected=(tpAllData||[]).find(function(row){return row&&String(row.id)===String(id)&&String(row.company_id||'')===String(current.companyId);});if(!selected)throw new Error('This training plan item is unavailable or outside your company access.');if(!isMgr())throw new Error('Manager access is required to edit the training plan.');return tpOpen(id);},createAttendance:function(id){return TrainingWorkflow.attendance(id);},onApplyFilters:function(f){[['tp-search','search'],['tp-filter-type','type'],['tp-filter-status','status']].forEach(function(x){var n=document.getElementById(x[0]);if(n)n.value=f[x[1]]||'';});tpLoad();}});}
       catch(error){el.innerHTML=registerErrorHtml('register',error.message);console.error(error);return;}
     }
     if(!tpAllData.length){
@@ -33119,7 +33119,7 @@ function tpShowForm(){
 function tpBack(){
   document.getElementById('tp-form').style.display='none';
   document.getElementById('train-view-plan').style.display='block';
-  tpLoad();
+  return tpLoad();
 }
 
 function tpNew(){if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'training','plan')){toast('You do not have access to this section',false);return;}
@@ -33359,7 +33359,7 @@ function tfShowForm(){
 function tfBack(){
   document.getElementById('tf-form').style.display='none';
   document.getElementById('train-view-followup').style.display='block';
-  tfLoad();
+  return tfLoad();
 }
 
 function tfNew(){if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'training','followup')){toast('You do not have access to this section',false);return;}

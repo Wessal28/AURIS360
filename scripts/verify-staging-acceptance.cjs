@@ -310,7 +310,7 @@ async function main() {
     "version:'1.0.0'", 'assertSession', 'dateState:dateState', 'project:project', 'mount:mount'
   ]);
   requireMarkers(assetSources.get('auris-training-plan-list-workspace.js'), 'Training plan list workspace', [
-    "version:'1.0.0'", 'assertSession', 'dateState:dateState', 'project:project', 'mount:mount'
+    "version:'1.1.0'", 'assertSession', 'dateState:dateState', 'project:project', 'mount:mount', 'referenceFor:referenceFor', 'timingFor:timingFor'
   ]);
   requireMarkers(assetSources.get('auris-toolbox-record-workspace.js'), 'Toolbox talk record workspace', [
     "version:'1.0.0'", 'explicitOnly:true', 'assertRecord', 'assertSession', 'availableActions', 'open:open', 'load:load'
@@ -557,6 +557,10 @@ async function main() {
   await completionProbe('toolbox_talks', 'QA Improvement 260910 attendance fixture', 'attendance_photo', photo, {talk_date:'2026-09-13', presenter:'Synthetic QA', topic_category:'safety_general'});
   await completionProbe('documents', 'QA Improvement 260910 matrix fixture', 'template_definition', matrix, {document_type:'risk_assessment',doc_type:'risk_assessment',category:'Company Risk Matrix',approval_status:'draft'});
   await completionProbe('risk_assessments', 'QA Improvement 260910 matrix snapshot fixture', 'risk_matrix_snapshot', matrix, {ra_type:'task',ra_type_v2:'task'});
+
+  const trainingReview = await require('./verify-training-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','training-review-staging.json')});
+  if(trainingReview.status==='failed')fail(trainingReview.error||'Training disposable fixture verification failed.');
+  checks.push({label:'Training authenticated disposable workflows',accessible:true,checks:trainingReview.checks.length,cleanup:trainingReview.cleanup.status,limitations:trainingReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 
