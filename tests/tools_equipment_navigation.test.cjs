@@ -311,47 +311,27 @@ function verifyEveryRoute(f, loading = false) {
   }
 }
 
-test('Tools shows one stable set of keyed routes as soon as the lazy shell is ready', async () => {
-  const f = fixture();
-  f.exposeToolsPage();
-  assert.equal(f.wrapper.hidden, true, 'Do not expose the six legacy routes during lazy loading');
-  assert.equal(f.tools.querySelectorAll('.auris-section-picker').length, 0);
-  const release = f.deferLoads();
-  f.load('tools-equipment-upgrade.js');
-  const ready = f.ctx.showPage('tools', null);
-  f.flush();
-  assertMenu(f);
-  assertRoute(f, routes[0], true);
-  verifyEveryRoute(f, true);
-  f.choose('Lifting Accessories');
-  assertRoute(f, routes[8]);
-  release(); await ready; f.flush();
-  assertMenu(f);
-  assertRoute(f, routes[8]);
+async function actualRoutes(h,loading=false){
+  const picker=h.get('#teu-page-select');
+  assert.deepEqual(Array.from(picker.options,o=>[o.value,o.textContent]),routes.map(([key,label])=>[key,label]));
+  for(const[key,,id]of routes){
+    await h.c.teuSwitch(key,{deferLoad:loading});h.flushFrames();assert.equal(picker.value,key);
+    const visible=h.doc.querySelectorAll('[id^="tools-view-"],[id^="teu-view-"]').filter(n=>n.getClientRects().length>0);
+    assert.deepEqual(visible.map(n=>n.id),[id]);
+  }
+  assert.equal(h.requests.some(r=>['POST','PATCH','DELETE'].includes(r.request.m)),false);
+}
+test('Tools shows one stable keyed route set inside the actual cold lazy runtime', async t => {
+  const{runtime}=require('./helpers/tools_review_runtime.cjs');let release;const gate=new Promise(resolve=>release=resolve),h=runtime({lazy:true,api:async(path,request,next)=>{await gate;return next(path,request);}});t.after(()=>h.dispose());
+  assert.equal(h.get('#teu-page-select'),null);const opening=h.enter();
+  for(let i=0;i<10&&!h.get('#teu-page-select');i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(!!h.get('#teu-page-select'),true);await actualRoutes(h,true);release();assert.equal((await opening).ok,true);assert.equal(h.get('#teu-page-select').value,'rcd-testing');
 });
 
-test('all eleven Tools routes match the selected option, breadcrumb, page and action before and after a company switch', async () => {
-  const f = fixture();
-  f.exposeToolsPage();
-  f.load('tools-equipment-upgrade.js');
-  await f.ctx.showPage('tools', null); f.flush();
-  assertMenu(f);
-  verifyEveryRoute(f);
-  const release = f.deferLoads(), switchReady = f.switchCompany();
-  f.flush();
-  assertMenu(f);
-  assertRoute(f, routes[10]);
-  verifyEveryRoute(f, true);
-  f.choose('Equipment Register');
-  release(); await switchReady; f.flush();
-  assertMenu(f);
-  assertRoute(f, routes[1]);
-  assert.match(f.get('tools-register-list').textContent, /Company B equipment/);
-  assert.deepEqual([...new Set(f.reads.map(read => read.company))], ['A', 'B']);
-  verifyEveryRoute(f);
-  await f.ctx.toolsLoadRCD(); f.flush();
-  assert.match(f.get('tools-rcd-list').textContent, /No RCDs registered yet/);
-  assertRoute(f, routes[10]);
+test('all eleven actual Tools destinations retain their selected route and page after a company switch', async t => {
+  const{runtime}=require('./helpers/tools_review_runtime.cjs'),h=runtime();t.after(()=>h.dispose());await h.enter();await actualRoutes(h);
+  h.state.companyId='company-b';await h.load();await actualRoutes(h);assert.equal(h.c.toolsAllData.length,0);
+  assert.equal(h.requests.some(r=>r.path.includes('company_id=eq.company-b')),true);
 });
 
 test('the shared dropdown sends changes to the visible picker it mirrored', () => {
@@ -369,6 +349,7 @@ test('the shared dropdown sends changes to the visible picker it mirrored', () =
 
 test('switching modules immediately disables and clears the previous options until the new source exists', async () => {
   const f = fixture();
+  f.ctx.moduleLoaderFor=()=>()=>{};
   f.get('page-dashboard').innerHTML = '<label class="auris-section-picker"><select><option value="overview">Home overview</option></select></label>';
   f.flush();
   assert.equal(f.mirror.disabled, false);
@@ -379,32 +360,16 @@ test('switching modules immediately disables and clears the previous options unt
   assert.equal(f.wrapper.hidden, true);
   assert.equal(f.mirror.disabled, true, 'No usable dropdown while the Tools source is absent');
   await opening;
-  f.load('tools-equipment-upgrade.js');
-  await f.ctx.loadTools();
+  f.tools.insertAdjacentHTML('beforeend','<label class="auris-section-picker"><select id="new-module-source"><option value="register">Equipment Register</option></select></label>');
   f.flush();
-  assertMenu(f);
+  assert.equal(f.wrapper.hidden,false);
+  assert.deepEqual(f.mirror.options.map(o=>[o.value,o.textContent]),[['register','Equipment Register']]);
   assert.equal(f.mirror.disabled, false);
 });
 
-test('a late module load cannot restore its old page or menu after a second module opens', async () => {
-  const f = fixture();
-  f.ctx.co = {};
-  f.load('auris-module-registry.js');
-  f.load('auris-module-runtime.js');
-  f.load('tools-equipment-upgrade.js');
-  const release = f.deferLoads();
-  f.ctx.moduleLoaderFor = name => name === 'tools' ? f.ctx.loadTools : () => {};
-  const opening = f.ctx.showPage('tools', null);
-  f.flush();
-  assertMenu(f);
-  f.get('page-dashboard').innerHTML = '<label class="auris-section-picker"><select><option value="overview">Home overview</option></select></label>';
-  await f.ctx.showPage('dashboard', null);
-  f.flush();
-  assert.equal(f.mirror.value, 'overview');
-  release();
-  await opening;
-  f.flush();
-  assert.equal(f.get('page-dashboard').classList.contains('active'), true);
-  assert.equal(f.tools.classList.contains('active'), false);
-  assert.equal(f.mirror.value, 'overview');
+test('a late actual Tools load cannot restore its old page after another module activates', async t => {
+  const{runtime}=require('./helpers/tools_review_runtime.cjs');let release;const gate=new Promise(resolve=>release=resolve),h=runtime({api:async(path,request,next)=>{await gate;return next(path,request);}});t.after(()=>h.dispose());
+  const get=h.c.AurisModuleRegistry.get;h.c.AurisModuleRegistry.get=key=>key==='dashboard'?{key:'dashboard',name:'Dashboard',dependencies:[]}:get(key);
+  const opening=h.enter();await new Promise(resolve=>setImmediate(resolve));h.get('#page-tools').classList.remove('active');h.get('#page-dashboard').classList.add('active');await h.c.AurisModuleRuntime.activate('dashboard',{reuseView:true});release();await opening;h.flushFrames();
+  assert.equal(h.get('#page-tools').classList.contains('active'),false);assert.equal(h.get('#page-dashboard').classList.contains('active'),true);assert.equal(h.c.AurisModuleRuntime.current(),'dashboard');assert.equal(h.activeEditor()===null,true);
 });

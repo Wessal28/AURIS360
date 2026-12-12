@@ -286,6 +286,7 @@ run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_month
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_inspection_edit.sql')], {label: 'Fleet saved inspection editing, immutable history, revision conflicts and retained repair chains'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_review_workflow.sql')], {label: 'Fleet current CAS conflicts, all-state restrictions, release evidence/time, exact incident actions, legacy-safe fuel and rollback'});
+run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'tools_equipment_review.sql')], {label: 'Tools exact issue/return, independent readiness/release, explicit checklist responses, protected history and rollback'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meeting_occurrences.sql')], {label: 'stable meeting occurrence dates, reversible cancellation, retained minutes/actions and company protection'});
 

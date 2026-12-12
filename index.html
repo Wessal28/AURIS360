@@ -50,7 +50,7 @@
 <script src="auris-application-lifecycle-persistence.js?v=20260901-13"></script>
 <script src="auris-command-centre.js?v=20260911-trigger-fix-1"></script>
 <script src="auris-view-engine.js?v=20261002-3&expanded-audit-20261209-1&work-review-20261212-1&training-review-20261212-1"></script>
-<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1&ppe-review-20261212-1&fleet-review-20261212-1"></script>
+<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1&ppe-review-20261212-1&fleet-review-20261212-1&tools-review-20261212-1"></script>
 <script src="auris-module-layout.js?v=20260831-4&legal-meetings-fix-20261020-1"></script>
 <script src="auris-workflow-service.js?v=20260903-29"></script>
 <script src="auris-approval-centre.js?v=20260901-10"></script>
@@ -63,7 +63,7 @@
 <script src="auris-permit-record-workspace.js?v=20260908-1"></script>
 <script src="auris-toolbox-list-workspace.js?v=20260908-1"></script>
 <script src="auris-toolbox-record-workspace.js?v=20260908-1"></script>
-<script src="auris-tools-list-workspace.js?v=20261005-1&developer-review-20261210-1"></script>
+<script src="auris-tools-list-workspace.js?v=20261005-1&developer-review-20261210-1&tools-review-20261212-1"></script>
 <script src="auris-risk-list-workspace.js?v=20261004-2&risk-review-20261210-1"></script>
 <script src="auris-incident-list-workspace.js?v=20260915-1&record-views-20261128-1"></script>
 <script src="auris-audit-list-workspace.js?v=20260915-1&record-views-20261128-1"></script>
@@ -112,8 +112,8 @@
 <link rel="prefetch" as="script" href="auris-ppe-core-workspace.js?v=ppe-review-20261212-1">
 <link rel="prefetch" as="script" href="auris-ppe-workflow.js?v=ppe-review-20261212-1">
 <script src="auris-ppe-records.js?v=20261002-1&ppe-review-20261212-1"></script>
-<link rel="stylesheet" href="auris-tools-records.css?v=20260920-1&developer-review-20261210-1">
-<script src="auris-tools-records.js?v=20261002-1&tools-fleet-print-20261022-1&developer-review-20261210-1"></script>
+<link rel="stylesheet" href="auris-tools-records.css?v=20260920-1&developer-review-20261210-1&tools-review-20261212-1">
+<script src="auris-tools-records.js?v=20261002-1&tools-fleet-print-20261022-1&developer-review-20261210-1&tools-review-20261212-1"></script>
 <script src="auris-emergency-records.js?v=20260920-1"></script>
 <script src="auris-chemical-records.js?v=20261014-1&action-chemical-reports-20261020-1&developer-review-20261210-1&chemical-review-20261212-1"></script>
 <link rel="prefetch" as="script" href="auris-chemical-product-save.js?v=chemical-review-20261212-1">
@@ -139,7 +139,7 @@
 <script src="auris-source-recovery.js?v=20261209-1"></script>
 <link rel="stylesheet" href="auris-startup-guard.css?v=20261210-1">
 <script src="auris-startup-guard.js?v=20261210-1"></script>
-<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-7d37db08c596"></script>
+<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-571d22b549b9"></script>
 <link rel="stylesheet" href="auris-ohealth-workflow.css?v=20261013-1">
 <link rel="stylesheet" href="auris-emergency-workflow.css?v=20261013-2">
 <script src="kpi-definition-editor.js?v=20260913-objective-atomic-1"></script>
@@ -4591,7 +4591,7 @@ Offline mode - changes will sync when connection is restored
 </div>
 </div>
 
-<div id="page-tools" class="page">
+<div id="page-tools" class="page" data-auris-breadcrumb-mode="hierarchy">
 <div class="page-header">
 <div><div class="page-title">Tools &amp; Equipment</div><div class="auris-tools-s-7299078644">Register, inspection checklists, statutory verification and vehicle checks</div></div>
 <div id="tools-header-btns" class="auris-tools-s-9c40389b4a">
@@ -4740,9 +4740,9 @@ Offline mode - changes will sync when connection is restored
 <div><div id="tools-form3title" class="auris-tools-s-30e294142f">New Equipment</div>
 <div id="tools-form3ref" class="auris-tools-s-21450346c0"></div></div>
 <div class="auris-tools-s-9c40389b4a">
-<button class="btn" data-auris-onclick="h0518"><i class="ti ti-arrow-left"></i>Back</button>
+<button class="btn" data-tools-close data-auris-onclick="h0518"><i class="ti ti-arrow-left"></i>Back</button>
 <button id="tools-del-btn" class="btn auris-tools-s-8dea1152ee" data-auris-onclick="h0519"><i class="ti ti-trash"></i>Delete</button>
-<button class="btn btn-primary" data-auris-onclick="h0520"><i class="ti ti-device-floppy"></i>Save</button>
+<button class="btn btn-primary" data-tools-submit data-auris-onclick="h0520"><i class="ti ti-device-floppy"></i>Save</button>
 </div>
 </div>
 </div>
@@ -4838,8 +4838,8 @@ Offline mode - changes will sync when connection is restored
 <div><div id="tools-insp-form3title" class="auris-tools-s-30e294142f">Equipment Inspection</div>
 <div id="tools-insp-form3sub" class="auris-tools-s-7299078644"></div></div>
 <div class="auris-tools-s-9c40389b4a">
-<button class="btn" data-auris-onclick="h0523"><i class="ti ti-arrow-left"></i>Back</button>
-<button class="btn btn-primary" data-auris-onclick="h0524"><i class="ti ti-device-floppy"></i>Save inspection</button>
+<button class="btn" data-tools-close data-auris-onclick="h0523"><i class="ti ti-arrow-left"></i>Back</button>
+<button class="btn btn-primary" data-tools-submit data-auris-onclick="h0524"><i class="ti ti-device-floppy"></i>Save inspection</button>
 </div>
 </div>
 </div>
@@ -4875,29 +4875,31 @@ Offline mode - changes will sync when connection is restored
 <!-- Overall result + defects -->
 <div class="card auris-tools-s-42a6ced8b6">
 <div class="card-title">Overall Assessment</div>
+<p id="insp-legacy-notice" role="status" hidden></p>
 <div class="form3row">
 <div class="form3group"><label class="form3label">Overall result</label>
 <select id="insp-result" class="auris-tools-s-c6fa01b3f1">
 <option value="">Result pending - complete checklist</option>
-<option class="auris-tools-s-f9faa54401" value="pass">PASS - Equipment safe to use</option>
-<option value="conditional">CONDITIONAL - Use with caution</option>
-<option class="auris-tools-s-df4f0a3612" value="fail">FAIL - Remove from service</option>
+<option class="auris-tools-s-f9faa54401" value="pass">Pass — inspection result</option>
+<option value="conditional">Conditional — inspection result</option>
+<option class="auris-tools-s-df4f0a3612" value="fail">Fail — inspection result</option>
 </select></div>
 <div class="form3group"><label class="form3label">Next inspection due</label><input type="date" id="insp-next-date"/></div>
 </div>
 <div class="form3group"><label class="form3label auris-tools-s-73cb2565d3">Defects / Issues found</label><textarea id="insp-defects" class="auris-tools-s-4d5979ac8f" placeholder="Describe any defects, damage or issues observed..."></textarea></div>
 <div class="form3group"><label class="form3label">Actions taken</label><textarea id="insp-actions" class="auris-tools-s-07bdff4587" placeholder="Corrective actions taken or planned..."></textarea></div>
+<div class="form3group"><label class="form3label" for="insp-notes">Additional notes</label><textarea id="insp-notes" placeholder="Notes do not change the saved inspection decision or authorise use."></textarea></div>
 </div>
 </div>
 
 <div id="tools-rcd-form" class="auris-tools-s-6aa34d7432">
 <div class="card auris-tools-s-0e8d4526b6">
 <div class="auris-tools-s-5e92a26fd0">
-<div><div class="auris-tools-s-30e294142f">RCD Monthly Test</div>
+<div><div id="tools-rcd-title" class="auris-tools-s-30e294142f">RCD Monthly Test</div>
 <div id="rcd-equip-ref" class="auris-tools-s-7299078644"></div></div>
 <div class="auris-tools-s-9c40389b4a">
-<button class="btn" data-auris-onclick="h0525"><i class="ti ti-arrow-left"></i>Back</button>
-<button class="btn btn-primary" data-auris-onclick="h0526"><i class="ti ti-device-floppy"></i>Save test</button>
+<button class="btn" data-tools-close data-auris-onclick="h0525"><i class="ti ti-arrow-left"></i>Back</button>
+<button class="btn btn-primary" data-tools-submit data-auris-onclick="h0526"><i class="ti ti-device-floppy"></i>Save test</button>
 </div>
 </div>
 </div>
@@ -11943,7 +11945,7 @@ I can help you:<br>
 <link rel="prefetch" href="module-report-preview.css?v=20261020-1&action-chemical-reports-1" as="style">
 <link rel="prefetch" href="action-print-reports.js?v=20260901-12&action-chemical-reports-20261020-1" as="script">
 <link rel="prefetch" href="chemical-print-reports.js?v=20260901-12&action-chemical-reports-20261020-1&chemical-review-20261212-1" as="script">
-<link rel="prefetch" href="tools-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1" as="script">
+<link rel="prefetch" href="tools-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1&tools-review-20261212-1" as="script">
 <link rel="prefetch" href="fleet-print-reports.js?v=20260901-12&tools-fleet-print-20261022-1&developer-review-20261210-1&fleet-review-20261212-1" as="script">
 <link rel="prefetch" href="auris-esg-followup.js?v=20261018-1&fleet-review-20261212-1" as="script">
 <link rel="prefetch" href="auris-esg-module.js?v=20261015-1&developer-review-20261210-1&fleet-review-20261212-1" as="script">

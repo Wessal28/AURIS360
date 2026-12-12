@@ -40,7 +40,7 @@ test('deployed sources are parsed without execution and cannot supply arbitrary 
 test('staging deployment verification fetches and checks the real lazy and static record-view assets', async () => {
   const source = fs.readFileSync('scripts/verify-staging-acceptance.cjs', 'utf8');
   const start = source.indexOf("  for (const [fileName, markers] of [\n    ['auris-navigation-trail.js'");
-  const end = source.indexOf("  for (const [fileName, marker] of [['tools-print-reports.js'", start);
+  const end = source.indexOf('  for (const [fileName, marker] of [[', start);
   assert.ok(start > 0 && end > start);
   const requests = [], assetSources = new Map([['auris-module-registry.js', registrySource], ['auris-module-extraction.js', extractionSource]]);
   const preview = new URL('https://review-preview.vercel.app/'), previewHeaders = { 'x-vercel-protection-bypass': 'fictional-preview-header' };

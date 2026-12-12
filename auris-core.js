@@ -24240,6 +24240,9 @@ async function nextCompanyRef(table, column, prefix, companyId){
 
 // ===== TOOLS & EQUIPMENT MODULE =====
 let toolsAllData=[], toolsInspectionData=[], toolsEditingId=null, toolsInspEditingId=null, toolsInspEquipId=null, toolsRcdData=[], toolsRcdTests=[], toolsLiftingData=[], toolsLastInspectionByTool={}, toolsInspectionReturnTab='inspection', toolsFormReturnTab='register', toolsCategoryLocked=false;
+var toolsCurrentSection='dashboard',toolsSourceState={},toolsReadinessInspections=[];
+var toolsEquipmentEditor=null,toolsInspectionEditor=null,toolsRcdEditor=null;
+function toolsWorkflow(){if(!window.AurisToolsWorkflow)throw new Error('Tools controls are still loading. Reopen Tools & Equipment to retry.');return window.AurisToolsWorkflow;}
 
 const TOOL_CAT_LABELS={hand_tool:'Hand tool',power_tool:'Power tool',equipment:'Equipment',vehicle:'Vehicle',lifting:'Lifting equipment',electrical:'Electrical',ppe:'PPE',other:'Other'};
 const TOOL_CAT_COLORS={hand_tool:'#185FA5',power_tool:'#854F0B',equipment:'#3B6D11',vehicle:'#185FA5',lifting:'#8B5CF6',electrical:'#EF9F27',ppe:'#1D9E75',other:'#6B7280'};
@@ -24335,17 +24338,11 @@ function toolsIsGeneralEquipment(x){
   return !!x && x.category!=='vehicle' && !x.is_vehicle && !toolsIsRCD(x);
 }
 
-function toolsInspectionState(x,today){
-  var last=toolsLastInspectionByTool[x.id];
-  var dt=last&&last.inspection_date?new Date(last.inspection_date):null;
-  var interval=toolsInspectionIntervalDays(x.inspection_frequency||'monthly');
-  if(!dt)return {last:null,days:999,due:true,soon:false,label:'Never inspected'};
-  var days=Math.floor((today-dt)/(1000*60*60*24));
-  return {last:dt,days:days,due:days>interval,soon:days>Math.max(1,interval-7)&&days<=interval,label:days+' days ago'};
-}
+function toolsInspectionState(x,today){return AurisToolsListWorkspace.inspectionFor(x,toolsReadinessInspections.length?toolsReadinessInspections:toolsLastInspectionByTool,today,AurisToolsListWorkspace.available(toolsSourceState,'inspections'));}
 
 function toolsSwitchTab(tab,btn,registerLoading){
   if(window.AurisUserAccess&&!window.AurisUserAccess.sectionAllowed(prof,'tools',tab)){var permitted=window.AurisUserAccess.firstSection(prof,'tools');if(!permitted)return false;tab=permitted.id;btn=document.getElementById(permitted.button);}
+  if(toolsCurrentSection!==tab)window.AurisToolsRecords?.sectionChanged(tab);toolsCurrentSection=tab;
 
   document.querySelectorAll('[id^="tools-tab-"]').forEach(function(t){t.classList.remove('active');});
   if(btn)btn.classList.add('active');
@@ -24353,13 +24350,13 @@ function toolsSwitchTab(tab,btn,registerLoading){
     var el=document.getElementById('tools-view-'+t);if(el)el.style.display=t===tab?'block':'none';
   });
   ['tools-form','tools-insp-form','tools-rcd-form'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
-  if(tab==='register'){if(!registerLoading)toolsLoadRegister();}
-  else if(tab==='personal')toolsLoadPersonal();
-  else if(tab==='inspection')toolsLoadInspections();
-  else if(tab==='lifting')toolsLoadLiftingAccessories();
-  else if(tab==='statutory')toolsLoadStatutory();
-  else if(tab==='vehicles')toolsLoadVehicles();
-  else if(tab==='rcd')toolsLoadRCD();
+  if(tab==='register'){return registerLoading?true:toolsLoadRegister();}
+  else if(tab==='personal')return toolsLoadPersonal();
+  else if(tab==='inspection')return toolsLoadInspections();
+  else if(tab==='lifting')return toolsLoadLiftingAccessories();
+  else if(tab==='statutory')return toolsLoadStatutory();
+  else if(tab==='vehicles')return toolsLoadVehicles();
+  else if(tab==='rcd')return toolsLoadRCD();
 }
 
 async function loadTools(){
@@ -24382,45 +24379,42 @@ async function loadTools(){
 
 var toolsReadRequests=Object.create(null);
 function toolsReadScope(){
-  return JSON.stringify([prof?.id,activeRole(),ccid(),cf(),_authSessionGeneration]);
+  return JSON.stringify([prof?.id,activeRole(),ccid(),cf(),_authSessionGeneration,window.AurisToolsListWorkspace?.session().permissions]);
 }
 function toolsBeginRead(section){
-  var request={scope:toolsReadScope()};
+  var request={scope:toolsReadScope(),ticket:window.AurisToolsRecords?.captureRead()};
   toolsReadRequests[section]=request;
-  return function(){return toolsReadRequests[section]===request&&toolsReadScope()===request.scope;};
+  return function(){try{if(request.ticket)window.AurisToolsRecords.assertScope(request.ticket);return toolsReadRequests[section]===request&&toolsReadScope()===request.scope;}catch(_){return false;}};
 }
+async function toolsReadRows(path,current){var company=String(ccid()),rows=await toolsWorkflow().readAll(path,function(){if(!current())throw Error('This equipment section changed.');});if(rows.some(function(row){return !row?.id||String(row.company_id)!==company;}))throw Error('Equipment source did not match this company.');return rows;}
+function toolsSourceError(host,current,label,error,retry){if(!current())return false;host.innerHTML='<div class="card"><p role="alert">'+escH(label)+': '+escH(error.message||error)+'</p><button type="button" class="btn" data-tools-load-retry>Retry this section</button></div>';host.querySelector('[data-tools-load-retry]')?.addEventListener('click',function(){if(current())return retry();});return false;}
+function toolsLabelTable(host){host?.querySelectorAll('table').forEach(function(table){var headings=Array.from(table.querySelectorAll('thead th')).map(function(node){return node.textContent.trim();});table.querySelectorAll('tr').forEach(function(row){Array.from(row.children).forEach(function(cell,index){var label=headings[index]||'';if(!label)return;cell.dataset.toolsLabel=label;cell.dataset.toolsField=/^(ref|reference)$/i.test(label)?'reference':/result/i.test(label)?'result':/next|due/i.test(label)?'next_due':/date|last|test/i.test(label)?'date':/actions?/i.test(label)?'actions':label.toLowerCase().replace(/\W+/g,'_');});});});}
 
 // -- REGISTER ----------------------------------------------------------------
 async function toolsLoadRegister(){
-  var el=document.getElementById('tools-register-list');
-  if(!el)return;
-  if(toolsReadRequests.register?.scope!==toolsReadScope()){
-    toolsAllData=[];
-    toolsLastInspectionByTool={};
-  }
-  var current=toolsBeginRead('register');
-  el.innerHTML='<div class="loading-msg">Loading...</div>';
+  var host=document.getElementById('tools-register-list');if(!host)return false;var current=toolsBeginRead('register'),company=String(ccid()),W=toolsWorkflow();
+  function valid(){if(!current())throw new Error('This equipment section changed.');}
+  toolsSourceState.equipment={loaded:false,loading:true};toolsSourceState.inspections={loaded:false,loading:true};host.innerHTML='<div class="loading-msg">Loading equipment…</div>';
+  async function source(name,path,optional){try{var rows=await W.readAll(path,valid);if(rows.some(function(row){return !row?.id||String(row.company_id)!==company;}))throw new Error('Equipment source did not match this company.');return {rows:rows,state:{loaded:true,error:false,denied:false,limited:false}};}catch(error){valid();return {rows:optional?null:[],state:{loaded:false,error:true,denied:Number(error.status)===403,limited:false,message:error.message}};}}
   try{
-    var res=await Promise.all([
-      api('/tools_register?select=*'+cf()+'&order=category,name'),
-      api('/tool_inspections?select=tool_id,inspection_date,overall_result&status=eq.active'+cf()+'&order=inspection_date.desc&limit=800'),
-      api('/work_schedule_links?select=record_id,work_order_id&link_type=eq.equipment'+cf()+'&limit=5000').catch(function(){return null;}),
-      api('/work_schedule?select=id,ref_number,status'+cf()+'&limit=5000').catch(function(){return null;})
-    ]);
-    if(!current())return;
-    var workById=new Map((res[3]||[]).map(function(work){return [String(work.id),work];}));
-    var allocated=new Map();(res[2]||[]).forEach(function(link){var work=workById.get(String(link.work_order_id));if(work&&!['completed','cancelled'].includes(String(work.status||'')))allocated.set(String(link.record_id),work.ref_number||'Work order');});
-    toolsAllData=(res[0]||[]).filter(toolsIsGeneralEquipment).map(function(tool){return Object.assign({},tool,{work_order_ref:allocated.get(String(tool.id))||'',availability_unknown:res[2]===null||res[3]===null});});
-    toolsLastInspectionByTool={};
-    (res[1]||[]).forEach(function(x){if(x.tool_id&&!toolsLastInspectionByTool[x.tool_id])toolsLastInspectionByTool[x.tool_id]=x;});
-    var today=new Date(); var soon=new Date(); soon.setDate(soon.getDate()+30);
-    var setM=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
-    setM('tools-m3active',toolsAllData.filter(x=>x.status==='active').length);
-    setM('tools-m3oos',toolsAllData.filter(x=>x.status==='out_of_service').length);
-    setM('tools-m3stat',toolsAllData.filter(x=>x.requires_statutory&&x.next_statutory_date&&new Date(x.next_statutory_date)<=soon).length);
-    setM('tools-m3due',toolsAllData.filter(function(x){return (x.status||'active')==='active'&&toolsInspectionState(x,today).due;}).length);
-    toolsFilterRegister();
-  }catch(e){if(current()){el.innerHTML=registerErrorHtml('Tools & Equipment register',e.message);console.error(e);}}
+    var scope='&company_id=eq.'+encodeURIComponent(company),results=await Promise.all([
+      source('equipment','/tools_register?select=*'+scope+'&order=category.asc,name.asc,id.asc'),
+      source('inspections','/tool_inspections?select=*'+scope+'&order=inspection_date.desc,created_at.desc,id.asc'),
+      source('workLinks','/work_schedule_links?select=id,company_id,record_id,work_order_id&link_type=eq.equipment'+scope+'&order=id.asc',true),
+      source('work','/work_schedule?select=id,company_id,ref_number,status'+scope+'&order=id.asc',true)
+    ]);valid();toolsSourceState.equipment=results[0].state;toolsSourceState.inspections=results[1].state;
+    if(!results[0].state.loaded)throw new Error(results[0].state.message||'Equipment register is unavailable.');
+    var workById=new Map((results[3].rows||[]).map(function(work){return [String(work.id),work];})),allocated=new Map();
+    (results[2].rows||[]).forEach(function(link){var work=workById.get(String(link.work_order_id));if(work&&!['completed','cancelled'].includes(String(work.status||'')))allocated.set(String(link.record_id),work.ref_number||'Work order');});
+    toolsAllData=results[0].rows.filter(toolsIsGeneralEquipment).map(function(row){return Object.assign({},row,{work_order_ref:allocated.get(String(row.id))||'',availability_unknown:!results[2].state.loaded||!results[3].state.loaded});});
+    var ids=new Set(toolsAllData.map(function(row){return String(row.id);}));toolsReadinessInspections=results[1].rows.filter(function(row){return ids.has(String(row.tool_id));});toolsLastInspectionByTool={};
+    toolsReadinessInspections.forEach(function(row){if(row.status!=='archived'&&!row.archived_at&&!toolsLastInspectionByTool[row.tool_id])toolsLastInspectionByTool[row.tool_id]=row;});
+    var set=function(id,value){var node=document.getElementById(id);if(node)node.textContent=value;},today=new Date(),soon=new Date();soon.setDate(soon.getDate()+30);
+    set('tools-m3active',toolsAllData.filter(function(row){return row.status==='active';}).length);set('tools-m3oos',toolsAllData.filter(function(row){return row.status==='out_of_service';}).length);
+    set('tools-m3stat',toolsAllData.filter(function(row){var date=AurisToolsListWorkspace.dateState(row.next_statutory_date,today);return row.requires_statutory&&!date.missing&&date.days<=30;}).length);
+    set('tools-m3due',results[1].state.loaded?toolsAllData.filter(function(row){return row.status==='active'&&toolsInspectionState(row,today).due;}).length:'Unavailable');
+    toolsFilterRegister();return true;
+  }catch(error){if(current()){toolsSourceState.equipment={loaded:false,error:true,denied:Number(error.status)===403};toolsAllData=[];toolsReadinessInspections=[];toolsLastInspectionByTool={};host.innerHTML='<div class="card"><p role="alert">'+escH(error.message||error)+'</p><button type="button" class="btn" data-tools-register-retry>Retry equipment register</button></div>';host.querySelector('[data-tools-register-retry]')?.addEventListener('click',function(){return toolsLoadRegister();});}return false;}
 }
 
 function toolsFilterRegister(){
@@ -24430,7 +24424,7 @@ function toolsFilterRegister(){
     try{
       return window.AurisToolsListWorkspace.mount(el,toolsAllData||[],{
         filters:{search:document.getElementById('tools-search')?.value||'',category:document.getElementById('tools-filter-cat')?.value||'',status:document.getElementById('tools-filter-status')?.value||'',inspection:document.getElementById('tools-filter-inspection')?.value||''},
-        inspections:toolsLastInspectionByTool||{},
+        inspections:toolsReadinessInspections||[],sourceState:window.teuSourceState?.()||toolsSourceState,people:people||[],readiness:Object.fromEntries((toolsAllData||[]).map(function(row){return [String(row.id),window.teuReadinessSummary?.(row.id)||{available:false,label:'Readiness unavailable',reason:'Load current equipment evidence.'}];})),
         recordHref:toolsRecordHref,
         canEdit:isMgr(),
         onApplyFilters:function(value){[['tools-search','search'],['tools-filter-cat','category'],['tools-filter-status','status'],['tools-filter-inspection','inspection']].forEach(function(pair){var control=document.getElementById(pair[0]);if(control)control.value=value[pair[1]]||'';});toolsFilterRegister();},
@@ -24507,71 +24501,12 @@ function toolsFilterRegister(){
 async function toolsOpenEquipmentDetail(id){
   return toolsRecordWindow(id,'view');
 }
-async function toolsOpenEquipmentDetailLegacy(id){
-  var x=toolsAllData.find(function(r){return String(r.id)===String(id);});if(!x)return;
-  try{
-    var inspections=await api('/tool_inspections?tool_id=eq.'+encodeURIComponent(id)+'&status=eq.active&select=*&order=inspection_date.desc&limit=100')||[];
-    document.getElementById('tools-equipment-detail-modal')?.remove();
-    var modal=document.createElement('div');modal.id='tools-equipment-detail-modal';modal.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
-    var rows=inspections.map(function(r){return '<tr><td>'+escH(r.inspection_date?new Date(r.inspection_date).toLocaleDateString('en-GB'):'-')+'</td><td>'+escH(String(r.inspection_type||'periodic').replace(/_/g,' '))+'</td><td>'+escH(r.inspected_by_name||'-')+'</td><td>'+escH(r.overall_result||'-')+'</td><td><button class="btn btn-sm tools-detail-inspection" data-id="'+r.id+'"><i class="ti ti-eye"></i></button></td></tr>';}).join('');
-    modal.innerHTML='<div class="card" role="dialog" aria-modal="true" aria-label="Equipment details" style="width:100%;max-width:900px;max-height:90vh;overflow:auto;padding:18px"><div class="tool-print-area"><div style="display:flex;justify-content:space-between;gap:12px"><div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;font-weight:800">Equipment record</div><h2 style="margin:4px 0">'+escH(x.name||'Equipment')+'</h2><div style="font-family:monospace;color:var(--text2)">'+escH(x.ref_number||'')+'</div></div><button class="btn btn-sm tools-detail-close"><i class="ti ti-x"></i></button></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0">'+toolsInspectionDetailMetric('Category',TOOL_CAT_LABELS[x.category]||x.category)+toolsInspectionDetailMetric('Serial / model',[x.serial_number,x.model].filter(Boolean).join(' / ')||'-')+toolsInspectionDetailMetric('Location',x.location||'-')+toolsInspectionDetailMetric('Status',String(x.status||'active').replace(/_/g,' '))+'</div><h3>Inspection history</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Type</th><th>Inspector</th><th>Result</th><th>View</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">No inspections recorded.</td></tr>')+'</tbody></table></div></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn tools-detail-print"><i class="ti ti-printer"></i>Print this equipment</button><button class="btn btn-primary tools-detail-close">Close</button></div></div>';
-    document.body.appendChild(modal);
-    modal.querySelectorAll('.tools-detail-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
-    modal.querySelector('.tools-detail-print')?.addEventListener('click',function(){assetPrintSaved('tools','record',x.id);});
-    modal.querySelectorAll('.tools-detail-inspection').forEach(function(b){b.addEventListener('click',function(){toolsViewInspection(b.dataset.id);});});
-    modal.addEventListener('click',function(ev){if(ev.target===modal)modal.remove();});
-  }catch(e){toastActionError('Open equipment details','Tools & Equipment',e);}
-}
+async function toolsOpenEquipmentDetailLegacy(id){return toolsRecordWindow(id,'view');}
 
 // -- ADD / EDIT FORM ----------------------------------------------------------
-function toolsNew(){
-  toolsRecordEditContext=null;
-  toolsFormReturnTab='register';toolsCategoryLocked=false;
-  toolsEditingId=null;
-  document.getElementById('tools-form3title').textContent='New Equipment';
-  document.getElementById('tools-form3ref').textContent='';
-  document.getElementById('tools-del-btn').style.display='none';
-  document.getElementById('teq-ref-display').textContent='AUTO';
-  ['teq-name','teq-brand','teq-model','teq-serial','teq-location','teq-notes','teq-reg','teq-stat-type','teq-stat-body'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  ['teq-purchase-date','teq-insurance','teq-roadworthy','teq-stat-last','teq-stat-next'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  var cat=document.getElementById('teq-cat');if(cat){cat.value='hand_tool';cat.disabled=false;cat.removeAttribute('aria-describedby');}
-  var st=document.getElementById('teq-status');if(st)st.value='active';
-  var fr=document.getElementById('teq-freq');if(fr)fr.value='weekly';
-  var as=document.getElementById('teq-assigned');if(as){as.innerHTML='<option value="">General use</option>';(people||[]).forEach(function(p){var o=document.createElement('option');o.value=p.id;o.textContent=p.last_name+', '+p.first_name+(p.job_title?' - '+p.job_title:'');as.appendChild(o);});}
-  var stc=document.getElementById('teq-statutory');if(stc)stc.checked=false;
-  document.getElementById('teq-statutory-fields').style.display='none';
-  document.getElementById('teq-vehicle-section').style.display='none';
-  toolsShowForm();
-}
+function toolsNew(options){return toolsWorkflow().newEquipment(options);}
 
-function toolsEdit(id){
-  if(!isMgr()){toast('Manager access is required to edit equipment.',false);return;}
-  if(!toolsOpeningLinkedRecord)return toolsRecordWindow(id,'edit');
-  var x=[].concat(toolsAllData||[],toolsRcdData||[],toolsLiftingData||[]).find(function(r){return String(r.id)===String(id);});
-  if(!x)return;
-  if(toolsIsRCD(x)){toolsOpenRCDAssetForm(x);return;}
-  toolsEditingId=id;
-  document.getElementById('tools-form3title').textContent='Edit Equipment';
-  document.getElementById('tools-form3ref').textContent=x.ref_number||'';
-  document.getElementById('tools-del-btn').style.display=isMgr()?'inline-flex':'none';
-  document.getElementById('teq-ref-display').textContent=x.ref_number||'AUTO';
-  var flds={'teq-name':'name','teq-brand':'brand','teq-model':'model','teq-serial':'serial_number','teq-location':'location','teq-notes':'notes','teq-reg':'registration_number','teq-stat-type':'statutory_type','teq-stat-body':'statutory_body'};
-  Object.entries(flds).forEach(function(e){var el=document.getElementById(e[0]);if(el)el.value=x[e[1]]||'';});
-  ['teq-purchase-date','teq-stat-last','teq-stat-next'].forEach(function(id){
-    var key={'teq-purchase-date':'purchase_date','teq-stat-last':'last_statutory_date','teq-stat-next':'next_statutory_date'}[id];
-    var el=document.getElementById(id);if(el)el.value=x[key]||'';
-  });
-  toolsFormReturnTab=x.category==='lifting'?'lifting':toolsIsRCD(x)?'rcd':'register';toolsCategoryLocked=x.category==='lifting';
-  var cat=document.getElementById('teq-cat');if(cat){cat.value=x.category||'hand_tool';cat.disabled=toolsCategoryLocked;}
-  var st=document.getElementById('teq-status');if(st)st.value=x.status||'active';
-  var fr=document.getElementById('teq-freq');if(fr)fr.value=x.inspection_frequency||'weekly';
-  var as=document.getElementById('teq-assigned');
-  if(as){as.innerHTML='<option value="">General use</option>';(people||[]).forEach(function(p){var o=document.createElement('option');o.value=p.id;o.textContent=p.last_name+', '+p.first_name+(p.job_title?' - '+p.job_title:'');as.appendChild(o);});as.value=x.assigned_to||'';}
-  var stc=document.getElementById('teq-statutory');if(stc)stc.checked=!!x.requires_statutory;
-  document.getElementById('teq-statutory-fields').style.display=x.requires_statutory?'block':'none';
-  document.getElementById('teq-vehicle-section').style.display=x.category==='vehicle'?'block':'none';
-  toolsShowForm();
-}
+function toolsEdit(id,options){return toolsWorkflow().editEquipment(id,options);}
 
 function toolsCatChange(){
   var cat=document.getElementById('teq-cat')?.value;
@@ -24589,86 +24524,15 @@ function toolsStatutoryChange(){
   document.getElementById('teq-statutory-fields').style.display=checked?'block':'none';
 }
 
-function toolsShowForm(){
-  ['tools-view-register','tools-view-personal','tools-view-inspection','tools-view-lifting','tools-view-statutory','tools-view-vehicles','tools-view-rcd'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
-  document.getElementById('tools-insp-form').style.display='none';
-  var rcdForm=document.getElementById('tools-rcd-form');if(rcdForm)rcdForm.style.display='none';
-  document.getElementById('tools-form').style.display='block';
-}
+function toolsShowForm(){return toolsWorkflow().showEquipment();}
 
-function toolsFormBack(){
-  toolsRecordEditContext=null;
-  document.getElementById('tools-form').style.display='none';
-  var returnTab=toolsFormReturnTab||'register';
-  if(typeof teuSwitch==='function'&&document.getElementById('teu-page-select')){teuSwitch(returnTab);return;}
-  var view=document.getElementById('tools-view-'+returnTab);if(view)view.style.display='block';
-  document.querySelectorAll('[id^="tools-tab-"]').forEach(function(t){t.classList.remove('active');});
-  var tab=document.getElementById('tools-tab-'+returnTab);if(tab)tab.classList.add('active');
-  if(returnTab==='lifting')toolsLoadLiftingAccessories();else if(returnTab==='rcd')toolsLoadRCD();else toolsLoadRegister();
-}
+function toolsFormBack(){return toolsWorkflow().equipmentBack();}
 
-async function toolsSaveEquipment(){
-  if(!isMgr()){toast('Manager access is required to save equipment.',false);return;}
-  if(toolsRecordEditContext){try{AurisToolsListWorkspace.assertSession(toolsRecordEditContext);}catch(error){toast(error.message,false);return;}}
-  var name=document.getElementById('teq-name')?.value?.trim();
-  if(!name){toast('Please enter a name',false);return;}
-  var g=function(id){var el=document.getElementById(id);return el?el.value||null:null;};
-  var cat=toolsCategoryLocked?'lifting':(g('teq-cat')||'hand_tool');
-  var personId=g('teq-assigned');
-  var personName='';
-  if(personId){var p=(people||[]).find(function(x){return x.id===personId;});personName=p?(p.last_name+', '+p.first_name):'';}
-  var body={
-    company_id:ccid(),category:cat,name:name,
-    brand:g('teq-brand'),model:g('teq-model'),serial_number:g('teq-serial'),
-    location:g('teq-location'),assigned_to:personId||null,assigned_to_name:personName||null,
-    status:g('teq-status')||'active',inspection_frequency:g('teq-freq')||'weekly',
-    purchase_date:g('teq-purchase-date'),
-    is_vehicle:cat==='vehicle',registration_number:g('teq-reg'),
-    requires_statutory:document.getElementById('teq-statutory')?.checked||false,
-    statutory_type:g('teq-stat-type'),last_statutory_date:g('teq-stat-last'),
-    next_statutory_date:g('teq-stat-next'),statutory_body:g('teq-stat-body'),
-    notes:g('teq-notes'),updated_at:new Date().toISOString()
-  };
-  try{
-    if(toolsEditingId){
-      await api('/tools_register?id=eq.'+toolsEditingId,{m:'PATCH',p:'return=minimal',b:body});
-      toast('Equipment updated!');
-    }else{
-      // Generate ref number via Supabase function
-      body.created_by=prof?.id;
-      var res=await api('/tools_register',{m:'POST',p:'return=representation',b:body});
-      if(res?.[0]?.id){
-        // Update with generated ref
-        try{
-          var refRes=await api('/rpc/generate_tool_ref',{m:'POST',b:{cat:cat}});
-          if(refRes){await api('/tools_register?id=eq.'+res[0].id,{m:'PATCH',p:'return=minimal',b:{ref_number:refRes}});}
-        }catch(ex){console.warn('Ref gen failed',ex);}
-        toast('Equipment added! Ref: '+(refRes||res[0].ref_number||''));
-      }
-    }
-    toolsFormBack();
-  }catch(e){toastActionError('Save equipment','Tools & Equipment',e);console.error(e);}
-}
+async function toolsSaveEquipment(){return toolsWorkflow().saveEquipment();}
 
-async function toolsDelete(){
-  if(!toolsEditingId)return;
-  try{var rows=await api('/tools_register?id=eq.'+toolsEditingId+'&select=status,notes');var current=rows?.[0]||{};var status=String(current.status||'active').toLowerCase();if(status!=='out_of_service'||!ohIsArchivedText(current.notes)){if(!(await appConfirmAction({title:'Take equipment out of service?',message:'Take this equipment out of service instead of deleting it?',detail:'Equipment history should remain available for inspection, assignment and maintenance traceability.',confirmText:'Out of service',cancelText:'Back',variant:'danger'})))return;await api('/tools_register?id=eq.'+toolsEditingId,{m:'PATCH',p:'return=minimal',b:{status:'out_of_service',notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()}});toast('Equipment marked out of service. It remains available for inspection and defect history.');toolsFormBack();return;}var linked=await toolsLinkedDeleteRecords(toolsEditingId);if(linked.length){toolsShowLinkedDeleteProtection(linked);return;}if(!(await appConfirmDelete('equipment','This equipment is already out of service/archived. Permanent deletion should be used only for duplicate/test records.')))return;await api('/tools_register?id=eq.'+toolsEditingId,{m:'DELETE'});toast('Deleted!');toolsFormBack();}
-  catch(e){if(toolsHandleLinkedDeleteError(e))return;toastActionError('Delete equipment','Tools & Equipment',e);}
-}
+async function toolsDelete(){return toolsWorkflow().deleteEquipment(toolsEditingId,true);}
 
-async function toolsLinkedDeleteRecords(id){
-  var linked=[];
-  var checks=[
-    ['equipment_defects','equipment_id','defect record'],
-    ['equipment_maintenance_events','equipment_id','maintenance record'],
-    ['equipment_movements','equipment_id','movement record']
-  ];
-  for(var i=0;i<checks.length;i++){
-    try{var rows=await api('/'+checks[i][0]+'?select=id&'+checks[i][1]+'=eq.'+encodeURIComponent(id)+'&limit=1');if(rows&&rows.length)linked.push(checks[i][2]);}
-    catch(e){console.warn('Equipment link check unavailable for '+checks[i][0],e);}
-  }
-  return linked;
-}
+async function toolsLinkedDeleteRecords(id,guard){return toolsWorkflow().linkedDeleteRecords(id,guard);}
 
 function toolsShowLinkedDeleteProtection(linked){
   var labels=(linked||[]).join(', ');
@@ -24686,16 +24550,7 @@ function toolsHandleLinkedDeleteError(error){
   return true;
 }
 
-async function toolsDeleteFromList(id){
-  try{
-    var current=toolsAllData.find(x=>x.id===id)||{};var status=String(current.status||'active').toLowerCase();if(status!=='out_of_service'||!ohIsArchivedText(current.notes)){if(!(await appConfirmAction({title:'Take equipment out of service?',message:'Take this equipment out of service instead of deleting it?',detail:'Equipment history should remain available for inspection, assignment and maintenance traceability.',confirmText:'Out of service',cancelText:'Back',variant:'danger'})))return;await api('/tools_register?id=eq.'+id,{m:'PATCH',p:'return=minimal',b:{status:'out_of_service',notes:ohArchivedText(current.notes),updated_at:new Date().toISOString()}});toast('Equipment marked out of service. It remains available for inspection and defect history.');toolsLoadRegister();return;}
-    var linked=await toolsLinkedDeleteRecords(id);if(linked.length){toolsShowLinkedDeleteProtection(linked);return;}
-    if(!(await appConfirmDelete('equipment','This equipment is already out of service/archived. Permanent deletion should be used only for duplicate/test records.')))return;
-    await api('/tools_register?id=eq.'+id,{m:'DELETE'});
-    toolsAllData=toolsAllData.filter(x=>x.id!==id);
-    toast('Deleted!');toolsFilterRegister();
-  }catch(e){if(toolsHandleLinkedDeleteError(e))return;toastActionError('Delete equipment','Tools & Equipment',e);}
-}
+async function toolsDeleteFromList(id){return toolsWorkflow().deleteEquipment(id,false);}
 
 // -- PERSONAL TOOLS -----------------------------------------------------------
 async function toolsLoadPersonal(){
@@ -24717,24 +24572,24 @@ async function toolsLoadPersonal(){
   try{
     var q='/tools_register?select=*'+cf()+'&order=assigned_to_name,name';
     if(personFilter)q+='&assigned_to=eq.'+personFilter;
-    else q+='&assigned_to=not.is.null';
-    var d=await api(q);
+    
+    var d=await toolsReadRows(q,current);
     if(!current())return;
-    var assigned=d||[];
+    var assigned=d.filter(function(row){return row.is_vehicle!==true&&(row.assigned_to||row.assigned_to_name);});
     if(!assigned.length){
       if(el)el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">No personal tool assignments found.<br><br>'+(isMgr()?'<button class="btn btn-primary" data-auris-generated-onclick="g0224"><i class="ti ti-plus"></i>Add equipment and assign to a person</button>':'')+'</div>';
-      return;
+      return true;
     }
     // Group by person
     var byPerson={};
-    assigned.forEach(function(x){var k=x.assigned_to_name||'Unknown';if(!byPerson[k])byPerson[k]=[];byPerson[k].push(x);});
+    assigned.forEach(function(x){var k=String(x.assigned_to||'text:'+x.assigned_to_name);if(!byPerson[k])byPerson[k]=[];byPerson[k].push(x);});
     var html='';
     Object.entries(byPerson).forEach(function(e){
-      var person=e[0],tools=e[1];
+      var tools=e[1],custody=AurisToolsListWorkspace.custody(tools[0],{people:tenantPeople(),peopleLoaded:false}),person=custody.label;
       html+='<div class="card" style="margin:0 0 12px 0">';
       html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'
         +'<div style="display:flex;align-items:center;gap:10px">'
-        +'<div style="width:40px;height:40px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">'+person.charAt(0)+'</div>'
+        +'<div style="width:40px;height:40px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">'+escH(person.charAt(0))+'</div>'
         +'<div><div style="font-weight:700;font-size:14px">'+escH(person)+'</div>'
         +'<div style="font-size:11px;color:var(--text2)">'+tools.length+' tool'+(tools.length!==1?'s':'')+' assigned - pre-use checks and item-specific periodic inspections</div>'
         +'</div></div>'
@@ -24755,15 +24610,15 @@ async function toolsLoadPersonal(){
           +'<td style="padding:7px 12px;font-family:monospace;font-weight:700;color:var(--green)">'+escH(t.ref_number||'-')+'</td>'
           +'<td style="padding:7px 12px;font-weight:600">'+escH(t.name||'-')+'</td>'
           +'<td style="padding:7px 12px">'+escH(TOOL_CAT_LABELS[t.category]||t.category)+'</td>'
-          +'<td style="padding:7px 12px;text-transform:capitalize">'+escH(t.inspection_frequency||'weekly')+'</td>'
+          +'<td style="padding:7px 12px;text-transform:capitalize">'+escH(t.inspection_frequency||'Not recorded')+'</td>'
           +'<td style="padding:7px 12px;color:'+(checkState.due?'var(--red)':'var(--text2)')+'">'+escH(checkState.due?'Due - '+checkState.label:checkState.label)+'</td>'
-          +'<td style="padding:7px 12px"><span style="background:'+(t.status==='active'?'#EAF3DE':'#FCEBEB')+';color:'+(t.status==='active'?'#3B6D11':'#A32D2D')+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700">'+escH(t.status||'active')+'</span></td>'
+          +'<td style="padding:7px 12px"><span style="background:'+(t.status==='active'?'#EAF3DE':'#FCEBEB')+';color:'+(t.status==='active'?'#3B6D11':'#A32D2D')+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700">'+escH(t.status||'Not recorded')+'</span></td>'
           +'</tr>';
       });
       html+='</tbody></table></div>';
     });
-    el.innerHTML=html;
-  }catch(err){if(current())el.innerHTML=registerErrorHtml('register',err.message);}
+    el.innerHTML=html;toolsLabelTable(el);return true;
+  }catch(err){return toolsSourceError(el,current,'Personal custody',err,toolsLoadPersonal);}
 }
 
 function toolsStartPersonalCheck(personName){
@@ -24783,11 +24638,11 @@ async function toolsLoadInspections(){
   var current=toolsBeginRead('inspection');
   el.innerHTML='<div class="loading-msg">Loading...</div>';
   try{
-    var rows=await api('/tool_inspections?select=*,tools_register(name,ref_number,category)'+cf()+'&order=inspection_date.desc&limit=100');
+    var rows=await toolsReadRows('/tool_inspections?select=*,tools_register(name,ref_number,category,company_id,is_vehicle)'+cf()+'&order=inspection_date.desc,created_at.desc,id.desc',current);
     if(!current())return;
-    toolsInspectionData=rows||[];
-    toolsRenderInspections();
-  }catch(e){if(current())el.innerHTML=registerErrorHtml('register',e.message);}
+    if(rows.some(function(row){return !row.tools_register||String(row.tools_register.company_id)!==String(ccid());}))throw Error('Equipment inspection ownership could not be confirmed.');toolsInspectionData=rows.filter(function(row){return row.tools_register.is_vehicle!==true&&row.tools_register.category!=='vehicle';});
+    toolsRenderInspections();return true;
+  }catch(e){return toolsSourceError(el,current,'Equipment inspections',e,toolsLoadInspections);}
 }
 
 function toolsRenderInspections(){
@@ -24815,10 +24670,10 @@ function toolsRenderInspections(){
       +'</tr></thead><tbody>';
     d.forEach(function(x,i){
       var bg=i%2===0?'#fff':'#f9fafb';
-      var dt=x.inspection_date?new Date(x.inspection_date).toLocaleDateString('en-GB'):'-';
+      var dt=AurisToolsListWorkspace.dateText(x.inspection_date);
       var res=x.overall_result;
       var resCfg={pass:['#EAF3DE','#3B6D11','Pass'],conditional:['#FEF9EC','#854F0B','Conditional'],fail:['#FCEBEB','#A32D2D','Fail']};
-      var rc=resCfg[res]||resCfg.pass;
+      var rc=resCfg[res]||['#f3f4f6','#374151',AurisToolsListWorkspace.resultLabel(res)];
       h+='<tr style="border-bottom:1px solid #f0f0f0;background:'+bg+'">'
         +'<td style="padding:8px 12px;font-weight:600">'+dt+'</td>'
         +'<td style="padding:8px 10px">'+escH(x.tools_register?.name||'-')+'</td>'
@@ -24832,7 +24687,7 @@ function toolsRenderInspections(){
         +'</tr>';
     });
     h+='</tbody></table></div>';
-  el.innerHTML=h;
+  el.innerHTML=h;toolsLabelTable(el);
   el.querySelectorAll('.tools-inspection-view').forEach(function(btn){btn.addEventListener('click',function(){toolsViewInspection(btn.dataset.id);});});
   el.querySelectorAll('.tools-inspection-archive').forEach(function(btn){btn.addEventListener('click',function(){toolsArchiveInspection(btn.dataset.id);});});
   el.querySelectorAll('.tools-inspection-delete').forEach(function(btn){btn.addEventListener('click',function(){toolsDeleteInspectionPermanently(btn.dataset.id);});});
@@ -24846,34 +24701,9 @@ function toolsCanPermanentlyDeleteInspection(){
   return ['sephs_admin','admin','company_admin'].indexOf(activeRole())!==-1;
 }
 
-async function toolsArchiveInspection(id){
-  if(!id||!toolsCanArchiveInspection()){toast('You do not have permission to archive inspection records.',false);return;}
-  var reason=await appPrompt({title:'Archive equipment inspection',message:'Why is this inspection being archived?',placeholder:'e.g. Duplicate or test record',multiline:true,confirmText:'Continue'});
-  if(!String(reason||'').trim())return;
-  var ok=await appConfirmAction({title:'Archive inspection record',message:'Remove this inspection from the active register?',detail:'The inspection will remain available under Archived records with the reason and date retained for audit history.',confirmText:'Archive inspection',cancelText:'Keep record'});
-  if(!ok)return;
-  try{
-    var updated=await api('/tool_inspections?id=eq.'+encodeURIComponent(id)+cf(),{m:'PATCH',p:'return=representation',b:{status:'archived',archived_at:new Date().toISOString(),archived_by:prof?.id||null,archived_by_name:prof?.full_name||prof?.name||prof?.email||null,archive_reason:String(reason).trim(),updated_at:new Date().toISOString()}});
-    if(!Array.isArray(updated)||!updated.length)throw new Error('Record not found or permission denied');
-    document.getElementById('tools-inspection-detail-modal')?.remove();
-    toast('Inspection archived. It remains available under Archived records.');
-    await toolsLoadInspections();
-  }catch(e){toast(actionErrorMessage('Archive inspection','Tools & Equipment',e),false);}
-}
+async function toolsArchiveInspection(id){return toolsWorkflow().archiveInspection(id);}
 
-async function toolsDeleteInspectionPermanently(id){
-  if(!id||!toolsCanPermanentlyDeleteInspection()){toast('Only a company or software administrator can permanently delete archived inspections.',false);return;}
-  var record=(toolsInspectionData||[]).find(function(x){return String(x.id)===String(id);});
-  if(!record||String(record.status||'active')!=='archived'){toast('Archive the inspection before permanently deleting it.',false);return;}
-  if(!(await appConfirmDelete('archived equipment inspection','This is intended only for duplicate or test records. The inspection and its audit evidence will be permanently removed.')))return;
-  try{
-    var deleted=await api('/tool_inspections?id=eq.'+encodeURIComponent(id)+'&status=eq.archived'+cf(),{m:'DELETE',p:'return=representation'});
-    if(!Array.isArray(deleted)||!deleted.length)throw new Error('Record not found or permission denied');
-    document.getElementById('tools-inspection-detail-modal')?.remove();
-    toast('Archived inspection permanently deleted.');
-    await toolsLoadInspections();
-  }catch(e){toast(actionErrorMessage('Delete archived inspection','Tools & Equipment',e),false);}
-}
+async function toolsDeleteInspectionPermanently(id){return toolsWorkflow().deleteInspection(id);}
 
 async function toolsLoadLiftingAccessories(){
   var el=document.getElementById('tools-lifting-list');
@@ -24882,8 +24712,8 @@ async function toolsLoadLiftingAccessories(){
   el.innerHTML='<div class="loading-msg">Loading lifting accessories...</div>';
   try{
     var res=await Promise.all([
-      api('/tools_register?category=eq.lifting'+cf()+'&order=name&select=*'),
-      api('/tool_inspections?select=*&status=eq.active'+cf()+'&order=inspection_date.desc&limit=500')
+      toolsReadRows('/tools_register?category=eq.lifting'+cf()+'&order=name.asc,id.asc&select=*',current),
+      toolsReadRows('/tool_inspections?select=*&status=eq.active'+cf()+'&order=inspection_date.desc,created_at.desc,id.desc',current)
     ]);
     if(!current())return;
     toolsLiftingData=res[0]||[];
@@ -24897,23 +24727,24 @@ async function toolsLoadLiftingAccessories(){
         +'<div style="font-size:12px;margin-bottom:14px">Add slings, shackles, chain blocks, lifting beams, hooks or other lifting accessories, then inspect them here.</div>'
         +(isMgr()?'<button class="btn btn-primary" data-auris-generated-onclick="g0230"><i class="ti ti-plus"></i>Add lifting accessory</button>':'')
         +'</div>';
-      return;
+      return true;
     }
     var today=new Date();today.setHours(0,0,0,0);
-    var soon=new Date(today);soon.setDate(soon.getDate()+14);
-    var total=toolsLiftingData.length, due=0, failed=0, ok=0;
+    var total=toolsLiftingData.length,due=0,overdueCount=0,missingDue=0,failed=0,ok=0;
     toolsLiftingData.forEach(function(x){
       var last=lastByTool[x.id];
       var result=last?.overall_result||'not_inspected';
       if(result==='fail')failed++;
       else if(result==='pass')ok++;
-      var next=last?.next_inspection_date?new Date(last.next_inspection_date):null;
-      if(!next||next<=soon)due++;
+      var date=AurisToolsListWorkspace.dateState(last?.next_inspection_date,today);
+      if(date.missing)missingDue++;else if(date.days<0)overdueCount++;else if(date.days<=14)due++;
     });
     var h='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px">'
       +toolsMiniMetric('Accessories',total,'#8B5CF6')
-      +toolsMiniMetric('Passed',ok,'#1D9E75')
-      +toolsMiniMetric('Due soon',due,'#EF9F27')
+      +toolsMiniMetric('Last inspection passed',ok,'#1D9E75')
+      +toolsMiniMetric('Overdue',overdueCount,'#C2410C')
+      +toolsMiniMetric('Due within 14 days',due,'#EF9F27')
+      +toolsMiniMetric('Due date not recorded',missingDue,'#6B7280')
       +toolsMiniMetric('Failed',failed,'#E24B4A')
       +'</div>';
     h+='<div class="table-scroll"><table class="data-table" style="min-width:1120px">'
@@ -24930,10 +24761,9 @@ async function toolsLoadLiftingAccessories(){
       +'</tr></thead><tbody>';
     toolsLiftingData.forEach(function(x,i){
       var last=lastByTool[x.id];
-      var next=last?.next_inspection_date?new Date(last.next_inspection_date):null;
-      var lastDt=last?.inspection_date?new Date(last.inspection_date):null;
-      var overdue=!next||next<today;
-      var dueSoon=next&&next>=today&&next<=soon;
+      var next=AurisToolsListWorkspace.dateState(last?.next_inspection_date,today),lastDt=AurisToolsListWorkspace.dateState(last?.inspection_date,today);
+      var overdue=!next.missing&&next.days<0;
+      var dueSoon=!next.missing&&next.days>=0&&next.days<=14;
       var result=last?.overall_result||'not_inspected';
       var cfg={pass:['#EAF3DE','#3B6D11','Pass'],conditional:['#FEF9EC','#854F0B','Conditional'],fail:['#FCEBEB','#A32D2D','Fail'],not_inspected:['#f3f4f6','#6B7280','No inspection']};
       var rc=cfg[result]||cfg.not_inspected;
@@ -24943,25 +24773,25 @@ async function toolsLoadLiftingAccessories(){
         +'<td style="padding:10px 12px">'+escH(x.model||x.statutory_type||'--')+'</td>'
         +'<td style="padding:10px 12px">'+escH(x.serial_number||'--')+'</td>'
         +'<td style="padding:10px 12px">'+escH(x.location||'--')+'</td>'
-        +'<td style="padding:10px 12px">'+(lastDt?lastDt.toLocaleDateString('en-GB'):'Never')+'</td>'
-        +'<td style="padding:10px 12px;'+(overdue?'color:#C2410C;font-weight:800':dueSoon?'color:#854F0B;font-weight:800':'')+'">'+(next?next.toLocaleDateString('en-GB'):'Due now')+(overdue?' overdue':dueSoon?' due soon':'')+'</td>'
+        +'<td style="padding:10px 12px">'+escH(lastDt.missing?'Not recorded':lastDt.text)+'</td>'
+        +'<td style="padding:10px 12px;'+(overdue?'color:#C2410C;font-weight:800':dueSoon?'color:#854F0B;font-weight:800':'')+'">'+escH(next.text)+(overdue?' overdue':dueSoon?' due within 14 days':'')+'</td>'
         +'<td style="padding:10px 12px;text-align:center"><span style="background:'+rc[0]+';color:'+rc[1]+';padding:3px 10px;border-radius:99px;font-size:11px;font-weight:800">'+rc[2]+'</span></td>'
         +'<td style="padding:10px 12px;text-align:right;white-space:nowrap">'+(isMgr()?'<button class="btn btn-sm btn-primary" data-id="'+x.id+'" data-auris-generated-onclick="g0231"><i class="ti ti-clipboard-check"></i>Inspect</button> ':'')+'<button class="btn btn-sm" data-id="'+x.id+'" data-auris-generated-onclick="g0232"><i class="ti ti-edit"></i></button></td>'
         +'</tr>';
     });
     h+='</tbody></table></div>';
-    el.innerHTML=h;
+    el.innerHTML=h;toolsLabelTable(el);return true;
   }catch(e){
-    if(current())el.innerHTML=registerErrorHtml('register',e.message);
+    return toolsSourceError(el,current,'Lifting accessories',e,toolsLoadLiftingAccessories);
   }
 }
 
 function toolsMiniMetric(label,value,color){
-  return '<div class="card" style="padding:12px 14px;border-left:4px solid '+color+'"><div style="font-size:10px;color:var(--text2);font-weight:800;text-transform:uppercase;margin-bottom:2px">'+escH(label)+'</div><div style="font-size:24px;font-weight:900;color:'+color+'">'+escH(value)+'</div></div>';
+  return '<div class="card" data-tools-metric="'+String(label).toLowerCase().replace(/\W+/g,'_')+'" style="padding:12px 14px;border-left:4px solid '+color+'"><div style="font-size:10px;color:var(--text2);font-weight:800;text-transform:uppercase;margin-bottom:2px">'+escH(label)+'</div><div data-tools-metric-value style="font-size:24px;font-weight:900;color:'+color+'">'+escH(value==null?'Unavailable':String(value))+'</div></div>';
 }
 
 function toolsNewLiftingAccessory(){
-  toolsNew();
+  toolsNew({section:'lifting'});
   toolsFormReturnTab='lifting';toolsCategoryLocked=true;
   var cat=document.getElementById('teq-cat');if(cat){cat.value='lifting';cat.disabled=true;cat.setAttribute('aria-describedby','tools-form3title');toolsCatChange();}
   var freq=document.getElementById('teq-freq');if(freq)freq.value='monthly';
@@ -24969,205 +24799,28 @@ function toolsNewLiftingAccessory(){
   var model=document.getElementById('teq-model');if(model&&!model.value)model.placeholder='SWL / WLL, size or model';
   var stat=document.getElementById('teq-statutory');if(stat){stat.checked=true;toolsStatutoryChange();}
   var statType=document.getElementById('teq-stat-type');if(statType&&!statType.value)statType.value='Lifting accessory thorough examination';
+  if(toolsEquipmentEditor){var state=toolsEquipmentEditor;document.getElementById('tools-form').querySelectorAll('input,select,textarea').forEach(function(node){state.inputs[node.id]=node.value;});window.AurisToolsRecords.markEditorClean(state);}
 }
 
 async function toolsStartLiftingInspection(toolId){
-  await toolsStartInspection(toolId,'lifting');
-  var type=document.getElementById('insp-type');if(type)type.value='lifting_accessory';
+  return toolsStartInspection(toolId,'lifting',{inspectionType:'lifting_accessory'});
 }
 
 async function toolsNewInspection(){
-  // Show equipment picker first
-  var id=await appPrompt({title:'Start inspection',message:'Enter equipment Ref No. or name to inspect.',placeholder:'Ref No. or equipment name'});
-  if(!id)return;
-  var found=toolsAllData.find(function(x){return (x.ref_number||'').toLowerCase()===id.toLowerCase()||(x.name||'').toLowerCase().includes(id.toLowerCase());});
-  if(!found){toast('Equipment not found. Please check the register.',false);return;}
-  toolsStartInspection(found.id);
+  return toolsWorkflow().newInspection();
 }
 
-async function toolsStartInspection(toolId,returnTab){
-  var inspectionContext=AurisToolsListWorkspace.session();
-  var activeToolsTab=window.AurisToolsReportState?.().tab||document.querySelector('#page-tools [id^="tools-tab-"].active')?.id?.replace('tools-tab-','');
-  toolsInspectionReturnTab=returnTab||(activeToolsTab==='register'?'register':'inspection');
-  var owned=function(x){return String(x.id)===String(toolId)&&String(x.company_id)===inspectionContext.companyId;};
-  var tool=toolsAllData.find(owned)||toolsLiftingData.find(owned);
-  if(!tool&&toolId){try{var d=await api('/tools_register?id=eq.'+encodeURIComponent(toolId)+'&company_id=eq.'+encodeURIComponent(inspectionContext.companyId)+'&select=*');AurisToolsListWorkspace.assertSession(inspectionContext);tool=(d||[]).find(owned);}catch(e){toast('Equipment is unavailable in the selected company.',false);return false;}}
-  AurisToolsListWorkspace.assertSession(inspectionContext);
-  if(!tool){toast('Equipment not found',false);return false;}
-  toolsInspEquipId=toolId;
-  toolsInspEditingId=null;
-  [['insp-type','periodic'],['insp-result',''],['insp-defects',''],['insp-actions','']].forEach(function(pair){var el=document.getElementById(pair[0]);if(el)el.value=pair[1];});
-  // Set header info
-  document.getElementById('insp-equip-name').textContent=tool.name||'-';
-  document.getElementById('insp-equip-ref').textContent=tool.ref_number||'';
-  document.getElementById('tools-insp-form3title').textContent='Inspection - '+escH(tool.name||'');
-  document.getElementById('tools-insp-form3sub').textContent=(tool.ref_number||'')+(tool.location?' - '+tool.location:'');
-  // Set date to today
-  var dt=document.getElementById('insp-date');if(dt)dt.value=new Date().toISOString().slice(0,10);
-  // Inspector dropdown
-  var insp=document.getElementById('insp-inspector');
-  if(insp){insp.innerHTML='<option value="">Select inspector...</option>';tenantPeople().forEach(function(p){var o=document.createElement('option');o.value=p.id;o.textContent=p.last_name+', '+p.first_name;insp.appendChild(o);});}
-  // Set next inspection based on frequency
-  var nextDate=new Date();
-  var freqDays={daily:1,weekly:7,monthly:30,quarterly:90,six_monthly:183,annual:365};
-  var days=freqDays[tool.inspection_frequency]||7;
-  nextDate.setDate(nextDate.getDate()+days);
-  var nd=document.getElementById('insp-next-date');if(nd)nd.value=nextDate.toISOString().slice(0,10);
-  // Load checklist
-  await toolsLoadChecklist(tool.category,tool);
-  AurisToolsListWorkspace.assertSession(inspectionContext);
-  // Show form
-  ['tools-view-register','tools-view-personal','tools-view-inspection','tools-view-lifting','tools-view-statutory','tools-view-vehicles','tools-view-rcd'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
-  document.getElementById('tools-form').style.display='none';
-  document.getElementById('tools-insp-form').style.display='block';
-  return true;
-}
+async function toolsStartInspection(toolId,returnTab,options){return toolsWorkflow().startInspection(toolId,returnTab,options);}
 
-async function toolsEditInspection(id){
-  if(!isMgr()){toast('Manager access is required to edit an inspection.',false);return;}
-  try{
-    var rows=await api('/tool_inspections?id=eq.'+encodeURIComponent(id)+'&select=*'+cf()+'&limit=1'),record=rows?.[0];
-    if(!record||String(record.company_id)!==String(ccid()))throw new Error('Inspection not found in the selected company.');
-    if(record.status==='archived')throw new Error('Archived inspections cannot be edited.');
-    if(!await toolsStartInspection(record.tool_id,'inspection'))return;
-    toolsInspEditingId=record.id;
-    document.getElementById('tools-insp-form3title').textContent='Edit inspection';
-    if(record.inspected_by&&!Array.from(document.getElementById('insp-inspector').options).some(function(option){return option.value===record.inspected_by;})){var inspector=document.createElement('option');inspector.value=record.inspected_by;inspector.textContent=record.inspected_by_name||'Recorded inspector';document.getElementById('insp-inspector').appendChild(inspector);}
-    [['insp-date',record.inspection_date],['insp-type',record.inspection_type],['insp-inspector',record.inspected_by],['insp-result',record.overall_result],['insp-defects',record.defects_found],['insp-actions',record.actions_taken],['insp-next-date',record.next_inspection_date]].forEach(function(pair){var el=document.getElementById(pair[0]);if(el)el.value=pair[1]||'';});
-    var checks=Array.isArray(record.checklist_results)?record.checklist_results:[];
-    if(checks.length){
-      var body=document.getElementById('insp-checklist-body');body.replaceChildren();
-      checks.forEach(function(check,index){
-        var tr=document.createElement('tr');tr.innerHTML='<td style="padding:8px 16px;font-size:12px">'+escH(check.item||('Check '+(index+1)))+'</td>'+['ok','fail','na'].map(function(result){return '<td style="padding:6px;text-align:center"><input type="radio" name="chk'+index+'" value="'+result+'" id="ci-'+result+'-'+index+'" data-auris-generated-onchange="g0233"'+(check.result===result?' checked':'')+'></td>';}).join('')+'<td style="padding:4px 12px"><input type="text" class="insp-note-'+index+'" placeholder="Notes..." value="'+escH(check.note||'')+'"></td>';body.appendChild(tr);
-      });
-      toolsInspScore();document.getElementById('insp-result').value=record.overall_result||'';
-    }
-  }catch(error){toast(error.message||'Inspection could not be opened for editing.',false);}
-}
+async function toolsEditInspection(id,options){return toolsWorkflow().editInspection(id,options);}
 
-async function toolsLoadChecklist(category,tool){
-  var tbody=document.getElementById('insp-checklist-body');
-  if(!tbody)return;
-  try{
-    var checklistKey=toolsChecklistKey(tool,category);
-    var items=(checklistKey&&TOOL_INSPECTION_CHECKLISTS[checklistKey])
-      ? TOOL_INSPECTION_CHECKLISTS[checklistKey].map(function(x){return {check_item:x};})
-      : [];
-    if(!items||!items.length){
-      try{
-        items=await api('/tool_checklist_templates?category=eq.'+encodeURIComponent(category||'other')+'&order=sort_order');
-      }catch(ex){
-        console.warn('Tool checklist template unavailable:',ex.message);
-        items=[];
-      }
-    }
-    if(!items||!items.length){
-      var fallback=TOOL_INSPECTION_CHECKLISTS[category]||TOOL_INSPECTION_CHECKLISTS.default;
-      items=fallback.map(function(x){return {check_item:x};});
-    }
-    tbody.innerHTML='';
-    items.forEach(function(item,i){
-      var tr=document.createElement('tr');
-      tr.style.cssText='border-bottom:1px solid #f5f5f5';
-      tr.innerHTML='<td style="padding:8px 16px;font-size:12px">'+escH(item.check_item||item.item||'')+'</td>'
-        +'<td style="padding:6px;text-align:center"><input type="radio" name="chk'+i+'" value="ok" id="ci-ok-'+i+'" data-auris-generated-onchange="g0233" style="width:16px;height:16px;accent-color:#1D9E75"></td>'
-        +'<td style="padding:6px;text-align:center"><input type="radio" name="chk'+i+'" value="fail" id="ci-fail-'+i+'" data-auris-generated-onchange="g0233" style="width:16px;height:16px;accent-color:#E24B4A"></td>'
-        +'<td style="padding:6px;text-align:center"><input type="radio" name="chk'+i+'" value="na" id="ci-na-'+i+'" data-auris-generated-onchange="g0233" style="width:16px;height:16px;accent-color:#6B7280"></td>'
-        +'<td style="padding:4px 12px"><input type="text" class="insp-note-'+i+'" placeholder="Notes..." style="width:100%;padding:4px 8px;border:1px solid var(--border);border-radius:6px;font-size:11px"/></td>';
-      tbody.appendChild(tr);
-    });
-    toolsInspScore();
-  }catch(e){console.error(e);}
-}
+async function toolsLoadChecklist(category,tool,options){return toolsWorkflow().loadChecklist(category,tool,options);}
 
-function toolsInspScore(){
-  var rows=document.querySelectorAll('#insp-checklist-body tr');
-  var ok=0,fail=0,na=0;
-  rows.forEach(function(tr,i){
-    var okR=document.getElementById('ci-ok-'+i);
-    var failR=document.getElementById('ci-fail-'+i);
-    var naR=document.getElementById('ci-na-'+i);
-    if(okR?.checked)ok++;
-    else if(failR?.checked)fail++;
-    else if(naR?.checked)na++;
-  });
-  var el=document.getElementById('insp-score-display');
-  if(el)el.textContent=ok+' OK - '+fail+' Fail - '+na+' N/A - '+(rows.length-ok-fail-na)+' Not checked';
-  // Auto-set result
-  var res=document.getElementById('insp-result');
-  if(res&&fail>0)res.value='fail';
-  else if(res)res.value=rows.length&&ok+na===rows.length?'pass':'';
-}
+function toolsInspScore(){return toolsWorkflow().scoreInspection();}
 
-function toolsInspFormBack(){
-  var target=toolsInspectionReturnTab||'inspection';
-  if(typeof teuSwitch==='function'&&document.getElementById('teu-page-select')){teuSwitch(target);return;}
-  document.getElementById('tools-insp-form').style.display='none';
-  ['tools-view-register','tools-view-personal','tools-view-inspection','tools-view-lifting','tools-view-statutory','tools-view-vehicles','tools-view-rcd'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
-  var view=document.getElementById('tools-view-'+target)||document.getElementById('tools-view-inspection');
-  if(view)view.style.display='block';
-  document.querySelectorAll('[id^="tools-tab-"]').forEach(function(t){t.classList.remove('active');});
-  var tab=document.getElementById('tools-tab-'+target)||document.getElementById('tools-tab-inspection');if(tab)tab.classList.add('active');
-  if(target==='lifting')toolsLoadLiftingAccessories();
-  else toolsLoadInspections();
-}
+function toolsInspFormBack(){return toolsWorkflow().inspectionBack();}
 
-async function toolsSaveInspection(){
-  var date=document.getElementById('insp-date')?.value;
-  if(!date){toast('Please set inspection date',false);return;}
-  var inspId=document.getElementById('insp-inspector')?.value;
-  var inspName='';
-  if(inspId){var p=tenantPeople().find(x=>x.id===inspId);inspName=p?(p.last_name+', '+p.first_name):'';}
-  // Collect checklist
-  var rows=document.querySelectorAll('#insp-checklist-body tr');
-  var results=[];
-  rows.forEach(function(tr,i){
-    var item=tr.querySelector('td')?.textContent||'';
-    var ok=document.getElementById('ci-ok-'+i)?.checked;
-    var fail=document.getElementById('ci-fail-'+i)?.checked;
-    var note=tr.querySelector('input[type="text"]')?.value||'';
-    results.push({item:item,result:ok?'ok':fail?'fail':document.getElementById('ci-na-'+i)?.checked?'na':'',note:note});
-  });
-  if(results.some(function(item){return !item.result;})){toast('Answer every checklist item before saving the inspection.',false);return false;}
-  var failedItems=results.filter(function(item){return item.result==='fail';});
-  var defectsField=document.getElementById('insp-defects');
-  if(failedItems.length&&defectsField&&!defectsField.value.trim())defectsField.value=failedItems.map(function(item){return item.item+(item.note?' - '+item.note:'');}).join('; ');
-  var selectedResult=document.getElementById('insp-result')?.value;
-  if(!selectedResult){toast('Confirm the overall inspection result.',false);return false;}
-  if(failedItems.length&&selectedResult!=='fail'){toast('A failed checklist item requires an overall FAIL result.',false);return false;}
-  if(selectedResult==='fail'&&!defectsField?.value.trim()){toast('Describe the failed items before saving.',false);return false;}
-  var body={
-    company_id:ccid(),tool_id:toolsInspEquipId,
-    inspection_type:document.getElementById('insp-type')?.value||'periodic',
-    inspection_date:date,inspected_by:inspId||null,inspected_by_name:inspName||null,
-    overall_result:selectedResult,
-    checklist_results:results,
-    defects_found:document.getElementById('insp-defects')?.value||null,
-    actions_taken:document.getElementById('insp-actions')?.value||null,
-    next_inspection_date:document.getElementById('insp-next-date')?.value||null,
-    ...(toolsInspEditingId?{}:{created_by:prof?.id})
-  };
-  try{
-    await api(toolsInspEditingId?'/tool_inspections?id=eq.'+encodeURIComponent(toolsInspEditingId):'/tool_inspections',{m:toolsInspEditingId?'PATCH':'POST',p:'return=minimal',b:body});
-    // If fail, add to MAP. A follow-up failure must never misreport the inspection save.
-    if(!toolsInspEditingId&&body.overall_result==='fail'&&body.defects_found){
-      var tool=toolsAllData.find(x=>x.id===toolsInspEquipId);
-      try{
-        await api('/action_tracker',{m:'POST',p:'return=minimal',b:{
-          company_id:ccid(),source_module:'inspection',source_id:toolsInspEquipId,
-          source_ref:(tool?.ref_number||'Equipment')+' - Failed inspection',
-          description:'Equipment failed inspection: '+body.defects_found,
-          responsible:inspName||null,priority:'high',status:'open',created_by:prof?.id
-        }});
-        toast('Inspection saved - FAIL recorded and action added to MAP.');
-      }catch(actionError){console.error(actionError);toast('Inspection saved. The MAP follow-up could not be created and needs attention.',false);}
-    }else{
-      toast('Inspection saved!');
-    }
-    if(typeof window.teuAfterInspectionSave!=='function')toolsInspFormBack();
-    return true;
-  }catch(e){toastActionError('Save equipment inspection','Tools & Equipment',e);console.error(e);return false;}
-}
+async function toolsSaveInspection(){return toolsWorkflow().saveInspection();}
 
 // -- STATUTORY VERIFICATION ---------------------------------------------------
 async function toolsLoadRCD(){
@@ -25176,9 +24829,9 @@ async function toolsLoadRCD(){
   var current=toolsBeginRead('rcd');
   el.innerHTML='<div class="loading-msg">Loading...</div>';
   try{
-    var tools=await api('/tools_register?category=eq.electrical'+cf()+'&order=name&select=*');
+    var tools=await toolsReadRows('/tools_register?category=eq.electrical'+cf()+'&order=name.asc,id.asc&select=*',current);
     if(!current())return;
-    var tests=await api('/tool_inspections?inspection_type=in.(rcd_monthly,periodic)&status=eq.active'+cf()+'&order=inspection_date.desc&limit=300&select=*');
+    var tests=await toolsReadRows('/tool_inspections?inspection_type=in.(rcd_monthly,periodic)&status=eq.active'+cf()+'&order=inspection_date.desc,created_at.desc,id.desc&select=*',current);
     if(!current())return;
     toolsRcdData=(tools||[]).filter(toolsIsRCD);
     toolsRcdTests=tests||[];
@@ -25190,7 +24843,7 @@ async function toolsLoadRCD(){
         +'<div style="font-weight:700;margin-bottom:8px;color:var(--text)">No RCDs registered yet</div>'
         +'<div style="font-size:12px;margin-bottom:14px">Add distribution boards or RCD devices, then record monthly push-button tests.</div>'
         +'</div>';
-      return;
+      return true;
     }
     var today=new Date();today.setHours(0,0,0,0);
     var h='<div class="table-scroll"><table class="data-table" style="min-width:980px">'
@@ -25209,13 +24862,13 @@ async function toolsLoadRCD(){
       +'</tr></thead><tbody>';
     toolsRcdData.forEach(function(x,i){
       var last=lastByTool[x.id];
-      var next=last&&last.next_inspection_date?new Date(last.next_inspection_date):null;
+      var due=AurisToolsListWorkspace.dateState(last?.next_inspection_date,today),next=due.missing?null:new Date(due.date+'T00:00:00');
       var soon=new Date(today);soon.setDate(soon.getDate()+7);
-      var overdue=!next||next<today;
-      var dueSoon=next&&next>=today&&next<=soon;
+      var overdue=!due.missing&&due.days<0;
+      var dueSoon=!due.missing&&due.days>=0&&due.days<=7;
       var result=last?.overall_result||'not_tested';
       var cfg={pass:['#EAF3DE','#3B6D11','Pass'],conditional:['#FEF9EC','#854F0B','Conditional'],fail:['#FCEBEB','#A32D2D','Fail'],not_tested:['#f3f4f6','#6B7280','No test']};
-      var rc=cfg[result]||cfg.not_tested;
+      var rc=cfg[result]||['#f3f4f6','#374151',AurisToolsListWorkspace.resultLabel(result)];
       h+='<tr style="border-bottom:1px solid #f0f0f0;background:'+(i%2?'#fafafa':'#fff')+(overdue?';border-left:4px solid var(--red)':dueSoon?';border-left:4px solid #C2410C':'')+'">'
         +'<td style="padding:9px 12px;font-family:monospace;font-weight:700;color:var(--green)">'+escH(x.ref_number||'AUTO')+'</td>'
         +'<td style="padding:9px 12px;font-weight:700">'+escH(x.name||'RCD')+'</td>'
@@ -25224,20 +24877,20 @@ async function toolsLoadRCD(){
         +'<td style="padding:9px 12px">'+escH(x.distribution_board_reference||'--')+'</td>'
         +'<td style="padding:9px 12px">'+escH(x.model||'--')+'</td>'
         +'<td style="padding:9px 12px">'+escH(x.description||'--')+'</td>'
-        +'<td style="padding:9px 12px">'+(last?.inspection_date?new Date(last.inspection_date).toLocaleDateString('en-GB'):'--')+'</td>'
-        +'<td style="padding:9px 12px;'+(overdue?'color:var(--red);font-weight:700':dueSoon?'color:#C2410C;font-weight:700':'')+'">'+(next?next.toLocaleDateString('en-GB'):'No test recorded')+(next&&overdue?' overdue':dueSoon?' due soon':'')+'</td>'
+        +'<td style="padding:9px 12px">'+(AurisToolsListWorkspace.dateText(last?.inspection_date))+'</td>'
+        +'<td style="padding:9px 12px;'+(overdue?'color:var(--red);font-weight:700':dueSoon?'color:#C2410C;font-weight:700':'')+'">'+(AurisToolsListWorkspace.dateText(last?.next_inspection_date))+(next&&overdue?' overdue':dueSoon?' due soon':'')+'</td>'
         +'<td style="padding:9px 12px;text-align:center"><span style="background:'+rc[0]+';color:'+rc[1]+';padding:3px 10px;border-radius:99px;font-size:11px;font-weight:700">'+rc[2]+'</span></td>'
         +'<td style="padding:9px 12px;text-align:right;white-space:nowrap">'
-        +(isMgr()?'<button class="btn btn-sm btn-primary" data-id="'+x.id+'" data-auris-generated-onclick="g0235"><i class="ti ti-clipboard-check"></i>Test</button> ':'')
+        +(isMgr()?'<button class="btn btn-sm btn-primary" data-id="'+x.id+'" data-auris-generated-onclick="g0235"><i class="ti ti-clipboard-check"></i>Record test</button> ':'')
         +(isMgr()?'<button class="btn btn-sm" data-id="'+x.id+'" data-auris-generated-onclick="g0226"><i class="ti ti-edit"></i></button>':'')
         +'</td></tr>';
     });
     h+='</tbody></table></div>';
     el.innerHTML='<div class="r5-rcd-printbar"><label>RCD <select id="r5-rcd-print-device"><option value="">Select one RCD...</option>'+toolsRcdData.map(function(x){return '<option value="'+escH(x.id)+'">'+escH((x.ref_number||'RCD')+' - '+(x.name||'RCD'))+'</option>';}).join('')+'</select></label><label>From <input id="r5-rcd-print-from" type="date"></label><label>To <input id="r5-rcd-print-to" type="date"></label><button class="btn btn-sm" id="r5-rcd-print-history"><i class="ti ti-printer"></i>Print RCD history</button><button class="btn btn-sm" id="r5-rcd-print-register"><i class="ti ti-printer"></i>Print whole register</button></div>'+h;
     document.getElementById('r5-rcd-print-history')?.addEventListener('click',toolsPrintRCDHistory);
-    document.getElementById('r5-rcd-print-register')?.addEventListener('click',toolsPrintRCDRegister);
+    document.getElementById('r5-rcd-print-register')?.addEventListener('click',toolsPrintRCDRegister);toolsLabelTable(el);return true;
   }catch(e){
-    if(current())el.innerHTML=setupFriendlyMessage('RCD register',e.message);
+    return toolsSourceError(el,current,'RCD register',e,toolsLoadRCD);
   }
 }
 
@@ -25267,117 +24920,17 @@ function toolsPrintRCDHistory(){
   aurisPrint(toolsRCDPrintShell('RCD Test History - '+(x?.ref_number||x?.name||'RCD'),['Test date','Tester','Result','Next test','Defects','Actions'],rows),'RCD Test History');
 }
 
-function toolsNewRCD(){
-  toolsOpenRCDAssetForm(null);
-}
+function toolsNewRCD(){return toolsWorkflow().newRcd();}
 
-function toolsOpenRCDAssetForm(record){
-  record=record||{};
-  var modal=document.createElement('div');modal.id='tools-rcd-asset-modal';modal.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:13000;display:flex;align-items:center;justify-content:center;padding:20px';
-  modal.innerHTML='<div class="card" role="dialog" aria-modal="true" aria-labelledby="tools-rcd-asset-title" style="width:min(760px,100%);max-height:92vh;overflow:auto;padding:20px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><h2 id="tools-rcd-asset-title" style="margin:0">'+(record.id?'Edit RCD / DB':'Add RCD / DB')+'</h2><div style="color:var(--text2);font-size:12px;margin-top:4px">Dedicated RCD and distribution-board record</div></div><button type="button" class="btn btn-sm rcd-asset-cancel" aria-label="Close"><i class="ti ti-x"></i></button></div><div class="form3row" style="margin-top:18px"><div class="form3group"><label class="form3label">RCD / device name *</label><input id="rcda-name" value="'+escH(record.name||'')+'"></div><div class="form3group"><label class="form3label">Make *</label><input id="rcda-make" value="'+escH(record.brand||'')+'" placeholder="e.g. Schneider Electric"></div></div><div class="form3row"><div class="form3group"><label class="form3label">Distribution board reference *</label><input id="rcda-db-ref" value="'+escH(record.distribution_board_reference||'')+'" placeholder="e.g. DB-L1-02"></div><div class="form3group"><label class="form3label">RCD rating *</label><input id="rcda-rating" value="'+escH(record.model||'')+'" placeholder="e.g. 30 mA / 40 A"></div></div><div class="form3group"><label class="form3label">Circuit protected *</label><input id="rcda-circuit" value="'+escH(record.description||'')+'" placeholder="e.g. Workshop socket circuit"></div><div class="form3row"><div class="form3group"><label class="form3label">Location</label><input id="rcda-location" value="'+escH(record.location||'')+'"></div><div class="form3group"><label class="form3label">Serial number</label><input id="rcda-serial" value="'+escH(record.serial_number||'')+'"></div><div class="form3group"><label class="form3label">Status</label><select id="rcda-status"><option value="active">Active</option><option value="out_of_service">Out of service</option><option value="under_maintenance">Under maintenance</option><option value="disposed">Disposed</option></select></div></div><div class="form3group"><label class="form3label">Notes</label><textarea id="rcda-notes">'+escH(record.notes||'')+'</textarea></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button type="button" class="btn rcd-asset-cancel"><i class="ti ti-arrow-left"></i>Cancel</button><button type="button" class="btn btn-primary rcd-asset-save"><i class="ti ti-device-floppy"></i>Save RCD</button></div></div>';
-  document.body.appendChild(modal);
-  var status=modal.querySelector('#rcda-status');if(status)status.value=record.status||'active';
-  var close=function(){modal.remove();};
-  modal.querySelectorAll('.rcd-asset-cancel').forEach(function(btn){btn.addEventListener('click',close);});
-  modal.querySelector('.rcd-asset-save').addEventListener('click',function(){toolsSaveRCDAsset(record.id,modal);});
-  modal.addEventListener('click',function(ev){if(ev.target===modal)close();});
-}
+function toolsOpenRCDAssetForm(record,options){return toolsWorkflow().openRcdAsset(record,options);}
 
-async function toolsSaveRCDAsset(id,modal){
-  var g=function(key){return modal.querySelector('#'+key)?.value?.trim()||null;};
-  if(!g('rcda-name')||!g('rcda-make')||!g('rcda-db-ref')||!g('rcda-rating')||!g('rcda-circuit')){toast('Name, make, distribution board reference, rating and circuit protected are required.',false);return;}
-  var body={company_id:ccid(),category:'electrical',name:g('rcda-name'),brand:g('rcda-make'),distribution_board_reference:g('rcda-db-ref'),model:g('rcda-rating'),description:g('rcda-circuit'),location:g('rcda-location'),serial_number:g('rcda-serial'),status:g('rcda-status')||'active',inspection_frequency:'monthly',requires_statutory:false,statutory_type:'RCD',is_vehicle:false,notes:g('rcda-notes')||'RCD monthly push-button testing required.',updated_at:new Date().toISOString()};
-  try{
-    if(id){await api('/tools_register?id=eq.'+encodeURIComponent(id),{m:'PATCH',p:'return=minimal',b:body});toast('RCD updated!');}
-    else{
-      body.created_by=prof?.id;
-      var saved=await api('/tools_register',{m:'POST',p:'return=representation',b:body});
-      if(saved?.[0]?.id){try{var ref=await api('/rpc/generate_tool_ref',{m:'POST',b:{cat:'electrical'}});if(ref)await api('/tools_register?id=eq.'+saved[0].id,{m:'PATCH',p:'return=minimal',b:{ref_number:ref}});}catch(refError){console.warn('RCD reference generation failed',refError);}}
-      toast('RCD added!');
-    }
-    modal.remove();toolsLoadRCD();
-  }catch(e){toastActionError('Save RCD','Tools & Equipment',e);}
-}
+async function toolsSaveRCDAsset(id,modal){return toolsWorkflow().saveRcdAsset(id,modal);}
 
-function toolsStartRCDTest(toolId){
-  if(!isMgr()){toast('Only supervisors, HSE managers and admins can record RCD tests.',false);return;}
-  var tool=toolsRcdData.find(function(x){return x.id===toolId;})||toolsAllData.find(function(x){return x.id===toolId;});
-  if(!tool){toast('RCD not found',false);return;}
-  toolsInspEquipId=toolId;
-  document.getElementById('rcd-equip-name').textContent=tool.name||'RCD';
-  document.getElementById('rcd-equip-ref').textContent=(tool.ref_number||'')+(tool.location?' - '+tool.location:'');
-  var dt=document.getElementById('rcd-date');if(dt)dt.value=new Date().toISOString().slice(0,10);
-  var nd=new Date();nd.setMonth(nd.getMonth()+1);
-  var next=document.getElementById('rcd-next-date');if(next)next.value=nd.toISOString().slice(0,10);
-  var tester=document.getElementById('rcd-tester');
-  if(tester){tester.innerHTML='<option value="">Select tester...</option>';tenantPeople().forEach(function(p){var o=document.createElement('option');o.value=p.id;o.textContent=p.last_name+', '+p.first_name;tester.appendChild(o);});}
-  var currentPersonId=prof?.person_id||prof?.id||'';
-  if(tester&&currentPersonId&&Array.from(tester.options).some(function(o){return o.value===currentPersonId;}))tester.value=currentPersonId;
-  ['rcd-visual','rcd-button','rcd-label'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  ['rcd-trip-time','rcd-visual-note','rcd-label-note','rcd-defects','rcd-actions'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  ['tools-view-register','tools-view-personal','tools-view-inspection','tools-view-lifting','tools-view-statutory','tools-view-vehicles','tools-view-rcd'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
-  document.getElementById('tools-form').style.display='none';
-  document.getElementById('tools-insp-form').style.display='none';
-  document.getElementById('tools-rcd-form').style.display='block';
-}
+function toolsStartRCDTest(toolId){return toolsWorkflow().startRcdTest(toolId);}
 
-function toolsRCDBack(){
-  if(typeof teuSwitch==='function'&&document.getElementById('teu-page-select')){teuSwitch('rcd');return;}
-  document.getElementById('tools-rcd-form').style.display='none';
-  document.getElementById('tools-view-rcd').style.display='block';
-  document.querySelectorAll('[id^="tools-tab-"]').forEach(function(t){t.classList.remove('active');});
-  var tab=document.getElementById('tools-tab-rcd');if(tab)tab.classList.add('active');
-  toolsLoadRCD();
-}
+function toolsRCDBack(){return toolsWorkflow().rcdBack();}
 
-async function toolsSaveRCDTest(){
-  if(!isMgr()){toast('Only supervisors, HSE managers and admins can record RCD tests.',false);return;}
-  var date=document.getElementById('rcd-date')?.value;
-  if(!date){toast('Please set test date',false);return;}
-  var testerId=document.getElementById('rcd-tester')?.value;
-  if(!testerId){toast('Please select the tester',false);return;}
-  var testerName='';
-  if(testerId){var p=tenantPeople().find(function(x){return x.id===testerId;});testerName=p?(p.last_name+', '+p.first_name):'';}
-  var g=function(id){var el=document.getElementById(id);return el?el.value||null:null;};
-  var visual=g('rcd-visual'),button=g('rcd-button'),label=g('rcd-label');
-  if(!['ok','fail','na'].includes(visual)||!['pass','fail'].includes(button)||!['ok','fail','na'].includes(label)){toast('Select each observed visual, test-button and labelling result before saving.',false);return;}
-  var tripMs=parseFloat(g('rcd-trip-time')||'');
-  var fail=visual==='fail'||button==='fail'||label==='fail'||(!isNaN(tripMs)&&tripMs>300);
-  if(!g('rcd-next-date')){
-    var nd=new Date(date);nd.setMonth(nd.getMonth()+1);
-    var next=document.getElementById('rcd-next-date');if(next)next.value=nd.toISOString().slice(0,10);
-  }
-  if(fail&&(!g('rcd-defects')||!g('rcd-actions'))){toast('Failed RCD tests need defects and corrective actions before saving.',false);return;}
-  var body={
-    company_id:ccid(),tool_id:toolsInspEquipId,inspection_type:'periodic',
-    inspection_date:date,inspected_by:testerId||null,inspected_by_name:testerName||null,
-    overall_result:fail?'fail':'pass',
-    checklist_results:[
-      {item:'Visual condition',result:visual,note:g('rcd-visual-note')||''},
-      {item:'Test button operates and trips correctly',result:button==='pass'?'ok':'fail',note:g('rcd-trip-time')?('Trip time: '+g('rcd-trip-time')+' ms'):''},
-      {item:'RCD/DB labelled and accessible',result:label,note:g('rcd-label-note')||''}
-    ],
-    defects_found:g('rcd-defects'),actions_taken:g('rcd-actions'),
-    next_inspection_date:g('rcd-next-date'),created_by:prof?.id
-  };
-  try{
-    await api('/tool_inspections',{m:'POST',p:'return=minimal',b:body});
-    if(fail&&body.defects_found){
-      var tool=toolsRcdData.find(function(x){return x.id===toolsInspEquipId;});
-      try{
-        await api('/tools_register?id=eq.'+toolsInspEquipId,{m:'PATCH',p:'return=minimal',b:{status:'out_of_service'}});
-        await api('/action_tracker',{m:'POST',p:'return=minimal',b:{
-          company_id:ccid(),source_module:'inspection',source_id:toolsInspEquipId,
-          source_ref:(tool?.ref_number||'RCD')+' - Failed RCD test',
-          description:'RCD monthly test failed: '+body.defects_found,
-          responsible:testerName||null,priority:'high',status:'open',created_by:prof?.id
-        }});
-        toast('RCD test saved - failure added to MAP.');
-      }catch(actionError){console.error(actionError);toast('RCD test saved. Quarantine or MAP follow-up needs attention.',false);}
-    }else toast('RCD test saved!');
-    toolsRCDBack();
-  }catch(e){toastActionError('Save RCD test','Tools & Equipment',e);console.error(e);}
-}
+async function toolsSaveRCDTest(){return toolsWorkflow().saveRcdTest();}
 
 async function toolsLoadStatutory(){
   var el=document.getElementById('tools-stat-list');
@@ -25387,16 +24940,17 @@ async function toolsLoadStatutory(){
   el.innerHTML='<div class="loading-msg">Loading...</div>';
   if(alertEl)alertEl.innerHTML='';
   try{
-    var d=await api('/tools_register?requires_statutory=eq.true'+cf()+'&order=next_statutory_date&select=*');
+    var d=await toolsReadRows('/tools_register?requires_statutory=eq.true'+cf()+'&order=next_statutory_date.asc,id.asc&select=*',current);
     if(!current())return;
+    d=d.filter(function(row){return row.category!=='vehicle'&&row.is_vehicle!==true;});
     if(!d||!d.length){
       if(el)el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">No equipment requiring statutory examination registered.<br><br>'+(isMgr()?'<button class="btn btn-primary btn-sm" data-auris-generated-onclick="g0224">Add statutory equipment</button>':'')+'</div>';
       if(alertEl)alertEl.innerHTML='';
-      return;
+      return true;
     }
     var today=new Date(); var soon=new Date(); soon.setDate(soon.getDate()+60);
-    var overdue=d.filter(x=>x.next_statutory_date&&new Date(x.next_statutory_date)<today);
-    var dueSoon=d.filter(x=>x.next_statutory_date&&new Date(x.next_statutory_date)>=today&&new Date(x.next_statutory_date)<=soon);
+    var overdue=d.filter(function(x){var due=AurisToolsListWorkspace.dateState(x.next_statutory_date,today);return !due.missing&&due.days<0;});
+    var dueSoon=d.filter(function(x){var due=AurisToolsListWorkspace.dateState(x.next_statutory_date,today);return !due.missing&&due.days>=0&&due.days<=60;});
     if(alertEl){
       var ah='';
       if(overdue.length)ah+='<div style="background:#FCEBEB;border:1px solid #fca5a5;border-radius:8px;padding:10px 14px;margin-bottom:8px;font-size:12px"><strong style="color:var(--red)">OVERDUE: '+overdue.length+' statutory examination'+(overdue.length!==1?'s':'')+' overdue:</strong> '+overdue.map(x=>escH(x.name+(x.ref_number?' ('+x.ref_number+')':''))).join(', ')+'</div>';
@@ -25415,27 +24969,27 @@ async function toolsLoadStatutory(){
       +'</tr></thead><tbody>';
     d.forEach(function(x,i){
       var bg=i%2===0?'#fff':'#f9fafb';
-      var nextDate=x.next_statutory_date?new Date(x.next_statutory_date):null;
-      var isOverdue=nextDate&&nextDate<today;
-      var isDueSoon=nextDate&&nextDate>=today&&nextDate<=soon;
-      var statColor=isOverdue?'var(--red)':isDueSoon?'var(--amber)':'var(--green)';
-      var statLabel=isOverdue?'OVERDUE':isDueSoon?'Due soon':'OK';
-      var statBg=isOverdue?'#FCEBEB':isDueSoon?'#FEF9EC':'#EAF3DE';
-      var statTxt=isOverdue?'#A32D2D':isDueSoon?'#854F0B':'#3B6D11';
+      var date=AurisToolsListWorkspace.dateState(x.next_statutory_date,today),nextDate=date.missing?null:new Date(date.date+'T00:00:00');
+      var isOverdue=!date.missing&&date.days<0;
+      var isDueSoon=!date.missing&&date.days>=0&&date.days<=60;
+      var statColor=date.missing?'var(--text2)':isOverdue?'var(--red)':isDueSoon?'var(--amber)':'var(--green)';
+      var statLabel=date.missing?'Due date not recorded':isOverdue?'OVERDUE':isDueSoon?'Due soon':'Scheduled';
+      var statBg=date.missing?'#f3f4f6':isOverdue?'#FCEBEB':isDueSoon?'#FEF9EC':'#EAF3DE';
+      var statTxt=date.missing?'#6B7280':isOverdue?'#A32D2D':isDueSoon?'#854F0B':'#3B6D11';
       h+='<tr style="border-bottom:1px solid #f0f0f0;background:'+bg+(isOverdue?';border-left:3px solid var(--red)':isDueSoon?';border-left:3px solid var(--amber)':'')+'">'
         +'<td style="padding:8px 12px;font-family:monospace;font-weight:700;color:var(--green)">'+escH(x.ref_number||'-')+'</td>'
         +'<td style="padding:8px 10px;font-weight:600">'+escH(x.name||'-')+'</td>'
         +'<td style="padding:8px 10px">'+escH(x.statutory_type||'-')+'</td>'
-        +'<td style="padding:8px 10px">'+( x.last_statutory_date?new Date(x.last_statutory_date).toLocaleDateString('en-GB'):'-')+'</td>'
-        +'<td style="padding:8px 10px;color:'+statColor+';font-weight:600">'+( nextDate?nextDate.toLocaleDateString('en-GB'):'-')+'</td>'
+        +'<td style="padding:8px 10px">'+( AurisToolsListWorkspace.dateText(x.last_statutory_date))+'</td>'
+        +'<td style="padding:8px 10px;color:'+statColor+';font-weight:600">'+( date.text)+'</td>'
         +'<td style="padding:8px 10px">'+escH(x.statutory_body||'-')+'</td>'
         +'<td style="padding:8px 10px;text-align:center"><span style="background:'+statBg+';color:'+statTxt+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700">'+statLabel+'</span></td>'
         +'<td style="padding:8px 10px"><button class="btn btn-sm" data-id="'+x.id+'" data-auris-generated-onclick="g0232"><i class="ti ti-edit"></i></button></td>'
         +'</tr>';
     });
     h+='</tbody></table></div>';
-    if(el)el.innerHTML=h;
-  }catch(e){if(current())el.innerHTML=registerErrorHtml('register',e.message);}
+    if(el){el.innerHTML=h;toolsLabelTable(el);}return true;
+  }catch(e){return toolsSourceError(el,current,'Equipment section',e,toolsLoadStatutory);}
 }
 
 // -- VEHICLES -----------------------------------------------------------------
@@ -25494,69 +25048,7 @@ function toolsNewVehicleInspection(){
   toolsNewInspection();
 }
 
-async function toolsViewInspection(id){
-  if(!id)return;
-  try{
-    var rows=await api('/tool_inspections?id=eq.'+encodeURIComponent(id)+'&select=*,tools_register(name,ref_number,category,location,serial_number)'+cf());
-    var x=rows?.[0];
-    if(!x){toast('Inspection record not found',false);return;}
-    var tool=x.tools_register||{};
-    var result=x.overall_result||'pass';
-    var resCfg={pass:['#EAF3DE','#3B6D11','Pass'],conditional:['#FEF9EC','#854F0B','Conditional'],fail:['#FCEBEB','#A32D2D','Fail']};
-    var rc=resCfg[result]||resCfg.pass;
-    var checklist=Array.isArray(x.checklist_results)?x.checklist_results:[];
-    var rowsHtml=checklist.length?checklist.map(function(c,i){
-      var r=String(c.result||'na').toLowerCase();
-      var cfg=r==='ok'?['#EAF3DE','#3B6D11','OK']:r==='fail'?['#FCEBEB','#A32D2D','Fail']:['#f3f4f6','#6B7280','N/A'];
-      return '<tr>'
-        +'<td style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px">'+escH(c.item||('Check '+(i+1)))+'</td>'
-        +'<td style="padding:8px 10px;border-bottom:1px solid var(--border);text-align:center"><span style="background:'+cfg[0]+';color:'+cfg[1]+';padding:2px 8px;border-radius:99px;font-size:10px;font-weight:800">'+cfg[2]+'</span></td>'
-        +'<td style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2)">'+escH(c.note||'')+'</td>'
-        +'</tr>';
-    }).join(''):'<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--text2)">No checklist details recorded.</td></tr>';
-    var modal=document.createElement('div');
-    modal.id='tools-inspection-detail-modal';
-    modal.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
-    modal.innerHTML='<div class="card" role="dialog" aria-modal="true" style="width:100%;max-width:820px;max-height:88vh;overflow:auto;border-radius:12px;padding:0;box-shadow:0 24px 80px rgba(0,0,0,.35)">'
-      +'<div style="padding:16px 20px;background:linear-gradient(135deg,#1a3a5c,#185FA5);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:12px">'
-      +'<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;opacity:.8">Equipment inspection report</div><div style="font-size:18px;font-weight:900;margin-top:3px">'+escH(tool.name||'Equipment')+'</div><div style="font-family:monospace;font-size:12px;opacity:.8">'+escH(tool.ref_number||'')+'</div></div>'
-      +'<button class="btn btn-sm" style="background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.25)" data-auris-generated-onclick="g0238"><i class="ti ti-x"></i></button>'
-      +'</div>'
-      +'<div class="tools-inspection-print-area" style="padding:18px 20px">'
-      +'<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px">'
-      +toolsInspectionDetailMetric('Date',x.inspection_date?new Date(x.inspection_date).toLocaleDateString('en-GB'):'-')
-      +toolsInspectionDetailMetric('Type',String(x.inspection_type||'periodic').replace(/_/g,' '))
-      +toolsInspectionDetailMetric('Inspector',x.inspected_by_name||'-')
-      +'<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff"><div style="font-size:10px;color:var(--text2);font-weight:800;text-transform:uppercase;margin-bottom:5px">Result</div><span style="background:'+rc[0]+';color:'+rc[1]+';padding:4px 10px;border-radius:99px;font-size:12px;font-weight:900">'+rc[2]+'</span></div>'
-      +'</div>'
-      +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">'
-      +'<div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:#fff"><div style="font-size:12px;font-weight:900;margin-bottom:8px">Equipment details</div>'
-      +toolsInspectionDetailLine('Category',TOOL_CAT_LABELS[tool.category]||tool.category||'-')
-      +toolsInspectionDetailLine('Location',tool.location||'-')
-      +toolsInspectionDetailLine('Serial no.',tool.serial_number||'-')
-      +toolsInspectionDetailLine('Next inspection',x.next_inspection_date?new Date(x.next_inspection_date).toLocaleDateString('en-GB'):'-')
-      +'</div>'
-      +'<div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:#fff"><div style="font-size:12px;font-weight:900;margin-bottom:8px">Findings and action</div>'
-      +toolsInspectionDetailLine('Defects found',x.defects_found||'-')
-      +toolsInspectionDetailLine('Actions taken',x.actions_taken||'-')
-      +'</div>'
-      +'</div>'
-      +'<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff"><div style="padding:10px 12px;font-size:12px;font-weight:900;background:#f9fafb;border-bottom:1px solid var(--border)">Checklist results</div>'
-      +'<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="padding:8px 10px;text-align:left">Check item</th><th style="padding:8px 10px;text-align:center;width:90px">Result</th><th style="padding:8px 10px;text-align:left">Notes</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>'
-      +(String(x.status||'active')==='archived'?'<div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#FEF9EC;color:#854F0B;font-size:12px"><strong>Archived</strong>'+(x.archived_at?' on '+escH(new Date(x.archived_at).toLocaleString()):'')+(x.archived_by_name?' by '+escH(x.archived_by_name):'')+(x.archive_reason?'<br>Reason: '+escH(x.archive_reason):'')+'</div>':'')
-      +'<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn tools-inspection-print"><i class="ti ti-printer"></i>Print this inspection</button>'
-      +(String(x.status||'active')!=='archived'&&isMgr()?'<button class="btn tools-inspection-edit" type="button"><i class="ti ti-pencil"></i>Edit inspection</button>':'')
-      +(String(x.status||'active')==='archived'&&toolsCanPermanentlyDeleteInspection()?'<button class="btn danger tools-inspection-delete-detail" type="button"><i class="ti ti-trash"></i>Delete permanently</button>':String(x.status||'active')!=='archived'&&toolsCanArchiveInspection()?'<button class="btn danger tools-inspection-archive-detail" type="button"><i class="ti ti-archive"></i>Archive</button>':'')
-      +'<button class="btn btn-primary" data-auris-generated-onclick="g0238">Close</button></div>'
-      +'</div></div>';
-    document.body.appendChild(modal);
-    modal.querySelector('.tools-inspection-print')?.addEventListener('click',function(){assetPrintSaved('tools','inspection',x.id);});
-    modal.querySelector('.tools-inspection-edit')?.addEventListener('click',async function(){modal.remove();await toolsEditInspection(x.id);});
-    modal.querySelector('.tools-inspection-archive-detail')?.addEventListener('click',function(){toolsArchiveInspection(x.id);});
-    modal.querySelector('.tools-inspection-delete-detail')?.addEventListener('click',function(){toolsDeleteInspectionPermanently(x.id);});
-    modal.addEventListener('click',function(e){if(e.target===modal)modal.remove();});
-  }catch(e){toast(actionErrorMessage('Open inspection details','Tools & Equipment',e),false);}
-}
+async function toolsViewInspection(id,options){return toolsInspectionRecordWindow(id,options);}
 
 function toolsInspectionDetailMetric(label,value){
   return '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff"><div style="font-size:10px;color:var(--text2);font-weight:800;text-transform:uppercase;margin-bottom:5px">'+escH(label)+'</div><div style="font-size:13px;font-weight:800;text-transform:capitalize">'+escH(value||'-')+'</div></div>';

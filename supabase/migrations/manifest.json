@@ -486,6 +486,11 @@
       "order": 97,
       "file": "20261212060000_fleet_review_workflow_repair.sql",
       "sha256": "f5ac2a79a7937c237ec56110461b66ad0412d5ca473589fadc73812cfa3963f4"
+    },
+    {
+      "order": 98,
+      "file": "20261212070000_tools_equipment_review_workflow.sql",
+      "sha256": "3860aef9f088785e1c53ecc2d2b3b6c6d6521fdc1a56915043e7c526c1339402"
     }
   ]
 }

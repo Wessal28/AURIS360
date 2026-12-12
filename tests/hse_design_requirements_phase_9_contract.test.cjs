@@ -22,8 +22,11 @@ test('Equipment details include searchable, printable inspection history', () =>
   assert.match(html, /id="tools-insp-search"/);
   assert.match(js, /function toolsOpenEquipmentDetail/);
   assert.match(js, /tool_id=eq\./);
-  assert.match(js, /Print this equipment/);
-  assert.match(js, /Print this inspection/);
+  const records=read('auris-tools-records.js');
+  assert.match(records, /data-equipment-print/);
+  assert.ok(records.includes("(isInspection?'inspection':'equipment')"));
+  assert.ok(records.includes('AurisToolsPrint?.inspection(row.id)'));
+  assert.ok(records.includes('AurisToolsPrint?.record(asset.id,ticket.context)'));
 });
 
 test('Lifting category is locked and six-month frequency is supported', () => {

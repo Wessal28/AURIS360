@@ -15,6 +15,7 @@ const quiet = { log() {} };
 
 function fixture(overrides = {}) {
   const requests = [];
+  const requestUrls = [];
   const runtime = {
     environment: 'production', releaseSha,
     supabaseUrl: 'https://iarfxjhahzbhncsaohbg.supabase.co',
@@ -23,11 +24,13 @@ function fixture(overrides = {}) {
   };
   return {
     requests,
+    requestUrls,
     fetchImpl: async (input, options) => {
       const url = new URL(input);
       assert.equal(url.origin, 'https://auris360.app');
       assert.equal(options.method || 'GET', 'GET');
       requests.push(url.pathname);
+      requestUrls.push(url);
       if (overrides.networkError) throw new Error('simulated connection failure');
       if (url.pathname === '/') return new Response(overrides.html ?? read('index.html'), { headers: {
         'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
@@ -69,7 +72,20 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.equal(result.status, 'passed');
   assert.equal(result.stage, 'complete');
   assert.equal(result.deployed_release_sha, releaseSha);
-  assert.equal(result.assets.length, 91);
+  assert.equal(result.assets.length, 93);
+  assert.ok(response.requests.includes('/tools-equipment-upgrade.js'));
+  assert.ok(response.requests.includes('/tools-print-reports.js'));
+  const extractionIndex=response.requests.indexOf('/auris-module-extraction.js');
+  const extractionVersion=read('auris-module-extraction.js').match(/script\.src\s*=\s*asset\s*\+\s*['"]\?v=([^'"]+)['"]/)[1];
+  for(const file of ['tools-equipment-upgrade.js','tools-print-reports.js']){
+    assert.ok(extractionIndex>=0&&extractionIndex<response.requests.indexOf('/'+file),'Lazy Tools checks require the deployed extraction source first');
+    const urls=response.requestUrls.filter(url=>url.pathname==='/'+file);
+    assert.equal(urls.length,1,'Exactly one deployed asset GET');
+    assert.equal(urls[0].origin,'https://auris360.app');
+    assert.equal(urls[0].searchParams.get('v'),extractionVersion);
+    assert.equal(urls[0].searchParams.has('tools-review-20261212-1'),true);
+    assert.equal(urls[0].username+urls[0].password+urls[0].hash,'');
+  }
   assert.ok(response.requests.includes('/auris-esg-module.js'));
   assert.ok(response.requests.includes('/auris-esg-followup.js'));
   assert.equal(result.verification_scope, 'public_deployment_smoke');
@@ -131,6 +147,8 @@ test('real smoke failures remain blocking and retain stage-specific evidence', a
     { name: 'invalid runtime JSON', overrides: { runtimeText: 'Object.freeze({invalid});' }, stage: 'runtime', message: /invalid JSON/ },
     { name: 'old live commit', overrides: { runtime: { releaseSha: 'b6db71ef9f856392569f79b1e37afec552cd9409' } }, stage: 'release_identity', message: /Canonical production is serving/ },
     { name: 'broken critical asset', overrides: { assets: { 'incident-management-upgrade.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /incident-management-upgrade.js is missing/ },
+    { name: 'broken Tools workflow', overrides: { assets: { 'tools-equipment-upgrade.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /tools-equipment-upgrade.js is missing/ },
+    { name: 'broken Tools reports', overrides: { assets: { 'tools-print-reports.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /tools-print-reports.js is missing/ },
     { name: 'broken Fire context guard', overrides: { assets: { 'fire-review-workspace.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /fire-review-workspace.js is missing/ },
     { name: 'broken PPE context guard', overrides: { assets: { 'ppe-review-workspace.js': 'invalid'.repeat(30) } }, stage: 'critical_assets', message: /ppe-review-workspace.js is missing/ },
     { name: 'request failure', overrides: { networkError: true }, stage: 'shell', message: /simulated connection failure/ }
@@ -150,6 +168,25 @@ test('real smoke failures remain blocking and retain stage-specific evidence', a
       assert.ok(saved.assets.length > 0);
     }
   });
+});
+
+test('Tools smoke requires deployed lazy declarations and the current release version before fetching code',async(t)=>{
+  const extraction=read('auris-module-extraction.js');
+  const stale=extraction.replace("if(['tools-equipment-upgrade.js','tools-print-reports.js'].includes(asset))script.src+='&tools-review-20261212-1';",'');
+  assert.notEqual(stale,extraction,'The current Tools release marker was removed from the real loader fixture');
+  const registry=read('auris-module-registry.js');
+  const undeclared=registry.replace("assets:['tools-equipment-upgrade.js','module-report-preview.js','tools-print-reports.js']","assets:['module-report-preview.js','tools-print-reports.js']");
+  assert.notEqual(undeclared,registry,'Only the actual Tools extraction declaration was changed');
+  for(const scenario of[
+    {assets:{'auris-module-extraction.js':stale},message:/tools-equipment-upgrade\.js lazy deployment is missing its tools-review-20261212-1 release version/},
+    {assets:{'auris-module-registry.js':undeclared},message:/tools-equipment-upgrade\.js is not declared exactly once by tools extraction/}
+  ]){
+    const report=evidenceFile(t),response=fixture(scenario);
+    await assert.rejects(main({env:productionEnv,fetchImpl:response.fetchImpl,logger:quiet,args:['--report',report]}),scenario.message);
+    const saved=JSON.parse(fs.readFileSync(report,'utf8'));
+    assert.equal(saved.stage,'critical_assets');assert.equal(saved.checking_asset,'tools-equipment-upgrade.js');assert.equal(saved.status,'failed');
+    assert.ok(!response.requests.includes('/tools-equipment-upgrade.js'),'No unversioned or undeclared fallback asset fetch');
+  }
 });
 
 test('missing or broken definition editor remains a blocking production asset failure', async (t) => {
