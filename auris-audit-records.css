@@ -8,7 +8,7 @@
 #page-inspection #audit-search{display:block!important;width:100%!important}
 #page-inspection .ave-toolbar{align-items:end;gap:8px}
 #page-inspection #audit-register-list .ave-table-wrap{min-width:0;max-width:100%;overflow:auto}
-#page-inspection #audit-register-list table{min-width:0!important;width:100%;table-layout:fixed}
+#page-inspection #audit-register-list table{min-width:0!important;width:100%!important;table-layout:fixed}
 #page-inspection #audit-register-list :is(th,td){min-width:0;padding:10px!important;white-space:normal;word-break:normal;overflow-wrap:break-word;vertical-align:top}
 #page-inspection #audit-register-list [data-view-field="reference"]{width:21%}
 #page-inspection #audit-register-list [data-view-field="title"]{width:23%}
@@ -68,6 +68,7 @@ body:has(#page-inspection.active) :is(#app-confirm3modal,#app-prompt-modal){z-in
  #page-inspection #audit-register-list [data-view-field="site"],#page-inspection #audit-register-list [data-view-field="inspection_date"]{display:none}
  #page-inspection #audit-register-list [data-view-field="reference"]{width:28%}
  #page-inspection #audit-register-list [data-view-field="title"]{width:auto}
+ #page-inspection #audit-register-list [data-view-field="status"]{width:132px}
 }
 @media(max-width:600px){
  #page-inspection>.auris-audit-s-0b8cad26ad{grid-template-columns:repeat(2,minmax(0,1fr))!important}
