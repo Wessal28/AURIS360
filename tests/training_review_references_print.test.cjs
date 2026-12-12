@@ -44,14 +44,54 @@ test('current-list preview preserves filtered row order and selected columns wit
  assert.equal(h.calls.length,0);assert.equal(s.count,1);assert.deepEqual(Array.from(s.columns),['Training reference','Planned date / timing']);assert.ok(s.html.includes(reference));assert.ok(!s.html.includes(plans[0].id));assert.ok(!s.html.includes('Actions'));
  assert.equal(s.period,'Reporting year 2026 · plan year');assert.match(s.filterScope,/Search: Noise · Status: planned · Attention: planned_overdue/);assert.match(html,/Selected columns:<\/strong> Training reference, Planned date \/ timing/);assert.match(html,/110 days overdue/);
 });
-test('learner evidence has a separate attachment action and an explicitly named cancellable review decision',async()=>{
- const h=runtime(),nodes=[],previews=[],prompts=[],stages=[];
- function element(tag){const node={tag,children:[],style:{},textContent:'',listeners:{},appendChild(child){this.children.push(child);return child;},append(...children){this.children.push(...children);},addEventListener(type,fn){this.listeners[type]=fn;},scrollIntoView(){},remove(){this.removed=true;},get isConnected(){return !this.removed;}};nodes.push(node);return node;}
- const page=element('section');page.id='page-training';const list=element('section');list.id='train-view-followup';
+function evidenceRuntime(options={}){
+ const h=runtime(),nodes=[],previews=[],prompts=[],stages=[],frames=[],captures=[],restores=[],focusCalls=[],toasts=[],state={company:'client',role:'manager'};
+ let doc;
+ function element(tag){const node={tag,dataset:{},attributes:{},children:[],style:{},textContent:'',listeners:{},className:'',appendChild(child){child.remove();child.parent=this;this.children.push(child);return child;},append(...children){children.forEach(child=>this.appendChild(child));},addEventListener(type,fn){this.listeners[type]=fn;},setAttribute(key,value){this.attributes[key]=String(value);},getAttribute(key){return this.attributes[key]??null;},scrollIntoView(){},remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null;},get isConnected(){return this===doc.body||!!this.parent?.isConnected;},getClientRects(){return this.isConnected?[{}]:[];},focus(settings){doc.activeElement=this;focusCalls.push({node:this,settings});},all(){return this.children.flatMap(child=>[child,...child.all()]);},querySelectorAll(selector){if(selector.includes('search')||selector.includes('filter'))return [];return this.all().filter(child=>selector.startsWith('.')&&child.className.split(/\s+/).includes(selector.slice(1)));},querySelector(selector){return this.querySelectorAll(selector)[0]||null;}};node.classList={contains:name=>node.className.split(/\s+/).includes(name),add:name=>{node.className+=' '+name;}};nodes.push(node);return node;}
+ doc={createElement:element,getElementById:id=>nodes.find(node=>node.id===id&&node.isConnected)||null,querySelector:selector=>nodes.find(node=>node.isConnected&&selector==='.'+node.className)||null,activeElement:null};doc.body=element('body');doc.activeElement=doc.body;
+ const main=element('main');main.className='main';main.scrollTop=125;doc.body.appendChild(main);
+ const page=element('section');page.id='page-training';page.className='active';main.appendChild(page);const list=element('section');list.id='train-view-followup';page.appendChild(list);
+ const current=element('button');current.textContent='New route focus';page.appendChild(current);
  const record={id:'record-one',company_id:'client',person_name:'Learner',training_topic:'Noise',certificate_url:'/evidence.pdf',attendance_status:'attended',passed:null,evidence_review_status:'pending'};
- Object.assign(h.c,{document:{createElement:element,getElementById:id=>nodes.find(node=>node.id===id&&!node.removed)},lcuSwitch(){},isMgr:()=>true,api:async(path,options)=>{h.calls.push({path,options});return [record];},appPrompt:async options=>{prompts.push(options);return null;},trainingPreviewAttachment:(...args)=>previews.push(args),AurisTrainingReview:{assuranceHtml:(kind,row)=>{stages.push({kind,row});return '<p>Evidence stages</p>';}},toastActionError:(_action,_module,error)=>{throw error;}});
- await h.c.TrainingWorkflow.viewRecord(record.id);
- const buttons=nodes.filter(node=>node.tag==='button');assert.ok(buttons.some(node=>node.textContent==='Record evidence review'));assert.ok(!buttons.some(node=>node.textContent==='Review supporting evidence'));
- buttons.find(node=>node.textContent==='Preview supporting attachment').listeners.click();assert.equal(previews[0][0],record.certificate_url);
- buttons.find(node=>node.textContent==='Record evidence review').listeners.click();await Promise.resolve();await Promise.resolve();assert.equal(prompts.length,1);assert.equal(h.calls.length,1);assert.equal(h.calls[0].options,undefined);assert.equal(stages[0].kind,'record');assert.equal(stages[0].row,record);
+ const returnToRegister=()=>{},parentOrigin={savedRegisterOrigin:true};
+ Object.assign(h.c,{document:doc,ccid:()=>state.company,activeRole:()=>state.role,requestAnimationFrame:callback=>frames.push(callback),isMgr:()=>state.role==='manager',api:async(path,request)=>{h.calls.push({path,options:request});if(path==='/rpc/review_training_evidence'){if(options.failRpc)throw Error('Review submission failed');record.evidence_review_status='reviewed';return {...record};}return [record];},appPrompt:prompt=>new Promise((resolve,reject)=>{prompts.push({options:prompt,resolve(value){doc.activeElement=doc.body;resolve(value);},reject(error){doc.activeElement=doc.body;reject(error);}});}),trainingPreviewAttachment:(...args)=>previews.push(args),AurisTrainingReview:{assuranceHtml:(kind,row)=>{stages.push({kind,row});return '<p>Evidence stages</p>';}},toast:message=>toasts.push(message),toastActionError:(_action,_module,error)=>{throw error;}});
+ // Execute the real route capture/restore helpers, including their intent,
+ // account/company/role, active-page and deferred-frame guards. No mock guard
+ // decides whether a stale cancellation may restore focus.
+ const routeSource=read('training-review-workspace.js'),routeStart=routeSource.indexOf('function page(){'),routeEnd=routeSource.indexOf('function shell(){',routeStart);assert.ok(routeStart>=0&&routeEnd>routeStart);
+ h.c.__reviewCaptures=captures;h.c.__reviewRestores=restores;
+ vm.runInContext('(function(){var root=window,intent=0,tab="records",sections={records:"followup"},labels={records:"Training Records"},baseState=function(){return {tab:tab};};'+routeSource.slice(routeStart,routeEnd)+'root.AurisTrainingRoute={captureOrigin:function(){var origin=capture();root.__reviewCaptures.push(origin);return origin;},restoreOrigin:function(origin){root.__reviewRestores.push(origin);restore(origin,origin?.intent);}};root.lcuSwitch=function(value){intent++;tab=value;};})();',h.c);
+ async function flush(){for(let i=0;i<12;i++)await Promise.resolve();while(frames.length)frames.shift()();}
+ async function open(){await h.c.TrainingWorkflow.viewRecord(record.id,returnToRegister,parentOrigin);return doc.getElementById('training-workflow-panel');}
+ function start(){const host=doc.getElementById('training-workflow-panel'),opener=host.all().find(node=>node.tag==='button'&&node.textContent==='Record evidence review');opener.focus();opener.listeners.click();return {host,opener};}
+ return {...h,nodes,previews,prompts,stages,frames,captures,restores,focusCalls,toasts,state,doc,page,current,record,parentOrigin,returnToRegister,flush,open,start,rpcCalls:()=>h.calls.filter(call=>call.path==='/rpc/review_training_evidence')};
+}
+test('learner evidence has a separate attachment action and decision cancellation returns focus without any RPC',async()=>{
+ const h=evidenceRuntime(),host=await h.open(),buttons=host.all().filter(node=>node.tag==='button');assert.ok(buttons.some(node=>node.textContent==='Record evidence review'));assert.ok(!buttons.some(node=>node.textContent==='Review supporting evidence'));
+ buttons.find(node=>node.textContent==='Preview supporting attachment').listeners.click();assert.equal(h.previews[0][0],h.record.certificate_url);
+ const {opener}=h.start();assert.equal(h.captures.at(-1).focus,opener,'Capture the evidence-review opener before the first prompt awaits');assert.equal(h.prompts.length,1);assert.equal(h.prompts[0].options.title,'Evidence review');
+ h.prompts[0].resolve(null);assert.equal(h.doc.activeElement,h.doc.body,'Shared prompt dismissal loses its own focus');await h.flush();
+ assert.equal(h.doc.activeElement,opener);assert.equal(host.isConnected,true);assert.equal(h.restores.length,1);assert.equal(h.prompts.length,1);assert.equal(h.rpcCalls().length,0);assert.equal(h.calls.length,1);assert.equal(h.calls[0].options,undefined);assert.equal(h.stages[0].kind,'record');assert.equal(h.stages[0].row,h.record);
+});
+test('evidence-note cancellation or an empty note returns to the original review action without submitting a decision',async()=>{
+ for(const note of [null,'','   ']){const h=evidenceRuntime();await h.open();const {host,opener}=h.start();h.prompts[0].resolve('reviewed');await h.flush();assert.equal(h.prompts.length,2);h.prompts[1].resolve(note);await h.flush();assert.equal(h.doc.activeElement,opener);assert.equal(host.isConnected,true);assert.equal(h.restores.length,1);assert.equal(h.rpcCalls().length,0);assert.equal(h.record.evidence_review_status,'pending');}
+});
+test('failed evidence submission retains its original panel with feedback and restores the review action',async()=>{
+ const h=evidenceRuntime({failRpc:true});await h.open();const {host,opener}=h.start();h.prompts[0].resolve('reviewed');await h.flush();h.prompts[1].resolve('Evidence checked');await h.flush();
+ assert.equal(h.rpcCalls().length,1);assert.equal(h.rpcCalls()[0].options.b.p_note,'Evidence checked');assert.equal(host.isConnected,true);assert.equal(h.doc.activeElement,opener);assert.equal(h.restores.length,1);assert.match(host.querySelector('.training-workflow-feedback').textContent,/Review submission failed/);
+});
+test('cancelled decision or note cannot steal focus after section, account, company, role or page changes',async()=>{
+ for(const step of ['decision','note'])for(const change of ['section','user','company','role','page','dismiss']){
+  const h=evidenceRuntime();await h.open();const {host,opener}=h.start();if(step==='note'){h.prompts[0].resolve('reviewed');await h.flush();}
+  if(change==='section')h.c.lcuSwitch('sessions');else if(change==='user')h.c.prof.id='other-user';else if(change==='company')h.state.company='other-company';else if(change==='role')h.state.role='employee';else if(change==='page')h.page.className='inactive';else host.remove();
+  h.prompts.at(-1).resolve(null);h.current.focus();const count=h.focusCalls.length;await h.flush();
+  assert.equal(h.doc.activeElement,h.current,step+' '+change);assert.notEqual(h.doc.activeElement,opener);assert.equal(h.focusCalls.length,count);assert.equal(h.rpcCalls().length,0);assert.equal(h.restores.length,change==='dismiss'?0:1,'Only the original connected host requests guarded restoration');
+ }
+});
+test('an identity change before an evidence-note response blocks the RPC and cannot restore old focus',async()=>{
+ for(const change of ['company','user']){const h=evidenceRuntime();await h.open();h.start();h.prompts[0].resolve('reviewed');await h.flush();if(change==='company')h.state.company='other-company';else h.c.prof.id='other-user';h.prompts[1].resolve('Old context evidence');h.current.focus();await h.flush();assert.equal(h.rpcCalls().length,0);assert.equal(h.doc.activeElement,h.current);}
+});
+test('successful evidence review replaces the panel while preserving its original register origin and return callback',async()=>{
+ const h=evidenceRuntime();await h.open();const {host}=h.start();h.prompts[0].resolve('reviewed');await h.flush();h.prompts[1].resolve('Evidence checked');await h.flush();const replacement=h.doc.getElementById('training-workflow-panel');
+ assert.equal(h.rpcCalls().length,1);assert.equal(host.isConnected,false);assert.notEqual(replacement,host);assert.equal(replacement.trainingOrigin,h.parentOrigin);assert.equal(replacement.trainingReturn,h.returnToRegister);assert.equal(h.restores.length,0,'Successful replacement uses its existing parent origin instead of restoring a removed action');assert.equal(h.toasts.length,1);
 });
