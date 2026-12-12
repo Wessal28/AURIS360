@@ -227,6 +227,7 @@ async function main() {
     const source = await responseText(deployedAssetUrl(appHtml, preview, fileName), { headers: previewHeaders })
       .catch((error) => fail(`${fileName} deployment verification failed (${error.message}).`));
     requireMarkers(source, fileName, [marker]);
+    assetSources.set(fileName, source);
   }
 
   requireMarkers(assetSources.get('module-print-catalogue.js'),'PPE captured report scopes',['scopeHeading','data-ppe-report-summary']);
