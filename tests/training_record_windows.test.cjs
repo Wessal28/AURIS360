@@ -83,3 +83,17 @@ test('training session view retains the full scoped saved values and manager act
   assert.ok(modal.querySelectorAll('.auris-readonly-field').filter(node=>node.classList.contains('wide')).some(node=>node.textContent.includes(record.objective)));
   assert.equal(r.doc.activeElement,modal.querySelector('.auris-readonly-close'));modal.trigger('keydown',{key:'Escape',preventDefault(){}});assert.equal(modal.isConnected,false);assert.equal(r.doc.activeElement,r.trigger);
 });
+
+for(const dismissal of ['header Close','footer Close','Escape','outside click'])test('session '+dismissal+' restores the original register row after it remounts during the read',async()=>{
+  const r=runtime(),record={id:'plan-one',company_id:'company-a',training_topic:'Fire response'},frames=[],restored=[];let finish;
+  r.trigger.id='session-row-action';const origin={focus:r.trigger,rowId:r.trigger.id,intent:4};
+  Object.assign(r.scope,{ccid:()=> 'company-a',prof:{id:'user-a'},isMgr:()=>false,tpTypeLabel:value=>value,tpProviderFromRecord:()=>'',escH:value=>String(value??''),displayRecordRef:()=> 'READ ONLY',toastActionError:(_action,_module,error)=>{throw error;},requestAnimationFrame:callback=>frames.push(callback),AurisTrainingRoute:{captureOrigin:()=>origin,restoreOrigin:value=>{restored.push(value);r.doc.getElementById(value.rowId)?.focus();}},api:()=>new Promise(resolve=>{finish=resolve;})});
+  const core=fs.readFileSync('auris-core.js','utf8'),start=core.indexOf('function aurisReadOnlyRecordModal('),end=core.indexOf('\nfunction aurisRowRecordId',start);vm.runInContext(core.slice(start,end),r.scope);vm.runInContext(fs.readFileSync('training-workflow.js','utf8'),r.scope);
+  const opening=r.scope.TrainingWorkflow.viewPlan(record.id);r.trigger.remove();const replacement=r.doc.createElement('button');replacement.id='session-row-action';r.doc.body.appendChild(replacement);r.doc.body.focus();finish([record]);await opening;
+  const modal=r.doc.getElementById('auris-readonly-record-modal');assert.ok(modal);
+  if(dismissal==='Escape')modal.trigger('keydown',{key:'Escape',preventDefault(){}});
+  else if(dismissal==='outside click')modal.trigger('click',{target:modal});
+  else{const close=modal.querySelectorAll('.auris-readonly-close')[dismissal==='header Close'?0:1];close.trigger('click');modal.trigger('click',{target:close});}
+  assert.equal(modal.isConnected,false);assert.equal(r.doc.activeElement,r.doc.body,'The generic modal captured BODY after the original row was replaced');assert.equal(restored.length,0,'Training waits until the generic close finishes');
+  frames.splice(0).forEach(callback=>callback());assert.equal(restored.length,1);assert.equal(restored[0],origin);assert.equal(r.doc.activeElement,replacement);
+});
