@@ -304,8 +304,11 @@ async function main() {
     "version:'1.0.0'", 'assertSession', 'dateState:dateState', 'project:project', 'mount:mount'
   ]);
   requireMarkers(assetSources.get('auris-fleet-list-workspace.js'), 'Fleet Management list workspace', [
-    "version:'1.0.0'", 'assertSession', 'checkState:checkState', 'project:project', 'mount:mount'
+    "version:'1.0.0'", 'assertSession', 'checkState:checkState', 'project:project', 'mount:mount', 'describeVehicle:describeVehicle', 'isMonthly:isMonthly', 'fuelSummary:fuelSummary', 'periodScope:periodScope'
   ]);
+  for(const [fileName,markers] of [['auris-esg-module.js',['function esgFuelNew(options)','options.equipmentId','esgEditingContext===context']],['auris-esg-followup.js',['function esgLoadFuelAssets(row,options)','options.requireAvailable']]]){
+    const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});requireMarkers(source,'Fleet guarded ESG entry · '+fileName,markers);assetSources.set(fileName,source);
+  }
   requireMarkers(assetSources.get('auris-atex-list-workspace.js'), 'ATEX Areas list workspace', [
     "version:'1.0.0'", 'assertSession', 'dateState:dateState', 'project:project', 'mount:mount'
   ]);
@@ -600,6 +603,10 @@ async function main() {
   const ppeReview = await require('./verify-ppe-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','ppe-review-staging.json')});
   if(!['passed','passed_with_limitations'].includes(ppeReview.status)||ppeReview.cleanup.status!=='not_required'||ppeReview.cleanup.remaining.length||!ppeReview.checks.every(check=>check.read_only===true))fail(ppeReview.error||'PPE read-only prerequisite verification failed.');
   checks.push({label:'PPE authenticated read-only prerequisites',accessible:true,read_only:true,checks:ppeReview.checks.length,mutation_scope:ppeReview.mutation_scope,limitations:ppeReview.limitations});
+
+  const fleetReview = await require('./verify-fleet-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','fleet-review-staging.json')});
+  if(!['passed','passed_with_limitations'].includes(fleetReview.status)||fleetReview.cleanup.status!=='not_required'||fleetReview.cleanup.remaining.length||!fleetReview.checks.every(check=>check.read_only===true))fail(fleetReview.error||'Fleet read-only prerequisite verification failed.');
+  checks.push({label:'Fleet authenticated read-only prerequisites',accessible:true,read_only:true,checks:fleetReview.checks.length,mutation_scope:fleetReview.mutation_scope,limitations:fleetReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 

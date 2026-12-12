@@ -1,5 +1,76 @@
 .fleet-readonly-window{padding:24px;background:#edf3f7}.fleet-readonly-window .r5-record-dialog{width:min(1200px,100%);max-width:1200px;border-radius:18px}.fleet-readonly-window header{background:#effaf7}.fleet-readonly-window [role=alert]{padding:16px;background:#fff2dd;color:#794900}.fleet-readonly-window footer{flex-wrap:wrap}.fleet-readonly-window .r5-detail-grid strong{overflow-wrap:anywhere}#fleet-vehicle-modal>.card{max-height:90vh;overflow:auto}@media(max-width:600px){.fleet-readonly-window{padding:8px}.fleet-readonly-window .r5-view-tabs{flex-wrap:wrap}}
 
+/* Fleet review stays scoped; the application's final mobile sheet remains last. */
+#page-fleet,#page-fleet .card,#page-fleet [id$="-list"]{box-sizing:border-box;min-width:0;max-width:100%}
+#page-fleet :is(input,select){box-sizing:border-box;min-width:0;max-width:100%}
+#page-fleet .btn,#fleet-detail-modal .btn,#fleet-inspection-modal .btn{min-height:38px;min-width:38px;white-space:nowrap!important;word-break:normal!important}
+#page-fleet .fleet-register-filters,#page-fleet .fleet-filters{display:flex;gap:10px;flex-wrap:wrap}
+#page-fleet .fleet-review-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:16px 0}
+#page-fleet .fleet-review-filters>label{display:flex;flex:1 1 180px;flex-direction:column;gap:5px;min-width:0;font-size:12px}
+#page-fleet .fleet-review-filters>label[for="fleet-search"]{flex:2 1 240px}
+#page-fleet #fleet-search{display:block!important;box-sizing:border-box;width:100%;min-height:38px;padding:9px 12px;border:1px solid var(--border,#d2ddd8);border-radius:8px;background:white;font:inherit}
+#page-fleet .fleet-review-filters select{min-height:38px}
+#page-fleet .ave-toolbar{gap:8px;align-items:end}
+#page-fleet #fleet-list .ave-table-wrap{width:100%;max-width:100%;min-width:0;overflow:auto}
+#page-fleet #fleet-list table,#page-fleet #fleet-inspection-list table,#page-fleet #fleet-fuel-list table{width:100%!important;min-width:0!important;table-layout:fixed}
+#page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) :is(th,td){padding:10px!important;vertical-align:top;min-width:0;white-space:normal!important;overflow-wrap:break-word;word-break:normal!important}
+#page-fleet #fleet-list [data-view-field="title"]{width:20%}
+#page-fleet #fleet-list [data-view-field="last_check"],#page-fleet #fleet-list [data-view-field="next_due"]{white-space:nowrap!important;overflow-wrap:normal}
+#page-fleet #fleet-list :is(th:last-child,td:last-child){box-sizing:border-box;width:158px!important;min-width:158px!important;position:sticky;right:0;background:#fff;z-index:2}
+#page-fleet #fleet-list .ave-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:start}
+#page-fleet #fleet-list .ave-icon-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:62px!important;min-height:38px!important;padding:8px!important}
+#page-fleet .fleet-row-more>summary{box-sizing:border-box;cursor:pointer;list-style:none;border:1px solid #c4d8d1;border-radius:7px;padding:9px;min-height:38px;min-width:62px;font-size:12px;font-weight:650;background:white}
+#page-fleet .fleet-row-more>summary:after{content:' ▾'}
+#page-fleet .fleet-row-more:not([open])>[data-view-action]{display:none!important}
+#page-fleet .fleet-row-more[open]{padding:5px;background:#f1f8f4;border:1px solid #d4e4dc;border-radius:8px}
+#page-fleet .fleet-row-more[open]>[data-view-action]{display:flex;width:100%;margin-top:5px}
+#fleet-source-status:not(:empty){padding:10px;background:#fff5dc;border:1px solid #eddcb3;border-radius:8px}
+#page-fleet :is(#fleet-m3scope,#fleet-m3active-note,#fleet-m3overdue-note,#fleet-m3fuel-note,#fleet-m3co2-note){font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+:is(#fleet-detail-modal,#fleet-inspection-modal).fleet-readonly-window{position:fixed;inset:0;z-index:10000;display:flex;justify-content:flex-end;padding:0!important;background:#123a3455;overflow:hidden}
+:is(#fleet-detail-modal,#fleet-inspection-modal).fleet-readonly-window>.r5-record-dialog{box-sizing:border-box;width:min(980px,100vw);max-width:100%;height:100dvh;max-height:100dvh;overflow:auto;margin:0;border-radius:12px 0 0 12px;padding:0;font-size:14px;line-height:1.5}
+.fleet-readonly-window>.r5-record-dialog>header{display:flex;justify-content:space-between;align-items:start;gap:16px;padding:18px;border-bottom:1px solid #d8e6df}
+.fleet-readonly-window header>div{min-width:0;overflow-wrap:anywhere}
+.fleet-readonly-window h2{margin:5px 0;font-size:24px;line-height:1.25}
+.fleet-readonly-window .fleet-record-assurance,.fleet-readonly-window [data-panel],.fleet-readonly-window .fleet-record-section{padding:14px 18px}
+.fleet-readonly-window .fleet-restriction{padding:10px;border-radius:8px;background:#eef4f2}
+.fleet-readonly-window .fleet-restriction.is-restricted{background:#fff0f0;color:#932626;border:1px solid #e8bcbc}
+.fleet-readonly-window .fleet-restriction.is-unknown{background:#fff5de;color:#75551b;border:1px solid #e8d6a9}
+.fleet-readonly-window .r5-view-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px;border-bottom:1px solid #d8e6df}
+.fleet-readonly-window .r5-view-tabs button{min-height:40px;padding:8px 14px;font-size:14px}
+.fleet-readonly-window .fleet-record-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fleet-readonly-window .fleet-record-fields>div{background:#f3f7f5;border-radius:8px;padding:12px;min-width:0}
+.fleet-readonly-window dt{font-size:12px;color:#526b64;font-weight:650}
+.fleet-readonly-window dd{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fleet-readonly-window .fleet-record-table{max-width:100%;overflow:auto}
+.fleet-readonly-window table{width:100%;border-collapse:collapse;font-size:14px}
+.fleet-readonly-window :is(th,td){padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dce6e1}
+.fleet-readonly-window th{background:#edf5f1;font-size:12px;color:#294f44}
+.fleet-readonly-window footer{display:flex;gap:8px;flex-wrap:wrap;padding:14px 18px;border-top:1px solid #d8e6df}
+.fleet-readonly-window .fleet-source-notice{padding:10px;background:#fff6df;border-radius:8px}
+.fleet-readonly-window .fleet-source-notice .btn{margin:7px}
+#fleet-vehicle-modal,#fleet-service-modal,#fleet-service-record-modal{z-index:10020!important}
+body:has(#page-fleet.active) #app-confirm3modal{z-index:10050!important}
+#mrp-options [data-fleet-report-summary]{padding:10px;background:#eff7f2;border:1px solid #c8dfd1;border-radius:8px;font-weight:650}
+@media(max-width:1024px){#page-fleet #fleet-list :is(th,td){padding:8px!important}#page-fleet #fleet-list [data-view-field="lifecycle"]{display:none!important}.fleet-readonly-window .fleet-record-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ #page-fleet .fleet-review-filters>label{flex-basis:100%}
+ #page-fleet #fleet-list .ave-table-wrap{overflow:visible;max-height:none}
+ #page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) :is(table,tbody,tr){display:block;box-sizing:border-box;width:100%!important;min-width:0!important;max-width:100%}
+ #page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) thead{display:none!important}
+ #page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) tr{padding:10px;border:1px solid #d2e2d9;border-radius:10px;margin-bottom:12px;background:white}
+ #page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) td{display:grid!important;grid-template-columns:105px minmax(0,1fr);gap:8px;box-sizing:border-box;width:100%!important;min-width:0!important;max-width:100%;position:static!important;border:0;padding:8px!important}
+ #page-fleet :is(#fleet-list,#fleet-inspection-list,#fleet-fuel-list) td:before{content:attr(data-view-label);font-size:12px;font-weight:650;color:#526b64}
+ #page-fleet :is(#fleet-inspection-list,#fleet-fuel-list) td:before{content:attr(data-fleet-label)}
+ #page-fleet #fleet-list :is([data-view-field="title"],td:last-child){grid-template-columns:minmax(0,1fr)}
+ .fleet-readonly-window>.r5-record-dialog{width:100%!important;border-radius:0!important}
+ .fleet-readonly-window .fleet-record-table{overflow:visible}
+ .fleet-readonly-window .fleet-record-table :is(table,tbody,tr){display:block;width:100%;box-sizing:border-box}
+ .fleet-readonly-window .fleet-record-table thead{display:none}
+ .fleet-readonly-window .fleet-record-table tr{padding:8px;border:1px solid #d6e5dc;border-radius:8px;margin-bottom:10px}
+ .fleet-readonly-window .fleet-record-table td{display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px;overflow-wrap:anywhere;border:0;padding:8px}
+ .fleet-readonly-window .fleet-record-table td:before{content:attr(data-fleet-label);font-weight:650;color:#526b64;font-size:12px}
+}
+
 /* Compact vehicle checks keep employee choices and save actions in view. */
 #fleet-check-modal{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55)}
 #fleet-check-modal .fleet-check-dialog{width:min(960px,100%);max-width:960px;max-height:calc(100dvh - 32px);display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:14px}

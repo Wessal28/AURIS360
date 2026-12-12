@@ -22,11 +22,21 @@ test('RCD register separates devices from test instruments and supports make, DB
   assert.match(migration, /add column if not exists distribution_board_reference text/);
 });
 
-test('Fleet has a read-only four-tab vehicle viewer and persistent servicing records', () => {
-  assert.match(core, /function fleetOpenVehicleDetail/);
-  for (const label of ['Details','Inspection records','Fuel consumption','Servicing records']) assert.match(core, new RegExp(label));
-  assert.match(core, /equipment_maintenance_events/);
-  assert.match(core, /function fleetOpenServiceForm/);
+test('Fleet has a read-only four-tab vehicle viewer and persistent servicing records', async () => {
+  const {runtime}=require('./helpers/fleet_review_runtime.cjs');
+  const service={id:'f2400000-0000-4000-8000-000000000020',company_id:'company-a',equipment_id:'vehicle-a',reference:'Fictional saved service',status:'planned'};
+  const h=runtime({api:async(url,options,next)=>url.startsWith('/equipment_maintenance_events?')&&!options.m?[service]:next(url,options)});
+  try{
+    assert.equal(/function fleetOpenVehicleDetail\(id\)\{return fleetRecordWindow\(id,'view'\);\}/.test(core),true,'Vehicle entry delegates to the fresh read-only record route');
+    await h.c.fleetOpenVehicleDetail(h.vehicle.id);const viewer=h.doc.getElementById('fleet-detail-modal');assert.equal(!!viewer,true);
+    const tabs=viewer.querySelectorAll('[data-tab]');assert.deepEqual(tabs.map(button=>button.dataset.tab),['details','inspections','fuel','services']);
+    for(const tab of tabs){await tab.trigger('click');assert.equal(viewer.querySelector('[data-panel="'+tab.dataset.tab+'"]').hidden,false,'Each saved-record section opens');}
+    const request=h.requests.find(call=>call.path.startsWith('/equipment_maintenance_events?'));const query=new URL(request.path,'https://example.test').searchParams;
+    assert.equal(query.get('company_id'),'eq.company-a');assert.equal(query.get('equipment_id'),'eq.vehicle-a');
+    const openService=viewer.querySelector('[data-fleet-service]');assert.equal(openService.dataset.fleetService,service.id);await openService.trigger('click');
+    assert.equal(!!h.doc.getElementById('fleet-service-record-modal'),true);assert.match(h.doc.getElementById('fleet-service-record-modal').textContent,/Fictional saved service/);
+    assert.equal(h.requests.some(call=>['POST','PATCH','DELETE'].includes(call.request.m)),false,'Viewing saved history performs no business write');
+  }finally{h.dispose();}
 });
 
 test('Site Map is map-first, supports record positioning and opens incident/location details', () => {

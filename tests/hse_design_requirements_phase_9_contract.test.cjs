@@ -37,21 +37,28 @@ test('Lifting category is locked and six-month frequency is supported', () => {
 
 test('Fleet owns its add and edit vehicle workflow', () => {
   const js = read('auris-core.js');
-  assert.match(js, /function fleetNewVehicle\(\)\{fleetOpenVehicleForm\(null\);\}/);
-  assert.match(js, /function fleetOpenVehicleForm/);
-  assert.match(js, /category:'vehicle',is_vehicle:true/);
+  assert.equal(/function fleetNewVehicle\(\)\{return fleetOpenVehicleForm\(null\);\}/.test(js), true, 'New delegates to the Fleet editor and returns its result');
+  const formStart = js.indexOf('function fleetOpenVehicleForm(');
+  assert.equal(formStart >= 0, true, 'Fleet owns the vehicle editor');
+  const form = js.slice(formStart, js.indexOf('\n//', formStart + 40));
+  const newDefaults = /if\(!id\)\{body\.category='vehicle';body\.is_vehicle=true;body\.inspection_frequency='monthly';body\.created_by=editContext\.userId;\}/;
+  assert.equal(newDefaults.test(form), true, 'Vehicle classification and monthly defaults apply only to deliberate creation');
+  const baseBody = /var body=\{([^;]+)\};/.exec(form)?.[1] || '';
+  assert.equal(baseBody.length > 0, true, 'The vehicle request body is present');
+  assert.equal(/\b(?:category|is_vehicle|inspection_frequency|assigned_to|assigned_to_name)\s*:/.test(baseBody), false, 'Unrelated edits omit stored classification, frequency and assignment fields');
+  assert.equal(/\bbody\.(?:category|is_vehicle|inspection_frequency|assigned_to|assigned_to_name)\s*=/.test(form.replace(newDefaults, '')), false, 'Saved ownership fields are not overwritten outside creation defaults');
   const start = js.indexOf('function fleetMonthlyCheck');
   const end = js.indexOf('function fleetFuelNew', start);
   const section = js.slice(start, end);
-  assert.match(section, /inspection_type:'periodic'/);
-  assert.match(section, /inspected_by_name:inspectorName/);
-  assert.doesNotMatch(section, /inspected_by:prof\?\.id/);
-  assert.match(read('supabase/migrations/20260820000000_production_schema_baseline.sql'), /tool_inspections_inspected_by_fkey FOREIGN KEY \(inspected_by\) REFERENCES public\.people\(id\)/);
-  assert.match(read('supabase/migrations/20261124010000_fleet_monthly_check_repair.sql'), /'Fleet monthly check', auth.uid\(\)/);
-  assert.match(section, /<option value="">Not checked<\/option>/);
-  assert.match(section, /<option value="na">N\/A - justified<\/option>/);
-  assert.match(section, /Answer every check before saving/);
-  assert.doesNotMatch(section, /showPage\('tools'/);
+  assert.equal(/inspection_type:'periodic'/.test(section), true);
+  assert.equal(/inspected_by_name:inspectorName/.test(section), true);
+  assert.equal(/inspected_by:prof\?\.id/.test(section), false);
+  assert.equal(/tool_inspections_inspected_by_fkey FOREIGN KEY \(inspected_by\) REFERENCES public\.people\(id\)/.test(read('supabase/migrations/20260820000000_production_schema_baseline.sql')), true);
+  assert.equal(/'Fleet monthly check', auth.uid\(\)/.test(read('supabase/migrations/20261124010000_fleet_monthly_check_repair.sql')), true);
+  assert.equal(/<option value="">Not checked<\/option>/.test(section), true);
+  assert.equal(/<option value="na">N\/A - justified<\/option>/.test(section), true);
+  assert.equal(/Answer every check before saving/.test(section), true);
+  assert.equal(/showPage\('tools'/.test(section), false);
 });
 
 test('ATEX exposes a tenant zoning plan and Site Map de-duplicates matched incidents', () => {

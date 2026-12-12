@@ -481,6 +481,11 @@
       "order": 96,
       "file": "20261212050000_ppe_review_workflow_repair.sql",
       "sha256": "5af8de4e425156261faa7d54877c90465c045373a01345bca8e1b8aa63549a38"
+    },
+    {
+      "order": 97,
+      "file": "20261212060000_fleet_review_workflow_repair.sql",
+      "sha256": "f5ac2a79a7937c237ec56110461b66ad0412d5ca473589fadc73812cfa3963f4"
     }
   ]
 }
