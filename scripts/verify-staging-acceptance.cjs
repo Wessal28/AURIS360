@@ -145,6 +145,10 @@ async function main() {
   const chemicalRecordSource=await responseText(deployedAssetUrl(appHtml,preview,'auris-chemical-records.js'),{headers:previewHeaders});
   requireMarkers(chemicalRecordSource,'Chemical records',['chemOpenRecordRequest','chemAssertEditor']);
   assetSources.set('auris-chemical-records.js',chemicalRecordSource);
+  for(const [fileName,markers] of [['chemical-review-status.js',['AurisChemicalStatus','provenance:provenance','evidence:evidence']],['chemical-review-workspace.css',['chem-status-summary','chem-filter-sheet']],['auris-chemical-product-save.js',['async function chemSave()','ccuProductSaveState']]]){
+    const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
+    requireMarkers(source,fileName,markers);assetSources.set(fileName,source);
+  }
   const fireRecordSource=await responseText(deployedAssetUrl(appHtml,preview,'auris-fire-records.js'),{headers:previewHeaders});
   requireMarkers(fireRecordSource,'Fire certificate records',['fireOpenRecordRequest','fireAssertEditor']);
   assetSources.set('auris-fire-records.js',fireRecordSource);
@@ -561,6 +565,10 @@ async function main() {
   const trainingReview = await require('./verify-training-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','training-review-staging.json')});
   if(trainingReview.status==='failed')fail(trainingReview.error||'Training disposable fixture verification failed.');
   checks.push({label:'Training authenticated disposable workflows',accessible:true,checks:trainingReview.checks.length,cleanup:trainingReview.cleanup.status,limitations:trainingReview.limitations});
+
+  const chemicalReview = await require('./verify-chemical-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','chemical-review-staging.json')});
+  if(chemicalReview.status==='failed')fail(chemicalReview.error||'Chemical disposable fixture verification failed.');
+  checks.push({label:'Chemical authenticated disposable workflows',accessible:true,checks:chemicalReview.checks.length,cleanup:chemicalReview.cleanup.status,limitations:chemicalReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 

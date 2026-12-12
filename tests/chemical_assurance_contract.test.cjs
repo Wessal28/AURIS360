@@ -45,25 +45,27 @@ test('new chemical risk remains unassessed until hazards and exposure inputs are
 });
 
 test('register separates SDS file, age and competent validation',()=>{
-  const context={Date};vm.createContext(context);vm.runInContext(read('auris-chemical-list-workspace.js'),context);
+  const context={Date};vm.createContext(context);vm.runInContext(read('chemical-review-status.js'),context);vm.runInContext(read('auris-chemical-list-workspace.js'),context);
   const rows=[{id:'chem-1',company_id:'co-a',product_name:'Cleaner',sds_file_name:'cleaner.pdf',sds_revision_date:'2018-01-01',risk_score:null,risk_level:'unassessed',status:'active'}];
   const current={companyId:'co-a'};
   const missing=context.AurisChemicalListWorkspace.project(rows,current,{sdsSnapshot:{loaded:true,rows:[]}},new Date('2026-10-14'))[0];
   assert.equal(missing.sds_document,'Reference only');assert.equal(missing.sds,'Stale');assert.equal(missing.sds_validation,'No validation record');assert.equal(missing.risk_level,'Unassessed');assert.equal(missing.risk_score,'');
-  const reviewed=context.AurisChemicalListWorkspace.project(rows,current,{sdsSnapshot:{loaded:true,rows:[{chemical_id:'chem-1',validation_status:'current'}]}},new Date('2026-10-14'))[0];
-  assert.equal(reviewed.sds_validation,'Current validated');
+  const reviewed=context.AurisChemicalListWorkspace.project(rows,current,{sdsSnapshot:{loaded:true,rows:[{company_id:'co-a',chemical_id:'chem-1',validation_status:'current'}]}},new Date('2026-10-14'))[0];
+  assert.equal(reviewed.sds_validation,'Recorded Current · Validation evidence incomplete');
 });
 
 test('emergency cards are deliberately selected and retain draft and source warnings',()=>{
   const source=read('chemical-control-upgrade.js').replace(/\}\)\(\);\s*$/,'window.__test={C,emergencyCard,ccuEmergencySummary};})();');
-  const context={URL,window:{loadChemical:()=>{},chemNew:()=>{},chemEdit:()=>{},chemBack:()=>{}}};
-  vm.createContext(context);vm.runInContext(source,context);
-  const product={id:'chem-1',product_name:'Cleaner',first_aid:'Rinse with water. Seek medical advice if symptoms continue.',sds_file_url:'https://example.com/sds.pdf'};
+  const context={URL,ccid:()=> 'co-a',window:{loadChemical:()=>{},chemNew:()=>{},chemEdit:()=>{},chemBack:()=>{}}};
+  vm.createContext(context);vm.runInContext(read('chemical-review-status.js'),context);vm.runInContext(source,context);
+  const product={id:'chem-1',company_id:'co-a',product_name:'Cleaner',first_aid:'Rinse with water. Seek medical advice if symptoms continue.',sds_file_url:'https://example.com/sds.pdf'};
   const card=context.window.__test.emergencyCard(product);
   assert.match(card,/class="ccu-emergency-select"/);assert.doesNotMatch(card,/class="ccu-emergency-select"[^>]*checked/);
   assert.match(card,/draft card/i);assert.match(card,/Open original SDS/);assert.match(card,/noopener noreferrer/);
-  context.window.__test.C.sds=[{chemical_id:'chem-1',validation_status:'current',emergency_summary_reviewed_at:'2026-10-14',emergency_summary:{hazards:'Irritant',first_aid:'Rinse eyes',ppe:'Wear gloves',storage:'Keep closed'}}];
-  assert.match(context.window.__test.emergencyCard(product),/reviewed card/i);
+  context.window.__test.C.scope={companyId:'co-a'};context.window.__test.C.sdsLoaded=true;
+  context.window.__test.C.sds=[{id:'sds-1',company_id:'co-a',chemical_id:'chem-1',validation_status:'current',reviewer_id:'reviewer',validated_at:'2026-10-14',source_reference:'Manufacturer SDS',revision_date:'2026-10-01',language_code:'en',jurisdiction:'MU',emergency_summary_reviewed_at:'2026-10-14',emergency_summary_reviewed_by:'reviewer',emergency_summary:{hazards:'Irritant',first_aid:'Rinse eyes',ppe:'Wear gloves',storage:'Keep closed'}}];
+  assert.match(context.window.__test.emergencyCard(product),/reviewed emergency summary recorded/i);
+  context.window.__test.C.sdsLoaded=false;assert.match(context.window.__test.emergencyCard(product),/draft/i);
 });
 
 test('database protects use approval, review history and change impact',()=>{

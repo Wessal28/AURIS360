@@ -11,7 +11,7 @@ const TENANT = 'AURIS360 Staging Test';
 const SECOND_TENANT = 'AURIS360 Staging Isolation Test';
 const MANAGERS = ['admin', 'company_admin', 'manager', 'hse_manager', 'hse_officer', 'site_manager'];
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const SAFE_CODES = new Set(['42501', 'P0001', '23514', '23503', '42P01', '42703', 'PGRST202', 'PGRST204', 'PGRST205']);
+const SAFE_CODES = new Set(['42501', 'P0001', '23514', '23503', '23505', '40001', '22023', '42P01', '42703', 'PGRST202', 'PGRST204', 'PGRST205']);
 function ensure(condition, message) { if (!condition) throw Error(message); }
 function required(env, key) { const value = String(env[key] || '').trim(); ensure(value, `${key} is required.`); return value; }
 function https(value, label) {

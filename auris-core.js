@@ -8515,18 +8515,24 @@ async function loadChemical(){
   var print=document.getElementById('chem3print-btn');
   if(print)print.style.display='inline-flex';
   var sf=document.getElementById('chem3status-filter');if(sf&&!sf.value)sf.value='active';
-  chemLoad();
+  return chemLoad();
 }
 
+var chemLoadSequence=0;
 async function chemLoad(){
   var el=document.getElementById('chem3table');if(!el)return;
+  var request=++chemLoadSequence,context=AurisChemicalListWorkspace.session();
   el.innerHTML='<div class="loading-msg">Loading...</div>';
   try{
     var d=await api('/chemical_register?select=*'+cf()+'&order=product_name.asc');
+    if(request!==chemLoadSequence)return;
+    AurisChemicalListWorkspace.assertSession(context);
     chemData=(d||[]).filter(function(x){return x.status!=='deleted';});
     chemRenderMetrics();
     chemRenderTable();
   }catch(e){
+    if(request!==chemLoadSequence)return;
+    try{AurisChemicalListWorkspace.assertSession(context);}catch(_){return;}
     el.innerHTML=setupFriendlyMessage('Chemical Control',e.message);
   }
 }
@@ -8581,7 +8587,7 @@ async function chemUploadPendingSds(){
   return {sds_file_url:SB+'/storage/v1/object/public/'+DC_BUCKET+'/'+encoded,sds_file_path:path,sds_file_mime:file.type||'application/pdf'};
 }
 function chemShowForm(){document.getElementById('chem3register-view').style.display='none';document.getElementById('chem3form3view').style.display='block';}
-async function chemBack(){document.getElementById('chem3form3view').style.display='none';document.getElementById('chem3register-view').style.display='block';await chemLoad();}
+async function chemBack(){chemRecordContext=null;document.getElementById('chem3form3view').style.display='none';document.getElementById('chem3register-view').style.display='block';await chemLoad();}
 
 function chemNew(){
   if(!isMgr())return toast('Manager access is required to create chemicals.',false);
@@ -8859,67 +8865,7 @@ function chemApplySdsText(text,fileName){
   chemUpdateRiskPreview();
 }
 
-async function chemSave(){
-  try{chemAssertEditor();}catch(error){return toast(error.message,false);}
-  if(!workflowCanMutate('chemical','chemicals'))return;
-  if(!isMgr()){toast('Only managers/admins can save chemicals',false);return;}
-  var product=document.getElementById('chem3product')?.value?.trim();
-  if(!product){toast('Please enter product name',false);return;}
-  var g=function(id){var el=document.getElementById(id);return el?el.value||null:null;};
-  var r=chemRiskFromForm();
-  if(['high','critical'].includes(r.level)&&!g('chem3controls')){toast('Please enter existing exposure controls for high/critical chemical risk.',false);return;}
-  var reviewDate=g('chem3review');
-  if(!reviewDate){var d=new Date();d.setFullYear(d.getFullYear()+1);reviewDate=d.toISOString().slice(0,10);}
-  var previous=chemEditId?(chemData.find(function(x){return x.id===chemEditId;})||{}):{};
-  var body={company_id:chemRecordContext.companyId,product_name:product,supplier:g('chem3supplier'),manufacturer:g('chem3manufacturer'),sds_file_name:g('chem3sds-file'),sds_file_url:previous.sds_file_url||null,sds_file_path:previous.sds_file_path||null,sds_file_mime:previous.sds_file_mime||null,sds_revision_date:g('chem3sds-date')||null,signal_word:g('chem3signal'),hazard_identification:g('chem3hazards'),hazard_statements:chemSplitList(g('chem3hcodes')),hazard_pictograms:chemHazardPictogramPayload(g),exposure_routes:chemSplitList(g('chem3routes')),exposure_consequences:g('chem3consequences'),first_aid:g('chem3firstaid'),handling_storage:g('chem3handling'),ppe_required:g('chem3ppe'),location:g('chem3location'),department:g('chem3dept'),process_use:g('chem3use'),quantity_stored:g('chem3qty'),persons_exposed:parseInt(g('chem3persons'))||0,exposure_frequency:g('chem3frequency')||null,exposure_duration:g('chem3duration')||null,task_type:g('chem3task')||null,existing_controls:g('chem3controls'),risk_score:r.score,risk_level:r.level,recommendations:g('chem3recommendations'),status:g('chem3status')||'active',review_date:reviewDate,updated_at:new Date().toISOString()};
-  var shouldCreateAction=['high','critical'].includes(r.level)&&previous.risk_level!==r.level;
-  var savedChemId=null, savedChemRef=null;
-  try{
-    var saveCompany=String(ccid()||''),saveUser=String(prof?.id||''),saveEditId=chemEditId;
-    var uploaded=await chemUploadPendingSds();
-    if(saveCompany!==String(ccid()||'')||saveUser!==String(prof?.id||'')||saveEditId!==chemEditId)throw new Error('The company, account or chemical changed during SDS upload. Reopen the intended chemical before saving.');
-    chemAssertEditor();
-    if(uploaded)Object.assign(body,uploaded);
-    if(chemEditId){
-      var updateBody=Object.assign({},body);
-      delete updateBody.company_id;
-      var updated=await api('/chemical_register?id=eq.'+encodeURIComponent(chemEditId)+'&company_id=eq.'+encodeURIComponent(chemRecordContext.companyId),{m:'PATCH',p:'return=representation',b:updateBody});
-      if(Array.isArray(updated)&&!updated.length){throw new Error('row-level security policy blocked chemical update');}
-      var original=chemData.find(function(x){return x.id===chemEditId;})||{};
-      var saved=Object.assign({},original,updateBody,updated?.[0]||{});
-      chemData=chemData.map(function(x){return x.id===chemEditId?saved:x;});
-      savedChemId=chemEditId;
-      savedChemRef=saved.chemical_ref||saved.id?.slice(0,8)||product;
-      toast('Chemical updated');
-    }
-    else{
-      body.created_by=prof?.id;
-      var res=await api('/chemical_register',{m:'POST',p:'return=representation',b:body});
-      if(res?.[0]?.id){
-        chemAssertEditor();
-        var ref=await nextCompanyRef('chemical_register','chemical_ref','CHEM-');
-        chemAssertEditor();
-        await api('/chemical_register?id=eq.'+encodeURIComponent(res[0].id)+'&company_id=eq.'+encodeURIComponent(chemRecordContext.companyId),{m:'PATCH',p:'return=minimal',b:{chemical_ref:ref}});
-        savedChemId=res[0].id;
-        savedChemRef=ref;
-      }
-      toast('Chemical saved');
-    }
-    chemAssertEditor();
-    if(shouldCreateAction){
-      try{
-        await api('/action_tracker',{m:'POST',p:'return=minimal',b:{
-          company_id:chemRecordContext.companyId,title:'Review chemical exposure controls: '+product.substring(0,60),
-          source_type:'chemical',source_module:'chemical',source_id:savedChemId,source_ref:'Chemical - '+(savedChemRef||product),
-          action_type:'corrective',
-          description:'Review chemical exposure controls for '+product+' ('+r.level+' risk). '+(g('chem3recommendations')||g('chem3controls')||'Confirm controls, PPE, storage, training and exposure monitoring.'),
-          priority:r.level==='critical'?'critical':'high',status:'open',created_by:prof?.id
-        }});
-      }catch(ex){console.warn('Chemical MAP action failed',ex);}
-    }
-    chemPendingSdsFile=null;chemBack();
-  }catch(e){toast(actionErrorMessage('Save chemical','Chemical Control',e.message),false);}
-}
+// Chemical product saving is loaded from auris-chemical-product-save.js.
 
 async function chemDelete(){
   try{chemAssertEditor();}catch(error){return toast(error.message,false);}

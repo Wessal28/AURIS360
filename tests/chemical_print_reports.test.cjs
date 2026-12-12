@@ -3,7 +3,7 @@ const source=fs.readFileSync('chemical-print-reports.js','utf8'),projection=fs.r
 function element(){return {events:{},value:'',disabled:false,hidden:false,textContent:'',isConnected:true,addEventListener(k,fn){this.events[k]=fn;},focus(){},setAttribute(){}};}
 function dialogFixture(){
  const d=element(),fields={};for(const key of ['report','product','scope','format','selection','paper'])fields[key]=element();fields.product.options=[{textContent:''}];fields.scope.value='all';fields.format.value='summary';fields.selection.value='selected';fields.paper.value='A4';
- const form=element(),nodes={'form':form,'[data-cancel]':element(),'[data-scope]':element(),'[data-format]':element(),'[data-selection]':element(),'[data-error]':element(),'[type="submit"]':element()};form.elements=fields;form.querySelector=s=>nodes[s];d.querySelector=s=>nodes[s];d.close=()=>{};d.remove=()=>{d.isConnected=false;};d.showModal=()=>{};return {d,form,nodes,fields};
+ const form=element(),nodes={'form':form,'[data-cancel]':element(),'[data-scope]':element(),'[data-format]':element(),'[data-selection]':element(),'[data-error]':element(),'[type="submit"]':element()};form.elements=fields;form.insertBefore=node=>{nodes['[data-chemical-scope]']=node;};form.querySelector=s=>nodes[s];d.querySelector=s=>nodes[s];d.close=()=>{};d.remove=()=>{d.isConnected=false;};d.showModal=()=>{};return {d,form,nodes,fields};
 }
 function runtime(){
  let current={company:'client',user:'user',role:'company_admin'},denied=new Set(),hook=null,popupBlocked=false;const requests=[],previews=[],windows=[],messages=[];
@@ -12,7 +12,7 @@ function runtime(){
   {id:'b',company_id:'client',chemical_ref:'CHEM-002',product_name:'Unassessed product',status:'active',risk_level:null,risk_score:null},
   {id:'deleted',company_id:'client',chemical_ref:'CHEM-DEL',product_name:'Deleted product',status:'deleted'}
  ],chemical_sds_versions:[{id:'s1',company_id:'client',chemical_id:'a',validation_status:'pending',extraction_status:'completed',file_name:'source.pdf',source_reference:'Manufacturer SDS',revision_date:'2026-01-01',created_at:'2026-02-01'}],chemical_use_approvals:[{id:'use',company_id:'client',chemical_id:'a',reference:'USE-1',task_name:'Decant',status:'proposed',conditions:'Review before use',maximum_quantity:0,quantity_unit:'litres',substitution_considered:false,sds_review_required:true}],chemical_inventory_events:[{id:'e1',company_id:'client',chemical_id:'a',reference:'EV-1',event_type:'receipt',event_date:'2026-10-20',quantity:2,unit:'litres'},{id:'e2',company_id:'client',chemical_id:'a',reference:'EV-2',event_type:'disposal',event_date:'2026-10-20',quantity:3,unit:'kg'},{id:'e3',company_id:'client',chemical_id:'a',reference:'EV-3',event_type:'adjustment',event_date:'2026-10-20',quantity:0,unit:'containers'}]};
- const dialogs=[],doc={activeElement:element(),getElementById:id=>dialogs.find(x=>x.d.id===id&&x.d.isConnected)?.d||null,body:{appendChild(){}},createElement:()=>{const d=dialogFixture();dialogs.push(d);return d.d;}};
+ const dialogs=[],doc={activeElement:element(),getElementById:id=>dialogs.find(x=>x.d.id===id&&x.d.isConnected)?.d||null,body:{appendChild(){}},createElement:tag=>{if(tag!=='dialog')return element();const d=dialogFixture();dialogs.push(d);return d.d;}};
  const c={console,Intl,Date,Set,Map,document:doc,toast:(v)=>messages.push(v),chemData:[{product_name:'Cached wrong-company product'}],AurisChemicalReportState:()=>({tab:'register',filters:{},selectedEmergencyIds:['a'],context:{...current}})};c.window=c;
  function check(ctx,moduleKey,section){assert.equal(moduleKey,'chemical');if(JSON.stringify(ctx)!==JSON.stringify(current))throw Error('Account or company changed');for(const s of [].concat(section||[]))if(denied.has(s))throw Error('Cannot view '+s);}
  c.AurisModuleReports={context:()=>({...current}),check,allowed:(m,s)=>!denied.has(s),company:()=>({name:'Selected Client',logo_url:'/client.png'}),ensureStyle(){},
@@ -20,7 +20,7 @@ function runtime(){
   reserve(){if(popupBlocked)throw Error('Allow pop-ups');const w={closed:false,close(){this.closed=true;}};windows.push(w);return w;},
   async preview(s){check(s.context,s.moduleKey,s.section);if(s.preparedWindow?.closed)throw Error('Preview cancelled');previews.push(s);return s;}
  };
- vm.createContext(c);vm.runInContext(projection,c);vm.runInContext(source,c);
+ vm.createContext(c);vm.runInContext(fs.readFileSync('chemical-review-status.js','utf8'),c);vm.runInContext(projection,c);vm.runInContext(source,c);
  return {c,api:c.AurisChemicalPrint,tables,requests,previews,windows,dialogs,messages,context:()=>({...current}),deny:s=>denied.add(s),select:company=>{current={...current,company};},onRead:fn=>{hook=fn;},block:()=>{popupBlocked=true;}};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -82,4 +82,10 @@ test('chooser Escape during a saved-product load cancels it, while success keeps
 });
 test('existing toolbar and selected-card hooks lead to preview without legacy automatic print',async()=>{
  const h=runtime();assert.equal(typeof h.c.ccuPrint,'function');assert.equal(typeof h.c.chemPrintRegister,'function');assert.equal(typeof h.c.ccuPrintSelectedEmergencyCards,'function');h.c.aurisPrint=()=>{throw Error('Do not automatically print');};await h.c.ccuPrintSelectedEmergencyCards();assert.equal(h.previews.length,1);assert.match(h.previews[0].title,/Emergency Cards/);assert.match(h.previews[0].html,/DRAFT/);
+});
+
+test('chooser keeps six report variants and visibly echoes its live scope before and after preview',async()=>{
+ const h=runtime();assert.deepEqual(Object.keys(h.api.reports),['register','product','approvals','inventory','reviews','emergency']);h.api.open('register');await tick();const d=h.dialogs[0],scope=d.nodes['[data-chemical-scope]'];assert.match(scope.textContent,/Report scope: Current register filter values: none/);assert.match(scope.textContent,/Register summary/);
+ d.fields.scope.value='all';d.fields.scope.events.change();assert.match(scope.textContent,/Company records; screen filters excluded/);d.fields.format.value='sds';d.fields.format.events.change();assert.match(scope.textContent,/SDS evidence & review dates/);await d.form.events.submit({preventDefault(){}});assert.match(h.previews[0].sourceLabel,/Report scope: Company records; screen filters excluded.*SDS evidence & review dates/);
+ const selected=await h.api.capture('emergency',{selection:'selected',ids:['a']},h.context());assert.match(selected.sourceLabel,/Report scope: Only deliberately selected emergency cards \(1\)/);
 });
