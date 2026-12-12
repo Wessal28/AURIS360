@@ -50,7 +50,7 @@
 <script src="auris-application-lifecycle-persistence.js?v=20260901-13"></script>
 <script src="auris-command-centre.js?v=20260911-trigger-fix-1"></script>
 <script src="auris-view-engine.js?v=20261002-3&expanded-audit-20261209-1&work-review-20261212-1&training-review-20261212-1"></script>
-<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1"></script>
+<script src="auris-module-extraction.js?v=20260901-12&training-print-20261020-1&report-preview-20261020-1&action-chemical-reports-20261020-1&legal-meetings-fix-20261020-1&tools-fleet-print-20261022-1&remaining-module-print-20261022-1&work-gantt-20261103-1&tools-page-routing-20261105-1&shared-page-routing-20261105-1&legal-reference-20261110-1&training-matrix-reset-20261112-1&matrix-columns-20261123-1&safety-communication-20261126-1&document-record-edit-20261126-1&record-views-20261128-1&interim-audit-20261209-1&expanded-audit-20261209-1&developer-review-20261210-1&work-review-20261212-1&training-review-20261212-1&chemical-review-20261212-1&fire-review-20261212-1&ppe-review-20261212-1"></script>
 <script src="auris-module-layout.js?v=20260831-4&legal-meetings-fix-20261020-1"></script>
 <script src="auris-workflow-service.js?v=20260903-29"></script>
 <script src="auris-approval-centre.js?v=20260901-10"></script>
@@ -74,7 +74,7 @@
 <link rel="prefetch" as="script" href="chemical-review-status.js?v=chemical-review-20261212-1">
 <script src="auris-chemical-list-workspace.js?v=20261014-1&action-chemical-reports-20261020-1&chemical-window-actions-20261125-1&chemical-review-20261212-1"></script>
 <script src="auris-legal-list-workspace.js?v=20261009-icon-actions-1&expanded-audit-20261209-1&developer-review-20261210-1"></script>
-<script src="auris-ppe-list-workspace.js?v=20260916-1"></script>
+<script src="auris-ppe-list-workspace.js?v=20260916-1&ppe-review-20261212-1"></script>
 <script src="auris-ohealth-list-workspace.js?v=20260916-1"></script>
 <script src="auris-emergency-list-workspace.js?v=20260920-1"></script>
 <script src="auris-esg-list-workspace.js?v=20261015-assurance-1"></script>
@@ -107,7 +107,11 @@
 <script src="auris-action-editor-loader.js?v=20261018-1"></script>
 <link rel="prefetch" href="auris-action-editor.js?v=20261018-1" as="script"/>
 <link rel="stylesheet" href="auris-ppe-records.css?v=20260917-1">
-<script src="auris-ppe-records.js?v=20261002-1"></script>
+<link rel="prefetch" as="script" href="ppe-review-status.js?v=ppe-review-20261212-1">
+<link rel="prefetch" as="script" href="ppe-review-workspace.js?v=ppe-review-20261212-1">
+<link rel="prefetch" as="script" href="auris-ppe-core-workspace.js?v=ppe-review-20261212-1">
+<link rel="prefetch" as="script" href="auris-ppe-workflow.js?v=ppe-review-20261212-1">
+<script src="auris-ppe-records.js?v=20261002-1&ppe-review-20261212-1"></script>
 <link rel="stylesheet" href="auris-tools-records.css?v=20260920-1&developer-review-20261210-1">
 <script src="auris-tools-records.js?v=20261002-1&tools-fleet-print-20261022-1&developer-review-20261210-1"></script>
 <script src="auris-emergency-records.js?v=20260920-1"></script>
@@ -135,7 +139,7 @@
 <script src="auris-source-recovery.js?v=20261209-1"></script>
 <link rel="stylesheet" href="auris-startup-guard.css?v=20261210-1">
 <script src="auris-startup-guard.js?v=20261210-1"></script>
-<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-9fce29763565"></script>
+<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-2fa21df99a7c"></script>
 <link rel="stylesheet" href="auris-ohealth-workflow.css?v=20261013-1">
 <link rel="stylesheet" href="auris-emergency-workflow.css?v=20261013-2">
 <script src="kpi-definition-editor.js?v=20260913-objective-atomic-1"></script>
@@ -229,9 +233,9 @@
 <link rel="stylesheet" href="auris-settings-static.css?v=20260903-1">
 <link rel="stylesheet" href="auris-site-map-static.css?v=20260815-1&interim-audit-20261209-1">
 <link rel="stylesheet" href="auris-fire-certificates-static.css?v=20260815-1">
-<link rel="prefetch" as="script" href="module-print-catalogue.js?v=20261022-1">
+<link rel="prefetch" as="script" href="module-print-catalogue.js?v=20261022-1&ppe-review-20261212-1">
 <link rel="prefetch" as="script" href="operational-print-catalogue.js?v=20261022-1">
-<link rel="prefetch" as="script" href="specialist-print-catalogue.js?v=20261022-1&fire-review-20261212-1">
+<link rel="prefetch" as="script" href="specialist-print-catalogue.js?v=20261022-1&fire-review-20261212-1&ppe-review-20261212-1">
 <link rel="prefetch" as="script" href="governance-print-catalogue.js?v=20261022-1">
 <link rel="prefetch" as="script" href="platform-print-catalogue.js?v=20261022-1">
 <link rel="prefetch" as="script" href="auris-work-gantt.js?v=20261103-1">
@@ -11960,6 +11964,7 @@ I can help you:<br>
 <link rel="stylesheet" href="auris-improvement-260910.css?v=20261002-3&launcher-icons-20260916-1"><script src="auris-risk-library.js?v=20260913-1&risk-review-20261210-1"></script>
 <script src="auris-attendance-photo.js?v=20260913-1&work-record-20260923-1&people-access-20260927-1"></script>
 <script src="auris-register-columns.js?v=20261002-3"></script><link rel="stylesheet" href="fire-review-workspace.css?v=fire-review-20261212-1">
+<link rel="stylesheet" href="ppe-review-workspace.css?v=ppe-review-20261212-1">
 <link rel="stylesheet" href="auris-mobile-final-polish.css?v=20260923-company-icons-1"/>
 </body>
 </html>

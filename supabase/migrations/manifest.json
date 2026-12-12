@@ -476,6 +476,11 @@
       "order": 95,
       "file": "20261212040000_fire_followup_workflow_repair.sql",
       "sha256": "0330bbef018581a578fd67e6e8c9ba82744124d30a966480d2f9e2670a261c1b"
+    },
+    {
+      "order": 96,
+      "file": "20261212050000_ppe_review_workflow_repair.sql",
+      "sha256": "5af8de4e425156261faa7d54877c90465c045373a01345bca8e1b8aa63549a38"
     }
   ]
 }

@@ -1,0 +1,22 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const {prepare,data,constants:C}=require('./verify-ppe-review-setup.cjs');
+const root=path.resolve(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8');
+const batch='outputs/AURIS360-ppe-review-staging-rollback-verify-20261212.sql';
+async function security(db){return(await db.query(`select jsonb_build_object(
+ 'tables',(select jsonb_agg(jsonb_build_array(relname,relrowsecurity,relforcerowsecurity,relacl::text) order by relname) from pg_class where relnamespace='public'::regnamespace and relkind='r'),
+ 'policies',(select jsonb_agg(to_jsonb(p) order by tablename,policyname) from pg_policies p where schemaname='public'),
+ 'functions',(select jsonb_agg(jsonb_build_array(p.oid::text,p.proname,p.proowner::text,p.proacl::text,p.prosecdef,p.proconfig,md5(p.prosrc)) order by p.oid) from pg_proc p where p.pronamespace in('public'::regnamespace,'auth'::regnamespace)),
+ 'triggers',(select jsonb_agg(jsonb_build_array(tgrelid::regclass::text,tgname,tgenabled,pg_get_triggerdef(oid)) order by tgrelid,tgname) from pg_trigger where not tgisinternal),
+ 'profiles',(select jsonb_agg(to_jsonb(p) order by id) from public.profiles p),
+ 'caller',jsonb_build_array(current_user,auth.uid(),auth.role())) result`)).rows[0].result;}
+async function run(PGlite){const sql=read(batch),db=new PGlite();
+ const executable=sql.replace(/^--[^\r\n]*/gm,'');assert.doesNotMatch(executable,/\bcommit\s*;|(?:create|replace)\s+function\s+auth\.|\bgrant\s|\brevoke\s|(?:insert\s+into|update|delete\s+from)\s+public\.profiles\b|disable\s+trigger/i);
+ try{await prepare(db);await db.exec(read('outputs/AURIS360-ppe-review-setup-20261212.sql'));const missing=await data(db);await assert.rejects(db.exec(sql),/Exactly one dedicated/);await db.exec('rollback');assert.deepEqual(await data(db),missing);
+  await db.exec(`update public.companies set name='AURIS360 Staging Test' where id='${C.A}'`);const before=await data(db),securityBefore=await security(db);let receipt;
+  for(let pass=0;pass<2;pass++){const result=await db.exec(sql);receipt=result.flatMap(part=>part.rows||[]).find(row=>row.ppe_review_staging_rollback)?.ppe_review_staging_rollback;assert.equal(receipt.status,'rollback_verified');assert.ok(Object.values(receipt.remaining).every(count=>count===0));assert.ok(receipt.fixture_function_absent&&receipt.fixture_trigger_absent);assert.deepEqual(await data(db),before);assert.deepEqual(await security(db),securityBefore);}
+  await db.exec("insert into auth.users(id) values('bbbbbbbb-1111-4111-8111-111111111111');insert into public.profiles(id,company_id,role,status,full_name) values('bbbbbbbb-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','admin','active','Second fictional eligible manager')");const ambiguous=await data(db);await assert.rejects(db.exec(sql),/Exactly one pre-existing active eligible/);await db.exec('rollback');assert.deepEqual(await data(db),ambiguous);
+  return{runtime:'Disposable PGlite with actual captured baseline and real access helpers/policies/guards',result:'passed',batch,sha256:crypto.createHash('sha256').update(sql).digest('hex'),receipt,checks:['Missing dedicated tenant and ambiguous eligible existing managers abort before PPE writes','Entire exact batch executes twice using authenticated caller/RLS without changing any identity or access configuration','Stock/issue/inspection/quarantine/replacement and late rollback assertions pass','ROLLBACK leaves zero five-table fixture counts and absent fixture function/trigger','All prior field values, profiles, table/function ACLs, policies, guards and caller identity match exactly afterward'],limitations:['No live project connected; root must independently review and execute this frozen batch in staging only.','Local fictional profile/tenant scaffolding is distinct from the immutable live script, which never creates or alters an identity or permission.']};
+ }finally{await db.close();}}
+module.exports={run};
+if(require.main===module){const driver=process.argv[2];if(!driver||/^[a-z]+:\/\//i.test(driver))throw Error('Pass an installed local PGlite directory; remote URLs are not accepted.');const{PGlite}=require(path.resolve(driver));run(PGlite).then(result=>console.log(JSON.stringify(result,null,2))).catch(error=>{console.error(error.stack);process.exitCode=1;});}

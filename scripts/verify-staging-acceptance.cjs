@@ -162,6 +162,17 @@ async function main() {
     const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
     requireMarkers(source,fileName,markers);assetSources.set(fileName,source);
   }
+  for(const [fileName,markers] of [
+    ['ppe-review-status.js',['AurisPpeStatus','expiryScope:expiryScope','metricLabels:metricLabels']],
+    ['ppe-review-workspace.js',['AurisPpeRecordUI','assertIntent:assertIntent','restoreOrigin:restoreOrigin']],
+    ['auris-ppe-core-workspace.js',['ppePersistEditor','ppeExpiryFilter','ppeLoadInventory']],
+    ['auris-ppe-workflow.js',['AurisPpeStock','recordStock','submitStock']],
+    ['auris-ppe-records.js',['AurisPpeRecords','ppeBeginEditor','ppeAssertEditor']],
+    ['ppe-review-workspace.css',['#page-ppe','ppe-stock-dialog','ppe-filter-sheet']]
+  ]){
+    const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
+    requireMarkers(source,fileName,markers);assetSources.set(fileName,source);
+  }
   for(const fileName of ['auris-atex-records.js','auris-atex-records.css']){
     const source=await responseText(deployedAssetUrl(appHtml,preview,fileName),{headers:previewHeaders});
     requireMarkers(source,fileName,fileName.endsWith('.js')?['atexOpenRecordRequest','atexAssertEditor']:['atex-record-dialog']);
@@ -216,8 +227,10 @@ async function main() {
     const source = await responseText(deployedAssetUrl(appHtml, preview, fileName), { headers: previewHeaders })
       .catch((error) => fail(`${fileName} deployment verification failed (${error.message}).`));
     requireMarkers(source, fileName, [marker]);
+    assetSources.set(fileName, source);
   }
 
+  requireMarkers(assetSources.get('module-print-catalogue.js'),'PPE captured report scopes',['scopeHeading','data-ppe-report-summary']);
   const functionalViews = [
     ['Executive Dashboard', 'auris-core.js', ['async function loadExecutive()', 'No open incidents']],
     ['Objective and KPI definition editor', 'kpi-definition-editor.js', ['function openObjModal(', 'async function kpiSaveObjective(', 'function openKpiAddModal(', 'async function kpiSaveKPI(', 'function kpiDefinitionCheckContext(']],
@@ -583,6 +596,10 @@ async function main() {
   const fireReview = await require('./verify-fire-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','fire-review-staging.json')});
   if(!['passed','passed_with_limitations'].includes(fireReview.status)||fireReview.cleanup.status!=='pass')fail(fireReview.error||'Fire disposable fixture verification or exact cleanup failed.');
   checks.push({label:'Fire authenticated disposable workflows',accessible:true,checks:fireReview.checks.length,cleanup:fireReview.cleanup.status,limitations:fireReview.limitations});
+
+  const ppeReview = await require('./verify-ppe-review-staging.cjs').verify({reportPath:path.join(root,'release-evidence','ppe-review-staging.json')});
+  if(!['passed','passed_with_limitations'].includes(ppeReview.status)||ppeReview.cleanup.status!=='not_required'||ppeReview.cleanup.remaining.length||!ppeReview.checks.every(check=>check.read_only===true))fail(ppeReview.error||'PPE read-only prerequisite verification failed.');
+  checks.push({label:'PPE authenticated read-only prerequisites',accessible:true,read_only:true,checks:ppeReview.checks.length,mutation_scope:ppeReview.mutation_scope,limitations:ppeReview.limitations});
 
   const emptySources = checks.filter((check) => check.presentation_state === 'controlled_empty').map((check) => check.label);
 

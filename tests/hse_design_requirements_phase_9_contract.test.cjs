@@ -79,7 +79,9 @@ test('Emergency, occupational health and PPE rows expose read-only details', () 
   const js = read('auris-core.js');
   assert.match(js, /aurisBindReadOnlyRows\('page-emergency'/);
   assert.match(js, /aurisBindReadOnlyRows\('page-ohealth'/);
-  assert.match(js, /aurisBindReadOnlyRows\('page-ppe'/);
+  const ppe = read('auris-ppe-records.js');
+  assert.match(ppe, /else ppeShowRecord\(kind,row,ticket\)/);
+  assert.match(ppe, /PPE · .*? · Read only/);
   assert.match(js, /function aurisReadOnlyRecordModal/);
 });
 
