@@ -31,8 +31,14 @@ comparison evidence, not a database backup or proof of restored object bytes.
 
 Staging contains 265 public tables, 493 policies and 193 public routines. It is
 behind the released source across several feature families; blanket replay of
-all migrations is inappropriate. Follow-up catalog comparison must establish the
-small security prerequisite set before any hosted preparation. One active
+all migrations is inappropriate. Detailed catalog comparison confirms profiles
+matches released source, and all five present helper bodies/settings match after
+normalizing line endings. Of 26 table column-fingerprint differences, five are
+order-only and 21 contain missing feature columns; shared column types and
+nullability match. Do not replace existing helpers because definition-header
+hashes differ. The absent legacy request preflight remains an activation
+prerequisite. Establish the small security prerequisite set before any hosted
+preparation. One active
 privileged profile has no enrolled MFA factor. Only the public documents bucket
 exists; the layouts bucket required by private cutover is absent.
 
