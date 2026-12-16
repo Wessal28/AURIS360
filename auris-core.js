@@ -90,6 +90,10 @@ function aurisShowRuntimeConfigurationError(){var message=aurisRuntimeConfigurat
 
 let tok=null,prof=null,co=null,chkItems=[],people=[];
 let rolePreview=null;
+// Core configuration and session are lexical bindings, not window properties.
+// Getter closures keep the private-file module in the current authenticated
+// context without copying credentials or invoking later declarations at boot.
+if(window.AurisPrivateFiles)window.AurisPrivateFiles.configure({base:function(){return SB;},key:function(){return KEY;},profile:function(){return prof;},token:function(){return tok;},company:function(){return ccid();},role:function(){return activeRole();}});
 const RL={inspector:1,manager:2,admin:3,sephs_admin:4};
 function isInternalSephsAdminAccount(profile=prof,company=co){
   var role=profile?.role||'';
@@ -2140,14 +2144,7 @@ async function doUpdatePassword() {
 
 // -- Session persistence --------------------------------------------------------
 function authSaveSession(session) {
-  try {
-    localStorage.setItem('auris360_session', JSON.stringify({
-      access_token:  session.access_token,
-      refresh_token: session.refresh_token,
-      expires_at:    session.expires_at || (Date.now()/1000 + (session.expires_in||3600)),
-      user_id:       session.user?.id||session.user_id
-    }));
-  } catch(e) {}
+  return window.AurisSecureSession.save(session);
 }
 
 function authClearSession() {
@@ -2156,30 +2153,16 @@ function authClearSession() {
   _authSessionGeneration++;
   if(_authRefreshTimer){clearTimeout(_authRefreshTimer);_authRefreshTimer=null;}
   _authRefreshPromise=null;
-  try { localStorage.removeItem('auris360_session'); } catch(e) {}
+  window.AurisSecureSession.clear();
 }
 
 function authGetStoredSession() {
-  try {
-    var raw=localStorage.getItem('auris360_session');
-    return raw ? JSON.parse(raw) : null;
-  } catch(e) { return null; }
+  return window.AurisSecureSession.get();
 }
 
 // -- Token refresh --------------------------------------------------------------
 async function authRefreshToken(refreshToken) {
-  var r=await fetch(SB+'/auth/v1/token?grant_type=refresh_token',{
-    method:'POST',
-    headers:{'Content-Type':'application/json','apikey':KEY},
-    body:JSON.stringify({refresh_token:refreshToken})
-  });
-  if(!r.ok) {
-    var detail=await r.json().catch(function(){return{};});
-    var error=new Error(detail.error_description||detail.msg||'Token refresh failed');
-    error.status=r.status;
-    throw error;
-  }
-  return await r.json();
+  return window.AurisSecureSession.refresh();
 }
 
 async function authRefreshSession(session) {
@@ -2200,7 +2183,7 @@ async function authRefreshSession(session) {
 // Auto-refresh 5 minutes before expiry
 function authScheduleRefresh(session) {
   if(_authRefreshTimer){clearTimeout(_authRefreshTimer);_authRefreshTimer=null;}
-  if(!session?.refresh_token||!session?.expires_at) return;
+  if((!session?.cookie_session&&!session?.refresh_token)||!session?.expires_at) return;
   var expiresAt = session.expires_at * 1000;  // convert to ms
   var refreshAt = expiresAt - (5 * 60 * 1000);  // 5 min before
   var delay = Math.max(1000, Math.min(2147483000, refreshAt - Date.now()));
@@ -2245,13 +2228,27 @@ async function authOnSignIn(authData, requirePasswordChange) {
   if(_authRefreshTimer){clearTimeout(_authRefreshTimer);_authRefreshTimer=null;}
   _authRefreshPromise=null;
   tok = authData.access_token;
+  try {
+    authData = await authSaveSession(authData);
+  } catch(error) {
+    if(generation===_authSessionGeneration){tok=null;_authSession=null;authWorkspaceFailure({workspaceMessage:'Your sign-in could not be secured. Check your connection and sign in again.'});}
+    return false;
+  }
+  if(generation!==_authSessionGeneration)return false;
+  if(!authData?.access_token)return false;
+  tok = authData.access_token;
   _authSession = authData;
-  authSaveSession(authData);
   authScheduleRefresh(authData);
   prof=null;co=null;rolePreview=null;
   aurisSetDisplay('app','none');
   authShowLoading('Opening your workspace...');
   try {
+    if(typeof window.AurisAccountSecurity?.ensure!=='function')throw Object.assign(new Error('Account verification is unavailable'),{workspaceMessage:'Account verification could not load. Reload this page, check your connection, and sign in again.'});
+    {
+      var verifiedSession=await window.AurisAccountSecurity.ensure(authData);
+      if(generation!==_authSessionGeneration)return false;
+      authData=verifiedSession;tok=authData.access_token;_authSession=authData;authScheduleRefresh(authData);
+    }
     await authLoadWorkspaceProfile(authData, requirePasswordChange);
     if(generation!==_authSessionGeneration)return false;
     await loadRolloutRuntimeConfig();
@@ -2303,11 +2300,11 @@ function authWorkspaceFailure(error) {
   aurisSetDisplay('login-screen','flex');
   prof=null;co=null;rolePreview=null;
   authShowPanel('signin');
-  if(error?.sessionExpired){
+  if(error?.sessionExpired||error?.mfaCancelled){
     authClearSession();
     tok=null;_authSession=null;
   }
-  authShowErr(error?.workspaceMessage||'Your workspace could not load. Check your connection and try again.');
+  authShowErr(error?.workspaceMessage||(error?.mfaCancelled?'Sign-in cancelled. Please sign in when ready.':'Your workspace could not load. Check your connection and try again.'));
   if(authGetStoredSession()?.access_token)aurisSetDisplay('auth-retry-workspace','block');
 }
 
@@ -2406,104 +2403,76 @@ async function authInitSession() {
   var search = window.location.search;
   var qp = new URLSearchParams(search);
   var pkceCode = qp.get('code');
+  async function acceptCallback(data, type, changePassword) {
+    var secured=await authSaveSession(data);
+    if(!secured?.access_token)throw new Error('Sign-in changed while verifying the link');
+    tok=secured.access_token;
+    history.replaceState(null,'',window.location.pathname);
+    if(type==='recovery'){
+      aurisSetDisplay('login-screen','flex');authShowPanel('update-pw');return;
+    }
+    await authOnSignIn(secured,changePassword);
+  }
+  function callbackFailure(message) {
+    history.replaceState(null,'',window.location.pathname);
+    aurisSetDisplay('login-screen','flex');authShowPanel('signin');authShowErr(message);
+  }
   if(pkceCode && !(hash && hash.includes('access_token'))) {
-    // Exchange the recovery/invite code for a real session.
-    authShowLoading('Verifying reset link...');
+    // Migrate only a standard auth-js verifier from this browser. Existing REST
+    // flows do not generate one; never guess it or send an incomplete exchange.
+    var verifierKey='sb-'+new URL(SB).hostname.split('.')[0]+'-auth-token-code-verifier',verifier,verifierType;
+    try{
+      var rawVerifier=localStorage.getItem(verifierKey),storedVerifier;
+      try{storedVerifier=JSON.parse(rawVerifier);}catch(_){storedVerifier=rawVerifier;}
+      if(typeof storedVerifier==='string'){
+        var parts=storedVerifier.split('/');
+        if(/^[A-Za-z0-9._~-]{43,128}$/.test(parts[0])){verifier=parts[0];verifierType=parts[1];}
+      }
+    }catch(_){}
+    if(!verifier){callbackFailure('This link cannot be verified in this browser. Open it in the browser where you requested it, or request a new link.');return;}
+    authShowLoading('Verifying sign-in link...');
     try {
       var xr = await fetch(SB+'/auth/v1/token?grant_type=pkce',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','apikey':KEY},
-        body:JSON.stringify({auth_code:pkceCode})
+        method:'POST',headers:{'Content-Type':'application/json','apikey':KEY},
+        body:JSON.stringify({auth_code:pkceCode,code_verifier:verifier})
       });
       var xd = await xr.json();
       if(xr.ok && xd.access_token) {
-        tok = xd.access_token;
-        try {
-          localStorage.setItem('auris360_session', JSON.stringify({
-            access_token: xd.access_token,
-            refresh_token: xd.refresh_token,
-            expires_at: Math.floor(Date.now()/1000) + (xd.expires_in||3600),
-            user: null
-          }));
-        } catch(_){}
-        history.replaceState(null,'',window.location.pathname);
-        aurisSetDisplay('login-screen','flex');
-        authShowPanel('update-pw');
-        return;
+        var callbackType=qp.get('type')==='recovery'||verifierType==='PASSWORD_RECOVERY'?'recovery':qp.get('type');
+        await acceptCallback({access_token:xd.access_token,refresh_token:xd.refresh_token,expires_at:Math.floor(Date.now()/1000)+(xd.expires_in||3600),user:null},callbackType,callbackType==='invite');
+        try{localStorage.removeItem(verifierKey);}catch(_){}
       } else {
-        history.replaceState(null,'',window.location.pathname);
-        aurisSetDisplay('login-screen','flex');
-        authShowPanel('signin');
-        authShowErr('This reset link has expired or was already used. Please request a new password reset.');
-        return;
+        try{localStorage.removeItem(verifierKey);}catch(_){}
+        callbackFailure('This link has expired or was already used. Please request a new link.');
       }
     } catch(ex) {
-      aurisSetDisplay('login-screen','flex');
-      authShowPanel('signin');
-      authShowErr('Could not verify the reset link. Please request a new one.');
-      return;
+      callbackFailure('Could not secure this sign-in link. Please check your connection and request a new link.');
     }
+    return;
   }
   var qpTokenHash = qp.get('token_hash');
   var qpType = qp.get('type');
   if(qpTokenHash && (qpType==='recovery'||qpType==='invite'||qpType==='signup') && !pkceCode) {
-    authShowLoading('Verifying reset link...');
+    authShowLoading('Verifying sign-in link...');
     try {
       var vr = await fetch(SB+'/auth/v1/verify',{method:'POST',headers:{'Content-Type':'application/json','apikey':KEY},body:JSON.stringify({token_hash:qpTokenHash,type:qpType})});
       var vd = await vr.json();
       if(vr.ok && vd.access_token) {
-        tok = vd.access_token;
-        try{localStorage.setItem('auris360_session',JSON.stringify({access_token:vd.access_token,refresh_token:vd.refresh_token,expires_at:Math.floor(Date.now()/1000)+(vd.expires_in||3600),user:null}));}catch(_){}
-        history.replaceState(null,'',window.location.pathname);
-        aurisSetDisplay('login-screen','flex');
-        authShowPanel(qpType==='recovery'?'update-pw':'signin');
-        return;
-      } else {
-        history.replaceState(null,'',window.location.pathname);
-        aurisSetDisplay('login-screen','flex');
-        authShowPanel('signin');
-        authShowErr('This reset link has expired or was already used. Please request a new one.');
-        return;
-      }
+        await acceptCallback({access_token:vd.access_token,refresh_token:vd.refresh_token,expires_at:Math.floor(Date.now()/1000)+(vd.expires_in||3600),user:null},qpType,qpType==='invite');
+      } else callbackFailure('This link has expired or was already used. Please request a new link.');
     } catch(ex) {
-      aurisSetDisplay('login-screen','flex');
-      authShowPanel('signin');
-      authShowErr('Could not verify the reset link. Please try again.');
-      return;
+      callbackFailure('Could not secure this sign-in link. Please check your connection and request a new link.');
     }
+    return;
   }
   if(hash && (hash.includes('type=recovery') || hash.includes('type=invite') || hash.includes('type=signup'))) {
     var params = new URLSearchParams(hash.substring(1));
-    var hashToken = params.get('access_token');
-    var hashRefreshToken = params.get('refresh_token');
-    var hashType = params.get('type');
+    var hashToken = params.get('access_token'),hashRefreshToken = params.get('refresh_token'),hashType = params.get('type');
     if(hashToken) {
-      tok = hashToken;
-      // Persist the session so refresh/reload doesn't dump them back to login
       try {
-        localStorage.setItem('auris360_session', JSON.stringify({
-          access_token: hashToken,
-          refresh_token: hashRefreshToken,
-          expires_at: Math.floor(Date.now()/1000) + 3600,  // ~1h, will refresh later
-          user: null
-        }));
-      } catch(_){}
-      history.replaceState(null,'',window.location.pathname);
-
-      if(hashType === 'recovery') {
-        // Password recovery flow - show update-pw panel on login screen
-        aurisSetDisplay('login-screen','flex');
-        authShowPanel('update-pw');
-        return;
-      }
-      // Verify the invite identity before opening the workspace.
-      try {
-        await authOnSignIn({
-          access_token:hashToken,refresh_token:hashRefreshToken,
-          expires_at:Math.floor(Date.now()/1000)+3600
-        },true);
-      } catch(e) {
-        authWorkspaceFailure(e);
+        await acceptCallback({access_token:hashToken,refresh_token:hashRefreshToken,expires_at:Math.floor(Date.now()/1000)+3600,user:null},hashType,true);
+      } catch(error) {
+        callbackFailure('Could not secure this sign-in link. Please check your connection and request a new link.');
       }
       return;
     }
@@ -2513,6 +2482,8 @@ async function authInitSession() {
   authLoadCompanyDropdown();
 
   // Check for stored session
+  try { if(window.AurisSecureSession) await window.AurisSecureSession.restore({base:SB,key:KEY}); }
+  catch(error){authWorkspaceFailure(error);return;}
   var stored = authGetStoredSession();
   if(!stored || !stored.access_token) {
     // No session - show login normally
@@ -2540,7 +2511,7 @@ async function authInitSession() {
 
   // If token expired, try refresh
   if(stored.expires_at && stored.expires_at < now) {
-    if(!stored.refresh_token) {
+    if(!stored.refresh_token&&!stored.cookie_session) {
       clearTimeout(timeout);
       authClearSession();
       tok=null;_authSession=null;
@@ -2568,6 +2539,12 @@ async function authInitSession() {
   var generation=_authSessionGeneration;
   try {
     authScheduleRefresh(stored);
+    if(typeof window.AurisAccountSecurity?.ensure!=='function')throw Object.assign(new Error('Account verification is unavailable'),{workspaceMessage:'Account verification could not load. Reload this page, check your connection, and sign in again.'});
+    {
+      var verifiedStored=await window.AurisAccountSecurity.ensure(stored);
+      if(generation!==_authSessionGeneration)return;
+      stored=verifiedStored;tok=stored.access_token;_authSession=stored;authScheduleRefresh(stored);
+    }
     await authLoadWorkspaceProfile(stored);
     if(generation!==_authSessionGeneration)return;
     await loadRolloutRuntimeConfig();
@@ -11380,6 +11357,9 @@ function myProfileOpenDialog(){
     dialog.addEventListener('click',function(e){if(e.target===dialog)dialog.hidden=true;});
     dialog.querySelector('#my-profile-dialog-photo').addEventListener('change',myProfilePhotoSave);
     dialog.querySelector('.my-profile-dialog-remove').addEventListener('click',myProfilePhotoRemove);
+    var securityButton=document.createElement('button');securityButton.type='button';securityButton.className='btn';securityButton.textContent='Two-step verification';
+    securityButton.addEventListener('click',function(){window.AurisAccountSecurity.manage();});
+    dialog.querySelector('.my-profile-dialog-card').appendChild(securityButton);
   }
   myProfileRenderDialog();dialog.hidden=false;
 }
@@ -16944,7 +16924,7 @@ async function imsLoadEvidence(){
 
 async function imsOpenEvidenceFile(path){
   if(!path)return;
-  if(/^https?:\/\//i.test(path)){window.open(path,'_blank');return;}
+  if(/^https?:\/\//i.test(path)){dcOpenViewer({file_url:path,file_name:'Evidence attachment'});return;}
   try{
     var r=await fetch(SB+'/storage/v1/object/sign/evidence/'+path.split('/').map(encodeURIComponent).join('/'),{
       method:'POST',
@@ -18762,7 +18742,7 @@ async function raUploadCompanyTemplate(file){
   if(!title||!title.trim())return;
   var desc=await appPrompt({title:'Company RA template',message:'Short description / when to use it',placeholder:'e.g. Default template required by the client for all task RAs',multiline:true});
   try{
-    var path=prof.company_id+'/ra-templates/'+Date.now()+'_'+dcSanitiseName(file.name);
+    var path=ccid()+'/ra-templates/'+Date.now()+'_'+dcSanitiseName(file.name);
     var r=await fetch(SB+'/storage/v1/object/'+DC_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{
       method:'POST',
       headers:{Authorization:'Bearer '+tok,apikey:KEY,'Content-Type':file.type||dcMimeFromName(file.name),'x-upsert':'true'},
@@ -18797,7 +18777,7 @@ function raPreviewCompanyTemplate(id){
   var t=raCompanyTemplates.find(function(x){return x.id===id;});
   if(!t){toast('Template not found',false);return;}
   if(typeof dcOpenViewer==='function')dcOpenViewer(t);
-  else if(t.file_url)window.open(t.file_url,'_blank');
+  else if(t.file_url)dcOpenViewer(t);
 }
 
 async function raDeleteCompanyTemplate(id){
@@ -27475,15 +27455,16 @@ async function dcUploadFile(file){
   document.getElementById('df-upload-pct').textContent = '0%';
 
   // Path: <company_id>/<timestamp>_<sanitized>
-  var path = prof.company_id + '/' + Date.now() + '_' + dcSanitiseName(file.name);
+  var uploadScope={company:ccid(),user:prof?.id,role:activeRole()};
+  var path = uploadScope.company + '/' + Date.now() + '_' + dcSanitiseName(file.name);
 
   // Use XHR for progress events (fetch doesn't expose upload progress)
   var xhr = new XMLHttpRequest();
   _dcUploadAbort = function(){ try{xhr.abort();}catch(_){} };
-  xhr.open('POST', SB+'/storage/v1/object/'+DC_BUCKET+'/'+encodeURIComponent(path), true);
+  xhr.open('POST', SB+'/storage/v1/object/'+DC_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'), true);
   xhr.setRequestHeader('Authorization','Bearer '+tok);
   xhr.setRequestHeader('apikey', KEY);
-  xhr.setRequestHeader('x-upsert','true');
+  xhr.setRequestHeader('x-upsert','false');
   // Let the browser set the right Content-Type from the File object
   if(file.type) xhr.setRequestHeader('Content-Type', file.type);
 
@@ -27497,7 +27478,8 @@ async function dcUploadFile(file){
   xhr.onload = function(){
     _dcUploadAbort = null;
     if(xhr.status>=200 && xhr.status<300){
-      // Public URL
+      if(ccid()!==uploadScope.company||prof?.id!==uploadScope.user||activeRole()!==uploadScope.role){toast('Company or account changed. Reopen the document.',false);return;}
+      // Stable legacy object identifier; viewing requires authorised resolution.
       var publicUrl = SB+'/storage/v1/object/public/'+DC_BUCKET+'/'+path;
       var mime = file.type || dcMimeFromName(file.name);
 
@@ -27633,6 +27615,18 @@ async function dcRenderPdfPreview(body,url,generation){
   }catch(error){if(current()){body.textContent='PDF preview unavailable. Use Open or Download to view the file.';}}
 }
 function dcOpenViewer(doc){
+  if(!doc||!doc.file_url){toast('No file attached to this document',false);return;}
+  if(!window.AurisPrivateFiles&&/\/storage\/v1\/object\/(?:public\/|sign\/|authenticated\/)?(?:documents|layouts)\//.test(doc.file_url)){toast('Reload the secure file reader.',false);return;}
+  var stored;try{stored=window.AurisPrivateFiles?.parse(doc.file_url);}catch(error){toast(error.message,false);return;}
+  if(!stored)return dcOpenResolvedViewer(doc,false);
+  dcStopPdfPreview();var generation=dcViewerGeneration;
+  document.getElementById('dc-viewer-title').textContent=doc.file_name||doc.title||'Document';
+  document.getElementById('dc-viewer-meta').textContent='Checking current-company file access…';
+  document.getElementById('dc-viewer-body').textContent='Loading authorised preview…';
+  dcSetViewerActionsForVideo(true,'','');document.getElementById('dc-viewer-modal').style.display='flex';
+  return AurisPrivateFiles.resolve(doc.file_url,{companyId:doc.company_id||ccid()}).then(function(url){if(generation===dcViewerGeneration)return dcOpenResolvedViewer(Object.assign({},doc,{file_url:url}),true);}).catch(function(error){if(generation===dcViewerGeneration)document.getElementById('dc-viewer-body').textContent=error.message;});
+}
+function dcOpenResolvedViewer(doc,privateFile){
   if(!doc || !doc.file_url){ toast('No file attached to this document',false); return; }
   var inlinePdf;
   try{inlinePdf=dcInlinePdfBlob(doc.file_url);}catch(error){toast(error.message,false);return;}
@@ -27670,7 +27664,8 @@ function dcOpenViewer(doc){
     }
     else if(/wordprocessingml|spreadsheetml|presentationml|msword|ms-excel|ms-powerpoint/i.test(mime)
          || /\.(docx?|xlsx?|pptx?)$/i.test(name)){
-      // Microsoft Office Online viewer - requires publicly accessible URL (Supabase Storage public bucket gives us this)
+      // Private file links must not be disclosed to an external Office renderer.
+      if(privateFile){body.innerHTML=dcViewerFallbackHTML(url,name,mime);return;}
       var officeUrl = 'https://view.officeapps.live.com/op/embed.aspx?src=' + encodeURIComponent(url);
       body.innerHTML = '<iframe src="'+escH(officeUrl)+'" style="width:100%;height:100%;border:none" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>'
         + '<div style="position:absolute;bottom:10px;right:10px;font-size:10px;color:#94a3b8;background:rgba(15,23,42,.7);padding:4px 8px;border-radius:4px">Powered by Office Online</div>';
@@ -30946,7 +30941,7 @@ function alertViewReadOnly(record){
   var heading=document.createElement('h3');heading.textContent='Attached safety alert';section.appendChild(heading);
   var name=document.createElement('p');name.textContent=record.file_name||'Safety alert document';section.appendChild(name);
   if(String(record.file_mime||'').toLowerCase().startsWith('image/')){
-    var image=document.createElement('img');image.src=url;image.alt=record.file_name||'Attached safety alert';image.className='alert-readonly-image';section.appendChild(image);
+    var image=document.createElement('img');if(window.AurisPrivateFiles)AurisPrivateFiles.bind(image,url,{companyId:record.company_id||ccid()}).catch(function(error){image.alt=error.message;});else image.src=url;image.alt=record.file_name||'Attached safety alert';image.className='alert-readonly-image';section.appendChild(image);
   }
   var button=document.createElement('button');button.type='button';button.className='btn btn-primary';button.textContent='Preview attachment';button.addEventListener('click',function(){document.getElementById('auris-readonly-record-modal')?.remove();dcOpenViewer({file_url:url,file_name:record.file_name||'Safety alert document',file_mime:record.file_mime||dcMimeFromName(record.file_name||url)});});section.appendChild(button);
   dialog.insertBefore(section,dialog.lastElementChild);
@@ -33543,14 +33538,16 @@ let usersAllData = [];
 var usersLoadRequest=0,usersCompanyScope='',usersRoleSnapshot=null,usersRoleBusy=false;
 
 function usersCanEditUser(u){
-if(!u||!isMgr())return false;
+if(!u||!isAdm()||(prof?.status&&prof.status!=='active'))return false;
+if(window.AurisUserAccess&&!window.AurisUserAccess.allowed(prof,'users','edit'))return false;
 if(!isSA()&&u.role==='sephs_admin')return false;
 if(!isSA()&&prof?.company_id&&u.company_id&&u.company_id!==prof.company_id)return false;
 return true;
 }
 
 function usersCanAdminUser(u){
-if(!u||!isAdm())return false;
+if(!u||!isAdm()||(prof?.status&&prof.status!=='active'))return false;
+if(window.AurisUserAccess&&!window.AurisUserAccess.allowed(prof,'users','edit'))return false;
 if(u.id===prof?.id)return false;
 if(!isSA()&&u.role==='sephs_admin')return false;
 if(!isSA()&&prof?.company_id&&u.company_id&&u.company_id!==prof.company_id)return false;
@@ -33561,8 +33558,6 @@ function usersCanResetPassword(u){
 if(!u)return false;
 if(u.id===prof?.id)return usersCanEditUser(u);
 if(usersCanAdminUser(u))return true;
-var role=typeof activeRole==='function'?activeRole():(prof?.role||'');
-if(role==='hse_manager'&&usersCanEditUser(u))return true;
 return false;
 }
 
@@ -33698,39 +33693,12 @@ async function cuLoadCompanies() {
   if(window.AurisPeopleUserLink)window.AurisPeopleUserLink.loadCreatePeople().catch(function(e){toast(e.message,false);});
 }
 
-// Helper: call the admin-users Edge Function with proper auth.
+// Helper: all account administration shares the server-controlled API policy.
 // Throws on non-OK responses with the error message as .message.
 async function adminFnCall(action, payload) {
-  if(window.AurisUserAccess && !window.AurisUserAccess.allowed(prof,'users',(['invite_user','create_user'].includes(action)?'create':'edit'))) throw new Error('Your user access does not allow this action');
-  if(['invite_user','create_user'].includes(action))return (await peopleUserLinkLoad()).request(action,payload);
-  // Find the anon key (used in the apikey header). The app stores it as KEY.
-  var anonKey = (typeof KEY !== 'undefined') ? KEY : null;
-  if(!anonKey) {
-    // Fallback: extract from page source
-    var html = document.documentElement.outerHTML;
-    var jwts = html.match(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/g) || [];
-    for(var i=0;i<jwts.length;i++){
-      try{ var p = JSON.parse(atob(jwts[i].split('.')[1])); if(p.role==='anon'){ anonKey = jwts[i]; break; } }catch(e){}
-    }
-  }
-  if(!anonKey) throw new Error('Could not locate Supabase anon key');
-  if(!tok) throw new Error('Not logged in');
-  if(typeof SB === 'undefined') throw new Error('Supabase URL not configured');
-
-  var resp = await fetch(SB + '/functions/v1/admin-users', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + tok,
-      'apikey': anonKey,
-    },
-    body: JSON.stringify(Object.assign({ action: action }, payload || {}))
-  });
-  var data = await resp.json().catch(function(){return{};});
-  if(!resp.ok || !data.ok) {
-    throw new Error(data.error || ('HTTP '+resp.status));
-  }
-  return data;
+  var permission=action==='delete_user'?'delete':(['invite_user','create_user'].includes(action)?'create':'edit');
+  if(window.AurisUserAccess&&!window.AurisUserAccess.allowed(prof,'users',permission))throw new Error('Your user access does not allow this action');
+  return (await peopleUserLinkLoad()).request(action,payload);
 }
 
 async function cuSubmit(){
@@ -34122,7 +34090,7 @@ async function usersSaveEdit() {
     toast('Please enter a valid email address (e.g. name@company.com)',false);return;
   }
   try {
-    // Routed through the admin-users Edge Function (v2.2+):
+    // Routed through the server-controlled user-administration API:
     //  - profile fields save via service role (no silent RLS zero-row "success")
     //  - email change also updates the LOGIN email in Supabase Auth
     await adminFnCall('update_user', {
@@ -34157,7 +34125,7 @@ async function usersToggleStatus(id, isActive) {
   if(!(await appConfirmAction({title:newStatus==='inactive'?'Deactivate user':'Reactivate user',message:msg.replace(/\n\n/g,' '),detail:newStatus==='inactive'?'Their records are kept. This is reversible.':'The user will be able to log in again.',confirmText:newStatus==='inactive'?'Deactivate':'Reactivate',cancelText:'Cancel'}))) return;
   try {
     if(scope!==String(ccid()||'')||actor!==prof?.id||!usersCanAdminUser(target))throw Error('Company or account changed. Reopen the user before continuing.');
-    // Goes through the admin-users Edge Function so the LOGIN is actually
+    // Goes through the server-controlled API so the LOGIN is actually
     // banned/unbanned server-side - not just the profile label.
     await adminFnCall(newStatus==='inactive'?'deactivate_user':'reactivate_user', {user_id:id});
     toast((newStatus==='inactive'?'Deactivated (login blocked): ':'Reactivated: ')+userName);
@@ -34179,7 +34147,7 @@ async function usersResetPw(id) {
   if(usersIsGeneratedLogin(u)){toast('This account uses a generated username, not a real email - use Set temporary password.',false);return;}
   if(!(await appConfirmAction({title:'Send password reset',message:'Send a password-reset email to '+u.email+'?',detail:'The user will receive the reset link by email.',confirmText:'Send reset email',cancelText:'Cancel',danger:false}))) return;
   try {
-    await adminFnCall('reset_password', {email:u.email});
+    await adminFnCall('reset_password', {user_id:u.id});
     toast('Password reset email sent to '+u.email);
   } catch(e) { toastActionError('Send password reset','Users & Roles',e); }
 }
@@ -34260,13 +34228,7 @@ async function usersTempPassword(id) {
     cancelText:'Cancel'
   }))) return;
   try {
-    var resp = await fetch('/api/admin-reset-password', {
-      method:'POST',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
-      body:JSON.stringify({user_id:id,password:pw})
-    });
-    var data = await resp.json().catch(function(){return{};});
-    if(!resp.ok || !data.ok) throw new Error(data.error||'Password reset failed');
+    await adminFnCall('set_password', {user_id:id,password:pw});
     var creds='Username: '+(u.email||'')+'\nTemporary password: '+pw;
     var out=document.getElementById('uem3temp-reset-result');
     var html='<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;font-size:12px;color:#065F46">'
@@ -36604,7 +36566,7 @@ function elcLaunch(id){
   if(!safeCourseUrl){toast('This course URL is not permitted. Use an HTTPS course link.',false);return;}
   auditLogEvent('open','training','E-learning course previewed',{course_id:c.id||null,course_title:c.title||null,course_url:c.course_url},{related_table:'elearning_courses',related_id:c.id||null,company_id:c.company_id||ccid()});
   if(elcIsVideoUrl(c.course_url)){eleOpenVideoPlayer({course:c,preview:true});return;}
-  window.open(safeCourseUrl,'_blank','noopener,noreferrer');
+  dcOpenViewer({file_url:safeCourseUrl,file_name:(typeof course!=='undefined'?course?.title:c?.title)||'Course document',file_mime:dcMimeFromName(safeCourseUrl)});
 }
 async function eleLaunchEnrolment(id){
   try{
@@ -36619,7 +36581,7 @@ async function eleLaunchEnrolment(id){
     if(!safeCourseUrl){toast('This course URL is not permitted. Use an HTTPS course link.',false);return;}
     auditLogEvent('open','training','E-learning enrolment launched',{person_name:enrol.person_name,course:elcCourseLabel(enrol.course_id)},{related_table:'elearning_enrolments',related_id:id,company_id:ccid()});
     if(elcIsVideoUrl(course.course_url)){eleOpenVideoPlayer({course:course,enrolment:enrol,preview:false});return;}
-    window.open(safeCourseUrl,'_blank','noopener,noreferrer');
+    dcOpenViewer({file_url:safeCourseUrl,file_name:(typeof course!=='undefined'?course?.title:c?.title)||'Course document',file_mime:dcMimeFromName(safeCourseUrl)});
   }catch(e){toast(actionErrorMessage('Launch e-learning','Training register',e.message),false);}
 }
 function eleCloseVideoPlayer(){
@@ -36706,7 +36668,8 @@ async function elcUploadCourseMedia(input){
   if(file.size>250*1024*1024){toast('Video is too large. Please keep it below 250 MB.',false);input.value='';return;}
   if(status)status.textContent='Uploading...';
   try{
-    var path=(prof?.company_id||ccid())+'/elearning/'+Date.now()+'_'+dcSanitiseName(file.name);
+    var uploadCompany=ccid(),uploadUser=prof?.id,uploadRole=activeRole();
+    var path=uploadCompany+'/elearning/'+Date.now()+'_'+dcSanitiseName(file.name);
     var encodedPath=path.split('/').map(encodeURIComponent).join('/');
     var xhr=new XMLHttpRequest();
     var uploadUrl=SB+'/storage/v1/object/'+DC_BUCKET+'/'+encodedPath;
@@ -36717,10 +36680,11 @@ async function elcUploadCourseMedia(input){
     xhr.open('POST',uploadUrl,true);
     xhr.setRequestHeader('apikey',KEY);
     xhr.setRequestHeader('Authorization','Bearer '+tok);
-    xhr.setRequestHeader('x-upsert','true');
+    xhr.setRequestHeader('x-upsert','false');
     xhr.setRequestHeader('content-type',file.type||'application/octet-stream');
     xhr.send(file);
     await done;
+    if(ccid()!==uploadCompany||prof?.id!==uploadUser||activeRole()!==uploadRole)throw Error('Company or account changed. Reopen the course.');
     var publicUrl=SB+'/storage/v1/object/public/'+DC_BUCKET+'/'+encodedPath;
     var f=document.getElementById('elcf-url');if(f)f.value=publicUrl;
     if(status)status.textContent='Uploaded: '+file.name;
@@ -38587,12 +38551,16 @@ function auditLabel(v){
 // ================================================================
 
 // -- Core print engine --------------------------------------------
-function aurisPrint(html, title, preparedWindow) {
+function aurisPrint(html, title, preparedWindow,privateFilesResolved) {
   var printTitle=String(title||'');
   var isRiskPrint=printTitle.toLowerCase().includes('risk assessment');
   var isLandscapePrint=/^(Emergency Equipment |Chemical |Fire Certificate |ATEX Area |Fleet |Equipment |Tools & Equipment|Tool Inspection|Lifting Accessories|Statutory Equipment|Personal Tool)/.test(printTitle)||(/^PPE /.test(printTitle)&&printTitle!=='PPE Record')||isRiskPrint||printTitle.toLowerCase().includes('fire certificate compliance report')||printTitle.toLowerCase().includes('kpi scorecard');
   var w = preparedWindow || window.open('', '_blank', isLandscapePrint?'width='+Math.max(1280,screen.availWidth)+',height='+Math.max(820,screen.availHeight)+',left=0,top=0':'width=900,height=700');
   if (!w) { toast('Please allow popups for PDF generation', false); return; }
+  if(window.AurisPrivateFiles&&!privateFilesResolved){
+    w.document.write('<!DOCTYPE html><title>Preparing report</title><p>Checking report file access…</p>');w.document.close();
+    return AurisPrivateFiles.resolveHtml(html).then(function(resolved){if(!w.closed){w.document.open();return aurisPrint(resolved,title,w,true);}}).catch(function(error){if(!w.closed)w.document.body.textContent='Report not printed: '+error.message;toast(error.message,false);});
+  }
   var brand=(window.Brand&&window.Brand.get)?window.Brand.get():{};
   function safePrintColor(value,fallback){return /^#[0-9a-f]{3,8}$/i.test(String(value||''))?String(value):fallback;}
   var printVariables='--auris-print-primary:'+safePrintColor(brand.primary,'#1D9E75')+';--auris-print-secondary:'+safePrintColor(brand.secondary,'#0F6E56')+';--auris-print-accent:'+safePrintColor(brand.accent,'#EF9F27');
@@ -38602,6 +38570,7 @@ function aurisPrint(html, title, preparedWindow) {
     + '<link id="auris-print-styles" rel="stylesheet" href="/auris-print.css">'
     + '</head><body class="'+(isLandscapePrint?'auris-print-landscape':'auris-print-portrait')+(/^PPE /.test(printTitle)?' auris-print-ppe':'')+'" style="'+printVariables+'">' + html + '</body></html>');
   w.document.close();
+  if(window.AurisPrivateFiles)return AurisPrivateFiles.waitForPrintMedia(w.document).then(function(){aurisPrintWindowWhenReady(w,1200);}).catch(function(error){if(!w.closed)w.document.body.textContent='Report not printed: '+error.message;toast(error.message,false);});
   aurisPrintWindowWhenReady(w,1200);
 }
 
@@ -38623,7 +38592,8 @@ function aurisPrintWindowWhenReady(w,fallbackDelay){
 function printHtmlDoc(html){
   var w=window.open('','_blank','width=1000,height=760');
   if(!w){toast('Please allow popups for printing',false);return;}
-  w.document.write(html);w.document.close();aurisPrintWindowWhenReady(w,1500);
+  var ready=window.AurisPrivateFiles?AurisPrivateFiles.resolveHtml(html):Promise.resolve(html);
+  return ready.then(async function(resolved){if(w.closed)return;w.document.write(resolved);w.document.close();if(window.AurisPrivateFiles)await AurisPrivateFiles.waitForPrintMedia(w.document);aurisPrintWindowWhenReady(w,1500);}).catch(function(error){if(!w.closed)w.document.body.textContent='Report not printed: '+error.message;toast(error.message,false);});
 }
 
 function aurisPrintCSS() {
@@ -39866,7 +39836,7 @@ var fireLayoutSymbolsSharedReady = false;
 // -- Load ---------------------------------------------------------
 var fireRecordsPromise,fireLoadSequence=0,fireDataScope=null,fireDataSources={};
 function fireEnsureRecords(){
-  if(!fireRecordsPromise)fireRecordsPromise=['fire-review-status.js?v=20261212-1','fire-review-workspace.js?v=20261212-1','auris-fire-layout-workspace.js?v=20261212-1','auris-fire-records.js?v=20261212-1','auris-fire-workflow.js?v=20261212-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
+  if(!fireRecordsPromise)fireRecordsPromise=['fire-review-status.js?v=20261212-1','fire-review-workspace.js?v=20261212-1','auris-fire-layout-workspace.js?v=20261216-1','auris-fire-records.js?v=20261212-1','auris-fire-workflow.js?v=20261212-1'].reduce(function(wait,url){return wait.then(function(){return new Promise(function(resolve,reject){var script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=function(){reject(Error('Fire Certificates could not load. Reload the page.'));};document.head.appendChild(script);});});},Promise.resolve()).catch(function(error){fireRecordsPromise=null;throw error;});
   return fireRecordsPromise;
 }
 async function loadFire() {
@@ -40785,7 +40755,7 @@ function smOpenLinkedPlan(siteKey){
   document.getElementById('sitemap-location-modal')?.remove();
   var rec=smRecordsForSite(site), layout=siteMapState.layout||smLayoutEmpty(), img=layout.image_url||layout.image||'';
   var modal=document.createElement('div');modal.id='sitemap-location-modal';modal.className='r5-record-modal';
-  modal.innerHTML='<div class="card r5-record-dialog r5-map-dialog" role="dialog" aria-modal="true"><header><div><div class="r5-kicker">Site Map location</div><h2>'+escH(smSiteName(site))+'</h2><p>'+escH([site.site_code,site.site_type,site.city].filter(Boolean).join(' - ')||'Site / area')+'</p></div><button class="btn btn-sm r5-close"><i class="ti ti-x"></i></button></header><div class="r5-location-map">'+(img?'<img src="'+escH(img)+'" alt="'+escH(layout.title||'Site map')+'">':'<div class="empty">No plan image uploaded for this map.</div>')+'</div><div class="r5-detail-grid"><div><span>Incidents</span><strong>'+rec.events.length+'</strong></div><div><span>BBS observations</span><strong>'+rec.observations.length+'</strong></div><div><span>Risk assessments</span><strong>'+rec.risks.length+'</strong></div><div><span>Inspections</span><strong>'+rec.inspections.length+'</strong></div><div><span>Permits</span><strong>'+rec.permits.length+'</strong></div><div><span>Actions</span><strong>'+rec.actions.length+'</strong></div></div><footer>'+(marker&&marker.linked_plan_id?'<button class="btn btn-primary r5-open-linked"><i class="ti ti-map-share"></i>Open detailed location map</button>':'')+'<button class="btn r5-close">Close</button></footer></div>';
+  modal.innerHTML='<div class="card r5-record-dialog r5-map-dialog" role="dialog" aria-modal="true"><header><div><div class="r5-kicker">Site Map location</div><h2>'+escH(smSiteName(site))+'</h2><p>'+escH([site.site_code,site.site_type,site.city].filter(Boolean).join(' - ')||'Site / area')+'</p></div><button class="btn btn-sm r5-close"><i class="ti ti-x"></i></button></header><div class="r5-location-map">'+(img?'<img '+(window.AurisPrivateFiles?AurisPrivateFiles.sourceAttribute(img):'src="'+escH(img)+'"')+' alt="'+escH(layout.title||'Site map')+'">':'<div class="empty">No plan image uploaded for this map.</div>')+'</div><div class="r5-detail-grid"><div><span>Incidents</span><strong>'+rec.events.length+'</strong></div><div><span>BBS observations</span><strong>'+rec.observations.length+'</strong></div><div><span>Risk assessments</span><strong>'+rec.risks.length+'</strong></div><div><span>Inspections</span><strong>'+rec.inspections.length+'</strong></div><div><span>Permits</span><strong>'+rec.permits.length+'</strong></div><div><span>Actions</span><strong>'+rec.actions.length+'</strong></div></div><footer>'+(marker&&marker.linked_plan_id?'<button class="btn btn-primary r5-open-linked"><i class="ti ti-map-share"></i>Open detailed location map</button>':'')+'<button class="btn r5-close">Close</button></footer></div>';
   document.body.appendChild(modal);modal.querySelectorAll('.r5-close').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
   modal.querySelector('.r5-open-linked')?.addEventListener('click',function(){modal.remove();smOpenPlan(marker.linked_plan_id);toast('Opened linked layout: '+(smLinkedPlanTitle(marker.linked_plan_id)||'plan'));});
   modal.addEventListener('click',function(ev){if(ev.target===modal)modal.remove();});
@@ -40826,7 +40796,7 @@ function smCancelPlacement(){siteMapState.placing=null;siteMapState.placingRecor
 function smPlanImageFailed(){
   var status=document.getElementById('sitemap-plan-status');if(!status)return;
   status.innerHTML='<span style="color:#B91C1C;font-weight:800">Plan image could not load.</span> <button type="button" class="btn btn-sm" id="sitemap-retry-plan">Retry</button> Use Upload plan to replace it.';
-  status.querySelector('#sitemap-retry-plan')?.addEventListener('click',function(){var image=document.querySelector('#sitemap-canvas img');if(image){status.textContent='Retrying plan image...';image.src=(siteMapState.layout.image_url||siteMapState.layout.image||'')+(String(siteMapState.layout.image_url||'').includes('?')?'&':'?')+'retry='+Date.now();}});
+  status.querySelector('#sitemap-retry-plan')?.addEventListener('click',function(){var image=document.querySelector('#sitemap-canvas img');if(image){status.textContent='Retrying plan image...';if(window.AurisPrivateFiles)AurisPrivateFiles.bind(image,siteMapState.layout.image_url||siteMapState.layout.image||'',{companyId:smCompanyId()}).catch(function(error){status.textContent=error.message;});}});
 }
 function smPositionSelectedSite(){
   if(!siteMapState.selected){toast('Select a site or area first',false);return;}
@@ -41037,7 +41007,7 @@ function smRenderCanvas(){
   var openEvents=siteMapState.showEvents?smMappedRows(siteMapState.events).filter(function(e){return !['closed','resolved'].includes(String(e.status||'').toLowerCase())&&!!smEventPosition(e);}).slice(0,40):[];
   var highRisks=siteMapState.showRisks?(siteMapState.risks||[]).filter(function(r){return smHighInitialRisk(r)&&!!smRiskPosition(r);}).slice(0,40):[];
   el.innerHTML=context+'<div data-sitemap-canvas="true" data-auris-generated-onclick="g0386" style="position:relative;min-height:420px;border:1px solid var(--border);border-radius:10px;background:'+(img?'#fff':'linear-gradient(135deg,#EFF6FF,#F8FAFC)')+';overflow:hidden;cursor:'+(siteMapState.placing||siteMapState.placingRecord?'crosshair':'default')+'">'
-    +(img?'<img src="'+escH(img)+'" alt="'+escH(layout.title||'Site map plan')+'" style="display:block;width:100%;height:auto;max-height:680px;object-fit:contain;user-select:none;pointer-events:none"/>':'<div style="position:absolute;inset:18px;border:1px dashed #bfdbfe;border-radius:12px"></div>')
+    +(img?'<img '+(window.AurisPrivateFiles?AurisPrivateFiles.sourceAttribute(img):'src="'+escH(img)+'"')+' alt="'+escH(layout.title||'Site map plan')+'" style="display:block;width:100%;height:auto;max-height:680px;object-fit:contain;user-select:none;pointer-events:none"/>':'<div style="position:absolute;inset:18px;border:1px dashed #bfdbfe;border-radius:12px"></div>')
     +(siteMapState.placing||siteMapState.placingRecord?'<div style="position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#111827;color:#fff;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:800;z-index:5;box-shadow:0 8px 22px rgba(0,0,0,.18)">Click on the plan to place '+escH(siteMapState.placingRecord?'the incident':smSiteName(sites.find(function(site){return smSiteKey(site)===String(siteMapState.placing);})||{}))+'</div>':'')
     +sites.filter(function(s,i){return !!smSitePosition(s,i);}).map(function(s,i){
       var rec=smRecordsForSite(s),n=smCount(rec),col=smRiskColor(n);

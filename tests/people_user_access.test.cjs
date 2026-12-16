@@ -26,6 +26,7 @@ function fixture(overrides={}){
  const request=async(url,options={})=>{const path=new URL(url).pathname,query=new URL(url).search;const body=options.body?JSON.parse(options.body):null;calls.push({path,query,body,method:options.method});
    let data;
    if(path==='/auth/v1/user')data={id:actorId};
+   else if(path==='/rest/v1/rpc/auris_mfa_status')data={required:false};
    else if(path==='/rest/v1/people')data=[person];
    else if(path==='/rest/v1/profiles'&&options.method==='GET'){
      if(query.includes('id=eq.'+actorId))data=[actor];
@@ -51,7 +52,7 @@ async function invoke(f,input){
  const old=global.fetch;global.fetch=f.request;
  const env={};for(const [k,v] of Object.entries({SUPABASE_URL:'https://test.invalid',SUPABASE_SERVICE_KEY:'test-service',SUPABASE_ANON_KEY:'test-anon'})){env[k]=process.env[k];process.env[k]=v;}
  const res={status(v){this.code=v;return this;},json(v){this.body=v;return this;}};
- try{await handler({method:'POST',headers:{authorization:'Bearer session'},body:input},res);return res;}finally{global.fetch=old;for(const k of Object.keys(env)){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}}
+ try{await handler({method:'POST',headers:{authorization:'Bearer fixture.'+Buffer.from(JSON.stringify({sub:actorId,aal:'aal2'})).toString('base64url')+'.verified'},body:input},res);return res;}finally{global.fetch=old;for(const k of Object.keys(env)){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}}
 }
 test('onboarding copies person details and uses the saved email, ignoring client role and contact overrides',async()=>{
  const f=fixture();const r=await invoke(f,{action:'onboard_person',person_id:personId,email:'attacker@invalid.com',role:'sephs_admin'});assert.equal(r.code,200);

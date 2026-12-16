@@ -33,7 +33,8 @@ test('the shell loads the feature once, synchronously after core and before hook
  assert.equal(names.filter(n=>n==='kpi-definition-editor.js').length,1);
  assert.equal(index,names.indexOf('auris-core.js')+1);
  assert.doesNotMatch(tags[index][0],/\b(?:async|defer|type)\s*(?:=|>)/);
- for(const later of ['kpi-configuration.js','kpi-module-upgrade.js','kpi-workflow.js','kpi-data-source.js','kpi-pdf-import.js'])assert.ok(names.indexOf(later)>index,later);
+ for(const later of ['kpi-configuration.js','kpi-module-upgrade.js','kpi-workflow.js','kpi-data-source.js'])assert.ok(names.indexOf(later)>index,later);
+ assert.equal(names.includes('kpi-pdf-import.js'),false);assert.match(read('index.html'),/<link[^>]+rel="prefetch"[^>]+href="kpi-pdf-import.js\?v=20260902-1"/);
  assert.match(tags[index][1],/\?v=20260913-objective-atomic-1$/);
 });
 

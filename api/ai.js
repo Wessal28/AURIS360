@@ -83,14 +83,10 @@ function getResponseFormat(input) {
 const AI_ALLOWED_ROLES = ['sephs_admin', 'admin', 'hse_manager', 'hse_officer'];
 
 async function getUserRole(supabaseUrl, supabaseKey, user, userToken) {
-  const metaRole = user && user.user_metadata && user.user_metadata.role;
-  const appMetaRole = user && user.app_metadata && user.app_metadata.role;
-  if (AI_ALLOWED_ROLES.indexOf(metaRole) !== -1) return metaRole;
-  if (AI_ALLOWED_ROLES.indexOf(appMetaRole) !== -1) return appMetaRole;
   if (!user || !user.id) return '';
 
   const profileRes = await fetch(
-    supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(user.id) + '&select=role&limit=1',
+    supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(user.id) + '&select=id,role,status&limit=1',
     {
       headers: {
         apikey: supabaseKey,
@@ -99,9 +95,9 @@ async function getUserRole(supabaseUrl, supabaseKey, user, userToken) {
       }
     }
   );
-  if (!profileRes.ok) return metaRole || appMetaRole || '';
+  if (!profileRes.ok) return '';
   const rows = await profileRes.json().catch(function() { return []; });
-  return rows && rows[0] && rows[0].role ? rows[0].role : (metaRole || appMetaRole || '');
+  return Array.isArray(rows) && rows.length === 1 && rows[0].id === user.id && rows[0].status === 'active' ? rows[0].role : '';
 }
 
 async function callOpenAI(input, messages) {
@@ -282,6 +278,7 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ error: 'Invalid session' });
     }
     const user = await userRes.json();
+    await require('../server/mfa.cjs').requireMfa({base: supabaseUrl, key: supabaseKey, token: userToken, user});
     const role = await getUserRole(supabaseUrl, supabaseKey, user, userToken);
     if (AI_ALLOWED_ROLES.indexOf(role) === -1) {
       return res.status(403).json({
@@ -309,6 +306,6 @@ module.exports = async function handler(req, res) {
     res.status(result.status).setHeader('Content-Type', 'application/json');
     return res.send(JSON.stringify(result.body));
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'AI request failed' });
+    return res.status([401,403,503].includes(err.status)?err.status:500).json({ error: err.message || 'AI request failed' });
   }
 };

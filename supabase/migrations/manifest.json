@@ -501,6 +501,21 @@
       "order": 100,
       "file": "20261216010000_legal_gap_action_identity.sql",
       "sha256": "371d7c538ca966d2c5a152fa26c23fd2dd905c5e937a9c46a1b15ab7549bc27f"
+    },
+    {
+      "order": 101,
+      "file": "20261216020000_account_security_mfa.sql",
+      "sha256": "46d6d472490206c0f6a59eb7f79c0551d73cc3d5184b55cbbab3d6d6fa5d3e05"
+    },
+    {
+      "order": 102,
+      "file": "20261216030000_private_document_layout_storage.sql",
+      "sha256": "5d6d30d789efc444701881017aeeba6f6be67f9e5f75ab7f5e51e7255ef15a26"
+    },
+    {
+      "order": 103,
+      "file": "20261216040000_profile_administration_boundary.sql",
+      "sha256": "c325fc6f02f1fc5599000a4073426098b18121454038907b9651b1c28d95030d"
     }
   ]
 }

@@ -12,7 +12,7 @@ function projectRefFromUrl(value) {
 
 const environment = String(process.env.VERCEL_ENV || 'development').toLowerCase();
 const supabaseUrl = process.env.SUPABASE_URL;
-const publicKey = process.env.SUPABASE_ANON_KEY;
+const publicKey = require('../api/runtime-config.js').safePublicKey(process.env.SUPABASE_ANON_KEY);
 const projectRef = projectRefFromUrl(supabaseUrl);
 const errors = [];
 
@@ -25,6 +25,7 @@ if (environment === 'preview') {
 if (environment === 'production') {
   if (!projectRef) errors.push('Production requires a valid HTTPS SUPABASE_URL.');
   if (projectRef && projectRef !== productionProjectRef) errors.push('Production is not connected to the approved AURIS360 production Supabase project.');
+  if (!publicKey) errors.push('Production requires a public SUPABASE_ANON_KEY for the secure session service.');
 }
 
 if (errors.length) {
