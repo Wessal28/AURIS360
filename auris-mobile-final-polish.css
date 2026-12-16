@@ -214,9 +214,9 @@
   #mobile-field-dialog { box-sizing: border-box; margin: auto; padding: 14px; max-height: calc(100dvh - 24px); font: 13px/1.45 system-ui; touch-action: auto; overscroll-behavior: contain; }
   #mobile-field-dialog h2 { font-size: 18px; }
   #mobile-field-dialog button { font-size: 13px; overflow-wrap: anywhere; }
-  #app .ai-panel { pointer-events: none; }
-  #app .ai-window.open { pointer-events: auto; }
-  #app .ai-toggle { pointer-events: auto; width: 44px !important; height: 44px !important; min-height: 44px !important; box-shadow: 0 2px 8px #17324c22 !important; }
+  #ai-panel { pointer-events: none; }
+  #ai-panel .ai-window.open { pointer-events: auto; }
+  #ai-panel .ai-toggle { pointer-events: auto; width: 44px !important; height: 44px !important; min-height: 44px !important; box-shadow: 0 2px 8px #17324c22 !important; }
 }
 @media(max-width:768px){
  .page .mf-form-excluded{display:none!important}

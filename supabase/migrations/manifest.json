@@ -496,6 +496,11 @@
       "order": 99,
       "file": "20261212080000_audits_inspections_review_workflow.sql",
       "sha256": "3d9f62731543812f1c76824cfb6a07ab824b0defd413fc3938912e3bdd0b8b3a"
+    },
+    {
+      "order": 100,
+      "file": "20261216010000_legal_gap_action_identity.sql",
+      "sha256": "371d7c538ca966d2c5a152fa26c23fd2dd905c5e937a9c46a1b15ab7549bc27f"
     }
   ]
 }

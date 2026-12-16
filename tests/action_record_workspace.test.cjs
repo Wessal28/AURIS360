@@ -100,7 +100,7 @@ test('explicit-only adapter offers honest actions and preserves editor failure f
   const r = runtime(); let handoff;
   await r.api.open('action-1', { reference: 'MAP-001', openEditor: async (...args) => { handoff = args; } });
   assert.equal(r.adapter.explicitOnly, true); assert.equal(r.options.adapterKey, 'master-action-record');
-  assert.equal(r.options.availableActions.join(','), 'copy,edit,open,evidence'); assert.equal(r.options.source.ref, 'MAP-001');
+  assert.equal(r.options.availableActions.join(','), 'copy,edit,open,evidence,origin,legal-links'); assert.equal(r.options.source.ref, 'MAP-001');
   for (const [action, status, tab] of [['evidence', 'pending_closure', 'progress'],['edit', 'open', 'details'], ['open', 'open', 'progress'], ['open', 'pending_verification', 'verification'], ['open', 'pending_closure', 'closure']]) {
     const result = await r.options.onAction(action, source, { ...record, status });
     assert.equal(handoff[0].id, 'action-1'); assert.equal(handoff[1], tab); assert.equal(handoff[2].companyId, 'co-a'); assert.equal(result.close, true);

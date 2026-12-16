@@ -46,11 +46,11 @@ assert.match(functionSource('raShowList'), /raLoadList\(\);[\s\S]*raLoadJSAList\
 assert.match(functionSource('raLoadList'), /registerErrorHtml\(['"]Risk Assessment register/);
 assert.match(functionSource('raLoadJSAList'), /catch\(e\)\{if\(scope===jsaScope\(\)&&request===jsaListLoad\)raAllJSA=\[\];\}/);
 
-// Master Action Plan protects the core list with a visible controlled error,
-// while the cosmetic legacy-reference backfill is non-blocking.
-assert.match(functionSource('mapLoadList'), /api\(['"]\/action_tracker\?select=/);
+// Master Action Plan exhausts the core register, reports controlled errors,
+// and retains legacy references without read-time writes.
+assert.match(functionSource('mapLoadList'), /apiAllRows\(['"]\/action_tracker\?select=/);
 assert.match(functionSource('mapLoadList'), /Master Action Plan could not be loaded/);
-assert.match(functionSource('mapQueueRefBackfill'), /api\(['"]\/action_tracker\?id=eq\.[\s\S]*\.catch\(function\(\)\{\}\)/);
+assert.doesNotMatch(functionSource('mapLoadList'), /mapQueueRefBackfill|m:['"]PATCH|m:['"]POST/);
 
 // The landing dashboard isolates each source. A failed source remains visibly
 // unavailable; it must not repeatedly replace the whole screen during login.

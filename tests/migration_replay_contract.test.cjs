@@ -9,8 +9,8 @@ const root = path.resolve(__dirname, '..');
 const replay = path.join(root, 'scripts', 'replay-migrations.cjs');
 const expectations = JSON.parse(fs.readFileSync(path.join(root, 'supabase', 'migrations', 'replay-expectations.json'), 'utf8'));
 
-test('reviewed migration inventory includes current controls, training matrix settings and the risk approval guard', () => {
-  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1220, routines: 275 });
+test('reviewed migration inventory includes current controls and the two Legal gap identity routines', () => {
+  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1220, routines: 277 });
 });
 
 function run(databaseUrl) {

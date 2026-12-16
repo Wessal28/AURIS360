@@ -67,7 +67,7 @@ var extractionMap={
   emergency:{group:'emergency',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:[]},
   fire:{group:'emergency',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
   esg:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]},
-  legal:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['legal-compliance-upgrade.js','auris-legal-assurance.js','module-report-preview.js','legal-assessment-viewer.js']},
+  legal:{group:'governance',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['legal-compliance-upgrade.js','auris-legal-assurance.js','module-report-preview.js','legal-assessment-viewer.js','auris-legal-review-workspace.js']},
   fleet:{group:'assets-health',mode:'extracted',services:['auth','api','rbac','audit'],assets:['module-report-preview.js','fleet-print-reports.js']},
   ohealth:{group:'assets-health',mode:'extracted',services:['auth','api','rbac','audit','notifications'],assets:['auris-ohealth-assessment.js']}
 };

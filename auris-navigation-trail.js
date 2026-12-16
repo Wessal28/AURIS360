@@ -30,8 +30,10 @@ function capture(page){
     if(node.type==='password'||node.type==='file'||node.closest('[role="dialog"],.modal,form'))return;
     var locator=controlKey(node);if(locator)controls.push({locator:locator,value:node.value,checked:!!node.checked,type:node.type});
   });
-  var main=root.document.querySelector('.main');
-  return {key:keyOf(page),name:moduleName(keyOf(page)),section:selectedSection(page),page:page,scope:scope(),controls:controls,scroll:{top:main?.scrollTop||0,left:main?.scrollLeft||0,x:root.scrollX||0,y:root.scrollY||0},historyId:root.history?.state?.aurisNavigation?.id||null};
+  var main=root.document.querySelector('.main'),focused=root.document.activeElement,focus=null,regions=[];
+  if(focused&&page.contains(focused)){var row=focused.closest?.('[data-view-action][data-view-row]');focus=row?{row:row.getAttribute('data-view-row'),action:row.getAttribute('data-view-action')}:focused.id?{id:focused.id}:null;}
+  page.querySelectorAll('.ave-table-wrap').forEach(function(node){var owner=node.closest('.auris-view-engine');if(owner?.id)regions.push({host:owner.id,top:node.scrollTop,left:node.scrollLeft});});
+  return {key:keyOf(page),name:moduleName(keyOf(page)),section:selectedSection(page),page:page,scope:scope(),controls:controls,focus:focus,regions:regions,scroll:{top:main?.scrollTop||0,left:main?.scrollLeft||0,x:root.scrollX||0,y:root.scrollY||0},historyId:root.history?.state?.aurisNavigation?.id||null};
 }
 function marker(){return root.history?.state?.aurisNavigation;}
 function historyEntry(snapshot){
@@ -54,6 +56,9 @@ function sectionChange(key){
 function direct(element){return !!element?.closest?.('.sidebar,.mobile-bottom-nav,#mobile-bottom3nav,#mobile-modules-overlay,[data-sidebar-go],#auris-home-link,.auris-app-grid');}
 function begin(key,element,options){
   checkScope();options=options||{};var from=capture(activePage());
+  // A row handler may disable its initiating button while loading the source.
+  // Retain that exact click anchor even after the browser moves focus to body.
+  if(from&&!from.focus&&gesture&&Date.now()-gesture.time<10000&&gesture.snapshot?.page===from.page&&gesture.snapshot.scope===from.scope)from.focus=gesture.snapshot.focus;
   if(restoring&&options.navigationReturn===restoring.id&&restoring.snapshot.key===key)return {key:key,scope:session,mode:'return',returning:restoring,reuse:restoring.snapshot.page===root.document.getElementById('page-'+key)&&restoring.snapshot.page.isConnected};
   var explicit=direct(element)||(gesture&&Date.now()-gesture.time<1500&&gesture.direct);
   return {key:key,scope:session,from:from,mode:!from||from.key===key?'same':explicit||key==='dashboard'||from.key==='dashboard'?'direct':'follow',committed:false};
@@ -94,6 +99,9 @@ async function restore(snapshot,targetTrail,historyId){
     await frame();
     if(!valid())return false;
     var main=root.document.querySelector('.main');if(main){main.scrollTop=snapshot.scroll.top;main.scrollLeft=snapshot.scroll.left;}root.scrollTo?.(snapshot.scroll.x,snapshot.scroll.y);
+    for(var region of snapshot.regions||[]){var owner=root.document.getElementById(region.host),container=owner&&page.contains(owner)&&owner.querySelector('.ave-table-wrap');if(container){container.scrollTop=region.top;container.scrollLeft=region.left;}}
+    var focus=snapshot.focus,node=focus?.id?root.document.getElementById(focus.id):focus?.row?Array.from(page.querySelectorAll('[data-view-action][data-view-row]')).find(function(item){return item.getAttribute('data-view-row')===focus.row&&item.getAttribute('data-view-action')===focus.action;}):null;
+    if(node?.isConnected&&page.contains(node)&&!node.disabled)node.focus?.({preventScroll:true});
     trail=targetTrail.slice();current={key:snapshot.key};gesture=null;
     if(historyId&&entries[historyId]){root.history?.replaceState(Object.assign({},root.history.state,{aurisNavigation:{id:historyId,scope:session}}),'');activeHistoryId=historyId;}
     root.document.dispatchEvent(new root.CustomEvent('auris:navigation-restored',{detail:{module:snapshot.key,section:snapshot.section.label}}));

@@ -56,14 +56,34 @@ test('company, profile, role or permissions changed after mount block all callba
     assert.throws(()=>m.options.onApplyFilters({}),/changed|denied/);assert.equal(calls,0);
   }
 });
-test('action loader ignores superseded or switched-company responses before metrics, cache or backfill',async()=>{
+test('action loader ignores switched-company responses and never rewrites legacy references on read',async()=>{
   const core=read('auris-core.js'),code=core.slice(core.indexOf('function mapRefreshMetrics(){'),core.indexOf('function mapActionTypeCode('));
   let release,company='co-a',rendered=0,backfilled=0;
   const context={mapListLoadGeneration:0,mapAllData:[],ccid:()=>company,prof:{id:'user-a'},activeRole:()=> 'manager',canAccessPage:()=>true,
-    document:{getElementById:()=>({innerHTML:'',style:{}})},cf:()=>'',api:()=>new Promise(resolve=>{release=resolve;}),mapRenderList:()=>rendered++,mapQueueRefBackfill:()=>backfilled++};
+    document:{getElementById:()=>({innerHTML:'',style:{}})},cf:()=>'',apiAllRows:()=>new Promise(resolve=>{release=resolve;}),api:()=>{backfilled++;throw Error('Loading must not write');},mapRenderList:()=>rendered++,MAP_PRIORITY_CFG:{medium:{bg:'white',tc:'black'},high:{bg:'white',tc:'black'}},mapDisplayRef:row=>row.action_ref||row.id,escH:v=>String(v),actionErrorMessage:(op,module,message)=>message,console};
+  context.window=context;vm.runInNewContext(read('auris-action-list-workspace.js'),context);
   vm.runInNewContext(code,context);
   const load=context.mapLoadList();company='co-b';release(rows);await load;assert.equal(rendered,0);assert.equal(backfilled,0);assert.deepEqual(context.mapAllData,[]);
-  company='co-a';const load2=context.mapLoadList();release([]);await load2;assert.equal(rendered,1);assert.equal(backfilled,1);
+  company='co-a';const load2=context.mapLoadList();release([]);await load2;assert.equal(rendered,1);assert.equal(backfilled,0);
+  const old=JSON.parse(JSON.stringify(rows));const load3=context.mapLoadList();release(rows);await load3;assert.equal(rendered,2);assert.equal(backfilled,0);assert.deepEqual(rows,old);
+});
+test('source identity without a reference still has an exact source control',async()=>{
+  const h=runtime(),calls=[];h.api.mount({},[{id:'exact',company_id:'co-a',source_id:'record-only',source_module:'inspection',status:'open'}],{openSource:id=>calls.push(id)});const mounted=h.mounted();
+  assert.equal(mounted.options.actions[1].when(mounted.data[0]),true);await mounted.options.onAction('source',mounted.data[0]);assert.deepEqual(calls,['exact']);
+  vm.runInNewContext(read('auris-view-engine.js'),h.window);const host={classList:{add(){}},querySelector:()=>null,querySelectorAll:()=>[],innerHTML:''};h.window.AurisViewEngine.mount(host,mounted.data,mounted.options);
+  assert.match(host.innerHTML,/<button[^>]*class="ave-link"[^>]*data-view-action="source"[^>]*>Open source<\/button>/);
+  assert.equal(mounted.data[0].source_ref,'');
+});
+test('date-only due dates remain current for their full local day and agree across queues',()=>{
+  const h=runtime(),now=new Date(2026,11,16,23,59),record={id:'today',company_id:'co-a',target_date:'2026-12-16',status:'open'};
+  assert.equal(h.api.overdueDays(record,now),0);assert.equal(h.api.project([record],current,{filters:{scope:'overdue'}},now).length,0);
+  assert.equal(h.api.overdueDays(record,new Date(2026,11,17,0,0)),1);assert.equal(h.api.overdueDays({...record,status:'closed'},new Date(2026,11,20)),0);
+  assert.equal(h.api.overdueDays({...record,target_date:'2026-02-31'},now),0);
+});
+test('progress has one accessible percentage and attention stays adjacent to its due date',()=>{
+  const h=runtime();h.api.mount({},[{id:'one',company_id:'co-a',progress_pct:75,status:'in_progress'}],{});const mounted=h.mounted();vm.runInNewContext(read('auris-view-engine.js'),h.window);const host={classList:{add(){}},querySelector:()=>null,querySelectorAll:()=>[],innerHTML:''};h.window.AurisViewEngine.mount(host,mounted.data,mounted.options);
+  assert.match(host.innerHTML,/<progress[^>]*aria-label="Progress"[^>]*aria-valuetext="75%"[^>]*><\/progress><span aria-hidden="true">75%<\/span>/);
+  const keys=h.api.definition().fields.map(x=>x.key);assert.equal(keys.indexOf('attention'),keys.indexOf('due_date')+1);
 });
 test('load wiring, semantic record actions, shared scope navigation and release gates are present',()=>{
   const html=read('index.html'),core=read('auris-core.js');

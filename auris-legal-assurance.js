@@ -97,7 +97,7 @@ async function saveRequirement(){if(S.busy)return;try{if(!workflowCanMutate('leg
   feedback('legal-source-feedback','Requirement details were saved. The Legal Compliance database update is required to change the reference. Your entered reference is retained. Retry after the update.',true);
   return;
  }
- await previous.load();await legalLoadRegister();legalOpenReq(r.id);legalEditReq();feedback('legal-source-feedback','Requirement and source profile saved. Compliance results require an approved assessment.');
+ await previous.load();await legalLoadRegister();if(root.AurisLegalReviewWorkspace)await root.AurisLegalReviewWorkspace.editRequirement(r.id);else{legalOpenReq(r.id);legalEditReq();}feedback('legal-source-feedback','Requirement and source profile saved. Compliance results require an approved assessment.');
  }catch(error){
   var message=referenceOnly&&/could not find the function public\.save_legal_requirement\b/i.test(error.message||'')?
    'This reference change needs the Legal Compliance database update. This attempt was not saved. Your entries remain in this form.':errorMessage(error);

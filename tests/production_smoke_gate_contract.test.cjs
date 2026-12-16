@@ -72,7 +72,9 @@ test('the complete smoke probe accepts the real application shell and all critic
   assert.equal(result.status, 'passed');
   assert.equal(result.stage, 'complete');
   assert.equal(result.deployed_release_sha, releaseSha);
-  assert.equal(result.assets.length, 96);
+  assert.equal(result.assets.length, 98);
+  for (const file of ['auris-legal-review-workspace.js','auris-legal-review-workspace.css']) assert.ok(response.requests.includes('/'+file));
+  assert.ok(response.requestUrls.find(url=>url.pathname==='/auris-legal-review-workspace.js').search.includes('action-legal-review-20261216-1'));
   for(const file of ['auris-audit-records.js','auris-audit-records.css','module-print-catalogue.js','operational-print-catalogue.js']) assert.ok(response.requests.includes('/'+file));
   for(const file of ['auris-work-schedule-workspace.js','auris-audit-records.js','inspection-print-reports.js','module-print-catalogue.js','operational-print-catalogue.js']) assert.equal(response.requestUrls.find(url=>url.pathname==='/'+file).search.includes('audits-review-20261212-1'),true);
   assert.ok(response.requests.includes('/tools-equipment-upgrade.js'));
