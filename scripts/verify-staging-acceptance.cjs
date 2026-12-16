@@ -110,6 +110,25 @@ function requireMarkers(source, label, markers) {
   }
 }
 
+async function verifyLegalReviewAssets(assetSources, preview, previewHeaders) {
+  const fileName = 'auris-legal-review-workspace.js';
+  const url = deployedLazyAssetUrl({ registrySource: assetSources.get('auris-module-registry.js'), extractionSource: assetSources.get('auris-module-extraction.js'), base: preview, fileName, moduleKey: 'legal', requiredVersion: 'action-legal-review-20261216-1' });
+  const source = await responseText(url, { headers: previewHeaders });
+  if (source.length < 100) fail(`${fileName} was returned without usable application code.`);
+  requireMarkers(source, fileName, ['AurisLegalReviewWorkspace', 'openActionOrigins', 'save_legal_gap']);
+  assetSources.set(fileName, source);
+  // The helper owns this lazy stylesheet declaration. Do not substitute a local
+  // source or send the preview bypass header to a different origin or version.
+  const styleName = 'auris-legal-review-workspace.css';
+  const styleUrl = new URL(deployedAssetUrl(source, preview, styleName));
+  if (styleUrl.origin !== new URL(preview).origin || styleUrl.pathname !== '/' + styleName || styleUrl.username || styleUrl.password || styleUrl.hash) fail(`${styleName} must use its deployment origin and exact asset path.`);
+  if (styleUrl.search !== '?v=20261216-1') fail(`${styleName} is missing its 20261216-1 release version.`);
+  const style = await responseText(styleUrl.href, { headers: previewHeaders });
+  if (style.length < 100) fail(`${styleName} was returned without usable application styles.`);
+  requireMarkers(style, styleName, ['#page-legal', 'legal-review']);
+  assetSources.set(styleName, style);
+}
+
 function reportPathFromArgs() {
   const index = process.argv.indexOf('--report');
   if (index === -1) return '';
@@ -208,6 +227,7 @@ async function main() {
     .catch((error) => fail(`auris-training-plan-list-workspace.js deployment verification failed (${error.message}).`));
   if (trainingPlanSource.length < 100) fail('auris-training-plan-list-workspace.js was returned without usable application code.');
   assetSources.set('auris-training-plan-list-workspace.js', trainingPlanSource);
+  await verifyLegalReviewAssets(assetSources, preview, previewHeaders);
   for (const [fileName, markers] of [
     ['auris-navigation-trail.js', ['AurisNavigationTrail', 'handlePopState:handlePopState', 'back:back']],
     ['auris-source-action-sync.js', ['AurisSourceActions', 'create:create', 'synchronize:synchronize']],
@@ -290,7 +310,7 @@ async function main() {
     "version:'1.0.0'", 'explicitOnly:true', 'assertSession', 'availableActions', 'open:open', 'load:load'
   ]);
   requireMarkers(assetSources.get('auris-action-list-workspace.js'), 'Master Action list workspace', [
-    "version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount'
+    "version:'1.1.0'", 'assertSession', 'project:project', 'mount:mount'
   ]);
   requireMarkers(assetSources.get('auris-moc-list-workspace.js'), 'Management of Change list workspace', [
     "version:'1.0.0'", 'assertSession', 'legacyRecord:legacyRecord', 'project:project', 'mount:mount'

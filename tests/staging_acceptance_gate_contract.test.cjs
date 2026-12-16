@@ -7,6 +7,69 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
+function deployedAssetRuntime(overrides = {}) {
+  const source = read('scripts/verify-staging-acceptance.cjs');
+  const helpersStart = source.indexOf('function deployedAssetUrl('), helpersEnd = source.indexOf('function reportPathFromArgs(', helpersStart);
+  const start = source.indexOf('  const assetSources = new Map();'), end = source.indexOf('  const runtime = runtimeConfig(', start);
+  assert.ok(helpersStart > 0 && helpersEnd > helpersStart && start > 0 && end > start);
+  const requests = [], preview = new URL('https://review-preview.vercel.app/'), previewHeaders = { 'x-vercel-protection-bypass': 'fictional-preview-header' };
+  const context = vm.createContext({ URL, preview, previewHeaders, appHtml: read('index.html'),
+    deployedLazyAssetUrl: require('../scripts/deployed-lazy-asset.cjs').deployedLazyAssetUrl,
+    fail: message => { throw Error(message); },
+    responseText: async (value, options) => {
+      const url = new URL(value);
+      assert.equal(url.origin, preview.origin, 'The bypass header never leaves the selected preview');
+      assert.equal(options.headers, previewHeaders);assert.equal(url.username + url.password + url.hash, '');
+      assert.match(url.pathname, /^\/[a-z0-9-]+\.(?:js|css)$/);
+      requests.push(url);const file = url.pathname.slice(1);return overrides[file] ?? read(file);
+    }
+  });
+  vm.runInContext(source.slice(helpersStart, helpersEnd), context);
+  return { requests, context, run: () => vm.runInContext(`(async function(){${source.slice(start, end)} return {assetSources,functionalViews};})()`, context) };
+}
+
+test('the actual staging asset phase accepts the current Action list and versioned lazy Legal workspace after its dependencies', async (t) => {
+  const h = deployedAssetRuntime(), result = await h.run();
+  assert.ok(result.assetSources.get('auris-action-list-workspace.js').includes("version:'1.1.0'"));
+  const js = h.requests.filter(url => url.pathname === '/auris-legal-review-workspace.js'), css = h.requests.filter(url => url.pathname === '/auris-legal-review-workspace.css');
+  assert.equal(js.length, 1);assert.equal(css.length, 1);assert.equal(js[0].searchParams.get('v'), '20260901-12');assert.equal(js[0].searchParams.has('action-legal-review-20261216-1'), true);assert.equal(css[0].search, '?v=20261216-1');
+  const at = file => h.requests.findIndex(url => url.pathname === '/' + file);
+  for (const dependency of ['auris-module-registry.js', 'auris-module-extraction.js']) assert.ok(at(dependency) >= 0 && at(dependency) < at('auris-legal-review-workspace.js'));
+  assert.ok(at('auris-legal-review-workspace.js') < at('auris-legal-review-workspace.css'));
+  assert.equal(result.functionalViews.length, 5);assert.equal(result.assetSources.size, 106);t.diagnostic(`${result.assetSources.size} unique deployed assets checked by the actual staging asset phase`);
+  const stale = deployedAssetRuntime({ 'auris-action-list-workspace.js': read('auris-action-list-workspace.js').replace("version:'1.1.0'", "version:'1.0.0'") });
+  await assert.rejects(stale.run(), /Master Action list workspace is missing its version:'1\.1\.0'/);
+});
+
+test('staging rejects missing or stale Legal lazy declarations before requesting helper code', async () => {
+  const registry = read('auris-module-registry.js'), extraction = read('auris-module-extraction.js');
+  const missing = registry.replace("'legal-assessment-viewer.js','auris-legal-review-workspace.js'", "'legal-assessment-viewer.js'");assert.notEqual(missing, registry);
+  for (const [overrides, message] of [
+    [{ 'auris-module-registry.js': missing }, /auris-legal-review-workspace\.js is not declared exactly once by legal extraction/],
+    [{ 'auris-module-extraction.js': extraction.replaceAll('action-legal-review-20261216-1', 'action-legal-review-20261215-1') }, /missing its action-legal-review-20261216-1 release version/]
+  ]) {
+    const h = deployedAssetRuntime(overrides);await assert.rejects(h.run(), message);
+    assert.equal(h.requests.filter(url => /auris-legal-review-workspace\.(?:js|css)$/.test(url.pathname)).length, 0, 'No undeclared, stale or local-source fallback');
+  }
+});
+
+test('staging reads the Legal CSS from the deployed helper literal and blocks foreign, credentialed, stale or malformed assets', async () => {
+  const helper = read('auris-legal-review-workspace.js'), cssLiteral = "link.href='/auris-legal-review-workspace.css?v=20261216-1'";assert.ok(helper.includes(cssLiteral));
+  for (const [replacement, message] of [
+    ["link.href='https://other.example/auris-legal-review-workspace.css?v=20261216-1'", /deployment origin and exact asset path/],
+    ["link.href='https://user:secret@review-preview.vercel.app/auris-legal-review-workspace.css?v=20261216-1'", /deployment origin and exact asset path/],
+    ["link.href='/auris-legal-review-workspace.css?v=20261215-1'", /missing its 20261216-1 release version/],
+    ["link.href='/auris-legal-review-workspace.css?v=20261216-1#other'", /deployment origin and exact asset path/],
+    ["link.href='/removed-workspace.css?v=20261216-1'", /Preview does not publish auris-legal-review-workspace\.css/]
+  ]) {
+    const h = deployedAssetRuntime({ 'auris-legal-review-workspace.js': helper.replace(cssLiteral, replacement) });await assert.rejects(h.run(), message);assert.equal(h.requests.filter(url => url.pathname === '/auris-legal-review-workspace.css').length, 0);
+  }
+  for (const [file, message] of [['auris-legal-review-workspace.js', /AurisLegalReviewWorkspace functional marker/], ['auris-legal-review-workspace.css', /#page-legal functional marker/]]) {
+    const h = deployedAssetRuntime({ [file]: 'invalid'.repeat(30) });await assert.rejects(h.run(), message);
+  }
+  const h = deployedAssetRuntime({ 'auris-legal-review-workspace.js': helper + '\nglobalThis.__deployedHelperExecuted=true;throw Error("must not execute");' });await h.run();assert.equal(h.context.__deployedHelperExecuted, undefined, 'Fetched application JavaScript is parsed as text only');
+});
+
 test('permit reminder deployment requires readable tenant-scoped approval snapshots',()=>{
   const source=read('scripts/verify-staging-acceptance.cjs');
   assert.match(source,/20261013100000_permit_reference_approval_snapshot\.sql if missing/);
