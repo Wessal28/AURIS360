@@ -17,10 +17,29 @@ application deployment, additive preparation and separately reviewed activation.
   is **5,237,541 bytes**, within the unchanged 5 MiB limit.
 
 Receipts are retained locally under ignored
-`release-evidence/security-hardening-20261216/`. This is a local verified
-candidate. No public branch, pull request, hosted deployment, production data
-mutation or security activation was performed. The repository is public, so
-publication remains part of the reviewed rollout after staging acceptance.
+`release-evidence/security-hardening-20261216/`. The candidate is ready for a
+draft pull request and protected Vercel Preview through the existing Git
+integration. Production promotion and security activation remain separate gates.
+The repository is public; live receipts and credentials remain outside Git.
+
+## Read-only staging inspection, 17 December 2026
+
+The signed-in Chrome session confirmed the staging Supabase project. Read-only
+catalog and complete database fingerprints were downloaded and retained locally:
+302 tables across public/Auth/Storage and 17 sequences. These fingerprints are
+comparison evidence, not a database backup or proof of restored object bytes.
+
+Staging contains 265 public tables, 493 policies and 193 public routines. It is
+behind the released source across several feature families; blanket replay of
+all migrations is inappropriate. Follow-up catalog comparison must establish the
+small security prerequisite set before any hosted preparation. One active
+privileged profile has no enrolled MFA factor. Only the public documents bucket
+exists; the layouts bucket required by private cutover is absent.
+
+Vercel Standard Preview protection and branch tracking are enabled. Preview has
+separate Supabase variables, but their saved values are write-only in the UI.
+The build must verify an isolated Supabase project before a Preview is accepted.
+No database mutation, bucket change or mandatory MFA activation has occurred.
 
 ## Existing data and behavior
 
@@ -60,6 +79,9 @@ consumer behavior.
    `AURIS_TRUSTED_PREVIEW_ORIGIN`. Test old-route direct requests as well as the
    local API: inactive accounts, foreign tenants, restricted admins, own-access
    escalation and platform administrator targets must be denied as applicable.
+   A protected Vercel Preview also requires approved server-to-server access;
+   the forwarded Supabase bearer alone cannot pass Vercel deployment protection.
+   Keep protection enabled and leave this gate pending until that path is proven.
 4. Apply the three new preparation migrations in timestamp order, and rerun the
    exposure audits. They must retain all business data and object paths. Record
    intentional new security tables separately; never overwrite strict baseline
@@ -122,6 +144,6 @@ ordinary personal contact, avatar and password-change completion remain usable.
 Live staging acceptance, owner authenticator enrollment, deployed Edge Function
 replacement, real before/after production snapshots, actual backup restoration,
 production promotion and privacy/MFA activation remain open until their real
-receipts are attached. Browser control expired during this task; no connected
-Supabase management session has yet been confirmed. No production security
-setting or data has been changed merely by authoring this release.
+receipts are attached. Supabase staging access is confirmed through Chrome;
+read-only database baselines are captured. No production security setting or
+data has been changed merely by authoring this release.
