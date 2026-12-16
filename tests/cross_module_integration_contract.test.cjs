@@ -32,7 +32,7 @@ function functionSource(name) {
 scenario('INT-001', 'P0', 'Source record creates an action that reopens the exact source', () => {
   const actionWrites = [...html.matchAll(/api\('\/action_tracker'[\s\S]{0,850}?source_module\s*:\s*['"][^'"]+['"][\s\S]{0,350}?source_id\s*:/g)];
   assert(actionWrites.length >= 12, 'expected canonical action producers with source IDs');
-  assert.match(functionSource('mapOpenSourceRecord'), /mapSourceAdapter\(x\)[\s\S]*mapOpenExactSource\(adapter,x\)/);
+  assert.match(functionSource('mapOpenSourceRecord'), /mapSourceAdapter\(x\)[\s\S]*mapSourceNavigate\(adapter\.page,expected,[\s\S]*mapOpenExactSource\(adapter,x,valid\)/);
   assert.match(functionSource('mapOpenExactSource'), /id=eq\.['"]?\+encodeURIComponent\(id\)/);
   assert.match(html, /source_module:req\.goto[\s\S]*source_id:req\.record[\s\S]*mapOpenExactSource\(adapter,source\)/);
 });

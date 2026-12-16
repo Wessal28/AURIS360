@@ -274,6 +274,8 @@ run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'action_clos
 run(process.execPath, ['scripts/verify-action-closure-concurrency.cjs'], {label: 'action closure timeout rollback and retry'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'legal_assurance.sql')], {label: 'legal source, provisional assessments, approval, remediation and evidence decisions'});
+run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'legal_gap_action_identity.sql')], {label: 'exact Legal gap Action identity, authenticated roles, replay and retained assessment history'});
+run(process.execPath, ['scripts/verify-legal-gap-concurrency.cjs'], {label: 'independent Legal gap writers preserve one Action and reject stale edits in an owned disposable clone'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'legal_requirement_reference_edit.sql')], {label: 'editable legal references, repeated labels and retained evidence, assessments and history'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'sop_workspace_drafts.sql')], {label: 'incomplete SOP drafts, metadata, consent and atomic evidence recovery'});

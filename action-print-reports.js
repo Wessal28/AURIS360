@@ -8,7 +8,7 @@ function filters(){return {scope:typeof mapCurrentView!=='undefined'?mapCurrentV
 function tools(){if(!root.AurisModuleReports||!root.AurisActionListWorkspace)throw Error('The action report tools are unavailable. Reopen Master Action Plan and retry.');return root.AurisModuleReports;}
 function references(rows){
  var sorted=rows.slice().sort(function(a,b){return new Date(a.created_at||a.target_date||a.updated_at||0)-new Date(b.created_at||b.target_date||b.updated_at||0)||String(a.id).localeCompare(String(b.id));});
- return function(r){var raw=String(r.action_ref||'').trim();if(typeof mapHasProfessionalRef!=='function')return raw||'Reference not recorded';if(mapHasProfessionalRef(raw))return raw;
+ return function(r){var raw=String(r.action_ref||'').trim();if(raw)return raw;if(typeof mapHasProfessionalRef!=='function')return 'Reference not recorded';
   var date=r.created_at||r.target_date||r.updated_at,year=date&&new Date(date).getFullYear();if(!year)return 'Reference not recorded';
   var sameYear=sorted.filter(function(x){return new Date(x.created_at||x.target_date||x.updated_at||0).getFullYear()===year;}),index=sameYear.findIndex(function(x){return String(x.id)===String(r.id);});
   return 'MAP-'+({corrective:'CA',preventive:'PA',improvement:'IA',observation:'OB'}[r.action_type]||'MA')+'-'+year+'-'+String(index+1).padStart(3,'0');

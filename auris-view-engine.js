@@ -98,10 +98,10 @@ function actionButton(row,action,label,options,extra){
 function actions(row,options){return available(row,options).map(function(action){return actionButton(row,action,typeof action.label==='function'?action.label(row):action.label,options);}).join('');}
 function cell(row,field,options){
   var text=value(row,field),action=available(row,options).find(function(item){return item.key===field.action;});
-  if(action)return actionButton(row,action,text,options,'class="ave-link"');
+  if(action)return actionButton(row,action,text==='—'?(typeof action.label==='function'?action.label(row):action.label):text,options,'class="ave-link"');
   if(field.type==='date-range')return '<span class="ave-date-range"><span><b>Start</b> '+esc(row[field.key]?dateValue(row[field.key],field.dateDisplay):'Not recorded')+'</span><span><b>End</b> '+esc(row[field.endKey]?dateValue(row[field.endKey],field.dateDisplay):'Not recorded')+'</span></span>';
   if(field.type==='badge')return '<span class="ave-badge ave-'+esc(field.tones[row[field.key]]||'neutral')+'">'+esc(text)+'</span>';
-  if(field.type==='percent'&&text!=='—')return '<span class="ave-progress"><progress max="100" value="'+Math.max(0,Math.min(100,Number(row[field.key])||0))+'" aria-label="'+esc(field.label)+'"></progress>'+esc(text)+'</span>';
+  if(field.type==='percent'&&text!=='—')return '<span class="ave-progress"><progress max="100" value="'+Math.max(0,Math.min(100,Number(row[field.key])||0))+'" aria-label="'+esc(field.label)+'" aria-valuetext="'+esc(text)+'"></progress><span aria-hidden="true">'+esc(text)+'</span></span>';
   return esc(text);
 }
 function visible(view){return view.definition.fields.filter(function(field){return view.state.columns.indexOf(field.key)!==-1;});}

@@ -28,11 +28,11 @@ test('current control values capture the same filters used by selected personal 
  const h=runtime();h.c.mapCurrentView='mine';for(const [id,value] of [['map-search','review'],['map-filter-source','meeting'],['filter-priority','high'],['filter-status','open'],['map-filter-type','preventive']])h.controls[id]={value};
  assert.deepEqual(JSON.parse(JSON.stringify(h.api.filters())),{scope:'mine',search:'review',source:'meeting',priority:'high',status:'open',type:'preventive'});
 });
-test('legacy display references use the fresh complete register without consulting stale cached rows',async()=>{
+test('stored legacy references remain identical in screen searches and saved report rows',async()=>{
  const h=runtime();h.rows.splice(0,h.rows.length,...['b','a'].map(id=>({id,company_id:'client',action_ref:'legacy-'+id,created_at:'2026-01-01',action_type:'corrective',title:'Legacy '+id,status:'open'})));
  h.c.mapHasProfessionalRef=ref=>/^MAP-[A-Z]{2}-\d{4}-\d{3,}$/.test(ref);h.c.mapDisplayRef=()=>{throw Error('Stale cached reference helper must not run');};
- const result=await h.api.capture({filtered:false});assert.match(result.html,/MAP-CA-2026-001/);assert.match(result.html,/MAP-CA-2026-002/);
- const filtered=await h.api.capture({filtered:true,filters:{search:'MAP-CA-2026-002'}});assert.match(filtered.html,/Legacy b/);assert.doesNotMatch(filtered.html,/Legacy a/);
+ const result=await h.api.capture({filtered:false});assert.match(result.html,/legacy-a/);assert.match(result.html,/legacy-b/);assert.doesNotMatch(result.html,/MAP-CA-2026-/);
+ const filtered=await h.api.capture({filtered:true,filters:{search:'legacy-b'}});assert.match(filtered.html,/Legacy b/);assert.doesNotMatch(filtered.html,/Legacy a/);
 });
 test('report markup escapes data and contains ordinary labels without interface controls',async()=>{
  const h=runtime(),report=await h.api.capture({filtered:false});assert.match(report.html,/Review &lt;training&gt;/);assert.match(report.html,/01\/01\/2001/);assert.doesNotMatch(report.html,/<button|<select|created_at|updated_at|data-view-action|<training>/);assert.match(report.html,/Recorded status/);

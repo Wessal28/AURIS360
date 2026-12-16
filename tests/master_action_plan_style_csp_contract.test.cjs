@@ -13,7 +13,9 @@ const section = index.slice(start, end);
 test('Master Action Plan has no inline style attributes', () => {
   assert.match(index, /<link rel="stylesheet" href="auris-master-action-plan-static\.css\?v=\d+-\d+">/);
   assert.equal((section.match(/\sstyle=(?:"[^"]*"|'[^']*')/gi) || []).length, 0);
-  assert.ok((section.match(/auris-map-s-[a-f0-9]{10}/g) || []).length >= 154);
+  const classes = new Set(section.match(/auris-map-s-[a-f0-9]{10}/g) || []);
+  assert.ok(classes.size > 0);
+  for (const name of classes) assert.ok(css.includes('.' + name + '{'), 'Missing extracted style for ' + name);
   assert.ok((css.match(/^\.auris-map-s-[a-f0-9]{10}\{/gm) || []).length >= 94);
 });
 

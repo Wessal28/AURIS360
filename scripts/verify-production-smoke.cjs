@@ -146,6 +146,7 @@ async function verifyProduction(options, evidence) {
   const assetChecks = evidence.assets;
   const assetSources = new Map();
   const lazyAssets = new Map([
+    ['auris-legal-review-workspace.js', { moduleKey: 'legal', requiredVersion: 'action-legal-review-20261216-1' }],
     ['incident-management-upgrade.js', { moduleKey: 'events', requiredVersion: 'incident-ui-20261128-1' }],
     ['incident-record-reports.js', { moduleKey: 'events', requiredVersion: 'record-views-20261128-1' }],
     ['inspection-print-reports.js', { moduleKey: 'inspection', requiredVersion: 'audits-review-20261212-1' }],
@@ -169,13 +170,13 @@ async function verifyProduction(options, evidence) {
     ['auris-command-centre.js', ["version:'1.0.0'", 'catalogue:catalogue', 'execute:execute', 'diagnostics:diagnostics']],
     ['auris-view-engine.js', ["version:'1.2.0'", 'definition:definition', 'model:model', 'mount:mount', 'diagnostics:diagnostics']],
     ['auris-record-workspace.js', ["version:'1.2.0'", 'registerAdapter:registerAdapter', 'exactSource:exactSource', 'model:model', 'open:open', 'diagnostics:diagnostics', 'assertCurrentSession', 'data-record-feedback']],
-    ['auris-action-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount']],
+    ['auris-action-list-workspace.js', ["version:'1.1.0'", 'assertSession', 'project:project', 'mount:mount']],
     ['auris-moc-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'legacyRecord:legacyRecord', 'project:project', 'mount:mount']],
     ['auris-moc-record-workspace.js', ["version:'1.0.0'", 'explicitOnly:true', 'assertRecord', 'assertSession', 'availableActions', 'open:open', 'load:load']],
     ['auris-form-draft.js', ["version:'1.0.0'", 'function protect(']],
     ['kpi-editor-drafts.js', ['function begin(', 'function canSave(', 'Restore draft']],
     ['auris-record-edit-session.js', ["version:'1.0.0'", 'assertCurrent', 'return=representation']],
-    ['auris-action-editor.js', ['mapEditorCommit', 'mapEditorWorkflow', 'mapEditorLeave']],
+    ['auris-action-editor.js', ['mapEditorCommit', 'mapEditorWorkflow', 'mapEditorLeave', 'mapEditorConfirmTransition']],
     ['auris-action-editor.css', ['auris-action-edit-toolbar', 'aria-invalid']],
     ['auris-action-record-workspace.js', ["version:'1.0.0'", 'explicitOnly:true', 'assertSession', 'availableActions', 'open:open', 'load:load']],
     ['auris-permit-list-workspace.js', ["version:'1.0.0'", 'assertSession', 'project:project', 'mount:mount']],
@@ -187,6 +188,8 @@ async function verifyProduction(options, evidence) {
     ['auris-tools-records.js', ['toolsOpenLinkedRecord', 'assertSession', 'toolsReadHistory', 'AurisToolsRecords', 'beginIntent:beginIntent', 'assertView:assertView', 'beginEditor:beginEditor']],
     ['auris-tools-records.css', ['equipment-window', 'equipment-fields']],
     ['auris-module-extraction.js', ["version:'1.0.0'", 'prepare:prepare', 'isolateFailure:isolateFailure']],
+    ['auris-legal-review-workspace.js', ['AurisLegalReviewWorkspace', 'openActionOrigins', 'save_legal_gap']],
+    ['auris-legal-review-workspace.css', ['#page-legal', 'legal-review']],
     ['tools-equipment-upgrade.js', ['AurisToolsWorkflow', 'teuReadinessSummary']],
     ['tools-print-reports.js', ['AurisToolsPrint', 'data-tools-report-summary']],
     ['auris-audit-records.js', ['AurisAuditRecords','beginIntent:beginIntent','assertView:assertView','beginEditor:beginEditor','syncWorkspace:syncWorkspace']],
@@ -255,7 +258,7 @@ async function verifyProduction(options, evidence) {
     evidence.stage = 'critical_assets';
     evidence.checking_asset = fileName;
     const lazy = lazyAssets.get(fileName);
-    const url = lazy ? deployedLazyAssetUrl({ registrySource: assetSources.get('auris-module-registry.js'), extractionSource: assetSources.get('auris-module-extraction.js'), base, fileName, ...lazy }) : fileName === 'sw.js' ? new URL('/sw.js', base).href : deployedAssetUrl(shell.text, base, fileName);
+    const url = lazy ? deployedLazyAssetUrl({ registrySource: assetSources.get('auris-module-registry.js'), extractionSource: assetSources.get('auris-module-extraction.js'), base, fileName, ...lazy }) : fileName === 'sw.js' ? new URL('/sw.js', base).href : deployedAssetUrl(fileName === 'auris-legal-review-workspace.css' ? assetSources.get('auris-legal-review-workspace.js') : shell.text, base, fileName);
     if (['auris-work-schedule-workspace.js', 'module-print-catalogue.js', 'operational-print-catalogue.js'].includes(fileName) && !new URL(url).search.includes('audits-review-20261212-1')) fail(`${fileName} is missing its Audits release version in the production shell.`);
     const result = await requestAsset(url, fileName);
     if (result.text.length < 100) fail(`${fileName} was returned without usable application code.`);

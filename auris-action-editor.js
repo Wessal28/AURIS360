@@ -35,6 +35,7 @@ function mapEditorRefresh(){
     if(el.id?.startsWith('map-ftab-'))return;
     var handler=el.getAttribute('data-auris-onclick'),action=el.getAttribute('data-auris-named-action');
     el.disabled=mapEditorBusy||mapEvidenceBusy;
+    if(el.dataset.mapOrigin)el.disabled=mapEditorBusy||mapEvidenceBusy||!contextValid;
     if(handler==='h0937'||handler==='h0936')el.disabled=mapEditorBusy||mapEvidenceBusy||!contextValid||terminal||(review&&!mapEditorApprover(context.role));
     if(['h0953','h0954','h0955','h0956'].includes(handler))el.disabled=mapEditorBusy||!contextValid||!mapEditorApprover(context.role)||(Number(handler.slice(1))<955?status!=='pending_verification':status!=='pending_closure');
     if(el.closest('#map-effectiveness-stars'))el.disabled=mapEditorBusy||!contextValid||terminal||review;
@@ -58,7 +59,41 @@ function mapEditorBegin(record){
     window.addEventListener('beforeunload',function(event){if(mapEditorDirty()||mapEditorBusy||mapEvidenceBusy){event.preventDefault();event.returnValue='';}});
     form.querySelectorAll('.form3group').forEach(function(group){var label=group.querySelector('label'),input=group.querySelector('input,select,textarea');if(label&&input?.id&&!label.htmlFor)label.htmlFor=input.id;});
   }
-  mapEvidenceMount(record||{});mapEditorMessage('Use Save for your changes. Workflow buttons save the current tab before moving the action.');mapEditorRefresh();
+  mapEvidenceMount(record||{});mapEditorOrigins(record||{});mapEditorMessage('Save keeps the recorded status. Workflow actions show a review before saving changes across all tabs and updating the stage.');mapEditorRefresh();
+}
+function mapEditorOrigins(record){
+  var form=document.getElementById('map-fview-details'),host=document.getElementById('map-source-context');if(!form)return;
+  if(!host){host=document.createElement('section');host.id='map-source-context';host.className='card';form.appendChild(host);}host.replaceChildren();
+  if(!record.id){host.hidden=true;return;}host.hidden=false;
+  var heading=document.createElement('h3');heading.textContent='Source and legal relationships';host.appendChild(heading);
+  var session=mapEditorSession;
+  function button(label,callback){var node=document.createElement('button');node.type='button';node.className='btn';node.dataset.mapOrigin='true';node.textContent=label;node.addEventListener('click',async function(){try{session.assertCurrent();if(session!==mapEditorSession)return;await callback(record.id,mapEditorContext());}catch(error){if(session===mapEditorSession)mapEditorMessage(error.message,true);}});host.appendChild(node);}
+  if(record.source_id||record.source_ref)button('Open originating record',mapOpenSourceRecord);
+  else{var absent=document.createElement('p');absent.textContent='No source relationship is saved for this action.';host.appendChild(absent);}
+  if(canAccessPage('legal'))button('View legal relationships',mapOpenLegalOrigins);
+}
+function mapEditorTransitionSummary(record,body,command){
+  var labels={assigned_to_name:'Assigned to',responsible:'Responsible',escalated_to:'Escalated to',closure_checklist:'Closure checklist'},seen={},changes=[];
+  Object.keys(MAP_EDITOR_FIELDS).forEach(function(id){var key=MAP_EDITOR_FIELDS[id];if(seen[key])return;seen[key]=true;
+    if(!Object.prototype.hasOwnProperty.call(body,key)||JSON.stringify(record[key]??null)===JSON.stringify(body[key]??null))return;
+    var label=document.querySelector('label[for="'+id+'"]')?.textContent||labels[key]||key.replace(/_/g,' ');
+    function value(input){if(input==null||input==='')return 'Not recorded';if(typeof input==='boolean')return input?'Yes':'No';return String(input).replace(/\s+/g,' ').slice(0,180);}
+    changes.push(label.trim()+': '+value(record[key])+' → '+value(body[key]));
+  });
+  ['assigned_to_name','escalated_to','closure_checklist'].forEach(function(key){if(!Object.prototype.hasOwnProperty.call(body,key)||JSON.stringify(record[key]??null)===JSON.stringify(body[key]??null))return;changes.push(labels[key]+': '+(key==='closure_checklist'?'Recorded confirmations and reasons will be saved':String(body[key]||'Not recorded')));});
+  var next=mapStatusLabel(body.status||record.status),current=mapStatusLabel(record.status||'open');
+  return {title:command==='cancel'?'Cancel business action':'Review action transition',
+    message:command==='escalate'?'Save changes and escalate this action?':'Save changes and move this action from '+current+' to '+next+'?',
+    detail:'Action: '+(record.action_ref||record.title||record.id)+'\nRecorded status: '+current+' → '+next+'\n'+(command==='cancel'?'The action remains in history as Cancelled. This does not delete it.\n':'')+'\nChanges across all tabs:\n'+(changes.length?changes.join('\n'):'No unsaved field changes.')+'\n\nThe workflow decision and its audit history will also be recorded.',
+    confirmText:command==='cancel'?'Cancel business action':command==='escalate'?'Save and escalate':'Save and apply transition',cancelText:'Keep editing',danger:command==='cancel'};
+}
+async function mapEditorConfirmTransition(record,body,command,session){
+  var options=mapEditorTransitionSummary(record,body,command),draft=JSON.stringify(mapEditorForm());
+  var answer=appConfirmAction(options),modal=document.getElementById('app-confirm3modal');
+  function trap(event){if(event.key!=='Tab'||!modal)return;var buttons=Array.from(modal.querySelectorAll('button:not(:disabled)'));if(!buttons.length)return;var first=buttons[0],last=buttons[buttons.length-1];if(event.shiftKey&&(document.activeElement===first||!modal.contains(document.activeElement))){event.preventDefault();last.focus();}else if(!event.shiftKey&&(document.activeElement===last||!modal.contains(document.activeElement))){event.preventDefault();first.focus();}}
+  if(modal){modal.classList.add('map-transition-review');modal.addEventListener('keydown',trap);}
+  try{var confirmed=await answer;session.assertCurrent();if(session!==mapEditorSession||JSON.stringify(mapEditorForm())!==draft)throw Error('The action draft changed during review. Review the current fields before trying again.');return !!confirmed;}
+  finally{if(modal){modal.classList.remove('map-transition-review');modal.removeEventListener('keydown',trap);}}
 }
 async function mapEditorLeave(){
   if(mapEditorBusy||mapEvidenceBusy){toast('Wait for the action or evidence save to finish.',false);return false;}
@@ -66,7 +101,12 @@ async function mapEditorLeave(){
   var session=mapEditorSession;
   var discard=await appConfirmAction({title:'Unsaved action changes',message:'Discard your changes and leave this action?',detail:'Choose Keep editing to return to the draft and save it.',confirmText:'Discard changes',cancelText:'Keep editing'});
   if(session!==mapEditorSession)return false;
-  if(discard){mapEditorInitial=null;mapEditorSession=null;}return !!discard;
+  if(discard){
+    session.assertCurrent();
+    Object.keys(mapEditorInitial).forEach(function(id){var field=document.getElementById(id);if(!field)return;if(field.type==='checkbox')field.checked=mapEditorInitial[id];else field.value=mapEditorInitial[id];});
+    mapUpdateProgress(mapEditorInitial['mf-progress']);mapEvidenceMount(session.record());
+    mapEditorMessage('Unsaved changes discarded. The recorded action is ready to edit.');mapEditorRefresh();
+  }return !!discard;
 }
 async function mapEditorDiscard(){
   var id=mapEditingId;
@@ -163,7 +203,7 @@ async function mapEditorLoadWorkflow(session,command){
 }
 async function mapEditorCommit(command){
   if(!mapEditorSession||mapEditorBusy||mapEvidenceBusy)return false;
-  var session=mapEditorSession,before=session.record(),reason='';
+  var session=mapEditorSession,before=session.record(),reason='',origin=document.activeElement;
   try{
     session.assertCurrent();if(!workflowCanMutate('actions','actions'))return false;
     mapEditorBusy=true;mapEditorRefresh();
@@ -172,10 +212,11 @@ async function mapEditorCommit(command){
       if(!reason)reason=await appPrompt({title:'Return action for further work',message:'Explain what must be corrected.',placeholder:'Reason',multiline:true});
       if(!reason?.trim())return false;
     }
-    if(command==='cancel'&&!(await appConfirmAction({title:'Cancel action',message:'Cancel this action and retain its history?',confirmText:'Cancel action',cancelText:'Keep action'})))return false;
     session.assertCurrent();if(session!==mapEditorSession)throw new Error('The action editor changed. Reopen the record.');
     await mapEditorLoadWorkflow(session,command);
     var body=mapEditorWorkflow(before,mapEditorRead(command),command,reason);
+    if(command!=='save'&&!(await mapEditorConfirmTransition(before,body,command,session)))return false;
+    session.assertCurrent();if(session!==mapEditorSession)throw new Error('The action editor changed. Reopen the record.');
     mapEditorMessage('Saving action…');
     var result=await session.save(body);session.assertCurrent();
     if(session!==mapEditorSession)throw new Error('The action editor changed. Reopen the record to verify the save.');
@@ -215,7 +256,7 @@ async function mapEditorCommit(command){
       try{session.assertCurrent();var persisted=before.id?await api('/action_tracker?select=id,status,progress_pct,verification_status&company_id=eq.'+encodeURIComponent(mapEditorContext().companyId)+'&id=eq.'+encodeURIComponent(before.id)+'&limit=1'):[];session.assertCurrent();if(session!==mapEditorSession)return false;var last=persisted&&persisted[0];message=last?'Save confirmation failed. Last recorded state: '+mapStatusLabel(last.status)+', '+Number(last.progress_pct||0)+'% complete, verification '+mapStatusLabel(last.verification_status)+'. Reopen the record to confirm before retrying.':'Save could not be confirmed. Reconnect and use Save to confirm the previous attempt before retrying a workflow decision.';}catch(_){message='Save could not be confirmed. Reconnect and reopen the action to check its recorded state before retrying.';}
     }
     mapEditorMessage(message+' Your entered changes remain in this editor.',true);return false;}
-  finally{if(session===mapEditorSession){mapEditorBusy=false;mapEditorRefresh();}}
+  finally{if(session===mapEditorSession){mapEditorBusy=false;mapEditorRefresh();try{session.assertCurrent();if(origin?.isConnected&&!origin.disabled&&document.getElementById('page-actions')?.classList.contains('active'))origin.focus({preventScroll:true});}catch(_){}}}
 }
 
 // Closure evidence is a persisted decision, never an inferred count of boxes.

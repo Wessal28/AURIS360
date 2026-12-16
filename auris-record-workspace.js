@@ -55,7 +55,7 @@ async function dispatch(action,transition){
 }
 function bind(target,options){target.querySelectorAll('[data-record-close]').forEach(function(button){button.addEventListener('click',close);});var picker=target.querySelector('[data-record-section]');if(picker)picker.addEventListener('change',function(){active.tab=picker.value;render();focus('[data-record-section]');});target.querySelectorAll('[data-record-action]').forEach(function(button){button.addEventListener('click',function(){return dispatch(button.getAttribute('data-record-action'),false);});});target.querySelectorAll('[data-record-transition]').forEach(function(button){button.addEventListener('click',function(){return dispatch(button.getAttribute('data-record-transition'),true);});});}
 async function open(input){
-  input=input||{};var target=ensureHost(),previousFocus=active?active.previousFocus:root.document&&root.document.activeElement,revision=++openRevision;
+  input=input||{};if(typeof input.guard==='function')input.guard();var target=ensureHost(),previousFocus=active?active.previousFocus:root.document&&root.document.activeElement,revision=++openRevision;
   if(!target)throw new Error('Record Workspace requires a document.');
   active={view:null,options:input,previousFocus:previousFocus,session:authSnapshot(),loading:true};var opening=active;
   target.innerHTML='<div class="arw-backdrop"></div><aside class="arw-panel arw-loading" role="dialog" aria-modal="true" aria-label="Record workspace"><div>Loading exact record workspace…</div><button type="button" data-record-close aria-label="Close record workspace">Close</button></aside>';
@@ -65,12 +65,14 @@ async function open(input){
     if(opening.session&&(opening.session.companyId!==current.companyId||opening.session.userId!==current.userId||opening.session.role!==current.role))throw new Error('The requested record does not match your current account or company.');
     var loaded=selected&&selected.load?await selected.load(clone(source),current):null;
     if(revision!==openRevision)return null;
+    if(typeof input.guard==='function')input.guard();
     assertCurrentSession(opening);
     if(loaded&&loaded.record&&loaded.record.id!=null&&String(loaded.record.id)!==source.id)throw new Error('The loaded record does not match the requested record.');
     var merged=Object.assign({},input,loaded||{});merged.source=source;merged.context=current;merged.adapterKey=input.adapterKey;merged.offline=!!(input.offline||loaded&&loaded.offline);merged.record=Object.assign({},input.record||{},loaded&&loaded.record||{});
     active=Object.assign(opening,{view:model(merged),tab:'overview',loading:false,busy:false,error:'',message:''});render();var closeButton=target.querySelector('[aria-label="Close record workspace"]');if(closeButton&&typeof closeButton.focus==='function')closeButton.focus();return clone(active.view);
   }catch(error){
     if(revision!==openRevision)return null;
+    if(typeof input.guard==='function'){try{input.guard();}catch(_){++openRevision;if(active===opening){target.innerHTML='';active=null;}return null;}}
     opening.loading=false;
     target.innerHTML='<div class="arw-backdrop"></div><aside class="arw-panel arw-error" role="dialog" aria-modal="true" aria-label="Record workspace"><h2>Record workspace unavailable</h2><p role="alert">'+esc(error.message||error)+'</p><button type="button" data-record-close aria-label="Close record workspace">Close</button></aside>';
     target.querySelector('[data-record-close]').addEventListener('click',close);focus('[data-record-close]');throw error;

@@ -52,6 +52,11 @@ test('real router records cross-module origin and Back retains training section,
   assert.match(h.crumb.textContent,/Training & Competency \/ Training Plan \/ People/);assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,1);
   h.main.scrollTop=0;assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.active(),'training');assert.equal(h.pages.training.filter.value,'Golden Rules');assert.equal(h.main.scrollTop,480);assert.equal(h.main.scrollLeft,90);assert.equal(h.calls.filter(x=>x==='load:training').length,1);
 });
+test('a busy row handoff retains the initiating focus anchor after the browser moves focus to body',async()=>{
+  const h=runtime();h.visit('actions',true);const origin=h.pages.actions.filter;origin.isConnected=true;origin.focus=()=>{h.c.document.activeElement=origin;};
+  h.c.document.activeElement=origin;h.gesture();h.c.document.activeElement={};h.c.showPage('people');h.render();
+  assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.active(),'actions');assert.equal(h.c.document.activeElement,origin);
+});
 test('same-module record links retain the original section and return through the source tab',async()=>{
   const h=runtime();h.visit('training',true);h.gesture();h.pages.training.setSection('Training Records','records');h.render();
   assert.equal(h.c.AurisNavigationTrail.diagnostics().depth,1);assert.match(h.crumb.textContent,/Training Plan \/ Training Records/);assert.equal(await h.c.AurisNavigationTrail.back(),true);assert.equal(h.pages.training.section,'Training Plan');

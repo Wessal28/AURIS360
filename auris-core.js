@@ -10847,6 +10847,7 @@ function mtgWeekToDate(week,year){
 }
 
 
+var mtgMinutesData=[];
 async function mtgLoadMinutes(){
   var requestCompany=String(ccid()||''),requestUser=String(prof?.id||'');
   var el=document.getElementById('mtg-minutes-list');
@@ -26186,8 +26187,8 @@ async function loadActions(){
   var btn=document.getElementById('map-new-btn');
   if(btn)btn.style.display=isMgr()?'inline-flex':'none';
   var print=document.getElementById('map-print-btn');
-  if(print)print.style.display='inline-flex';
-  mapShowList();
+  if(print)print.style.display='none';
+  return mapShowList();
 }
 
 async function mapShowList(){
@@ -26195,7 +26196,7 @@ async function mapShowList(){
   mapEditorInitial=null;mapEditorSession=null;mapEditorOpening++;
   document.getElementById('map-list-view').style.display='block';
   document.getElementById('map-form3view').style.display='none';
-  mapLoadList();
+  return mapLoadList();
 }
 
 function mapSetView(view, btn){
@@ -26211,7 +26212,7 @@ function mapSetView(view, btn){
 function mapRefreshMetrics(){
     var now=new Date();
     var setM=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
-    var overdue=(mapAllData||[]).filter(x=>x.target_date&&new Date(x.target_date)<now&&!['closed','cancelled'].includes(x.status)).length;
+    var overdue=(mapAllData||[]).filter(x=>window.AurisActionListWorkspace.overdueDays(x,now)>0).length;
     setM('map-m3overdue',overdue);
     setM('map-m3open',(mapAllData||[]).filter(x=>x.status==='open').length);
     setM('map-m3inprog',(mapAllData||[]).filter(x=>x.status==='in_progress').length);
@@ -26228,7 +26229,7 @@ async function mapLoadList(){
   el.innerHTML='<div class="loading-msg">Loading...</div>';
   try{
     if(!companyId||!userId||!canAccessPage('actions'))throw new Error('Sign in and select a company to view actions.');
-    var d=await api('/action_tracker?select=*'+cf()+'&order=target_date.asc,created_at.desc');
+    var d=await apiAllRows('/action_tracker?select=*'+cf()+'&order=target_date.asc,created_at.desc,id.asc');
     if(!current())return;
     if(!Array.isArray(d))throw new Error('The action register returned an invalid response. Reload to retry.');
     d=d.filter(function(row){return row&&String(row.company_id||'')===companyId;});
@@ -26250,7 +26251,6 @@ async function mapLoadList(){
           }).join('')+'</div></div>';
       }else escBanner.style.display='none';
     }
-    mapQueueRefBackfill();
     mapRenderList();
   }catch(e){
     if(generation!==mapListLoadGeneration||companyId!==String(ccid()||'')||userId!==String(prof?.id||'')||role!==activeRole())return;
@@ -26294,7 +26294,7 @@ function mapBuildGeneratedRef(x){
 function mapDisplayRef(x){
   if(!x)return 'MAP-AUTO';
   var raw=String(x.action_ref||'').trim();
-  return mapHasProfessionalRef(raw) ? raw : mapBuildGeneratedRef(x);
+  return raw || mapBuildGeneratedRef(x);
 }
 
 // Master Action Plan source routing is intentionally table-driven. New source
@@ -26403,31 +26403,35 @@ function mapHasSourceRow(rows,id){
   return Array.isArray(rows)&&rows.some(function(r){return String(r.id)===String(id);});
 }
 
-async function mapOpenExactSource(adapter,x){
+async function mapOpenExactSource(adapter,x,assertCurrent){
   var id=x&&x.source_id;
   if(!adapter||!id)return false;
-  var ref=String(x.source_ref||'').toLowerCase();
+  var ref=String(x.source_ref||'').toLowerCase(),company=String(ccid()||''),user=String(prof?.id||''),role=String(activeRole());
+  function valid(){if(company!==String(ccid()||'')||user!==String(prof?.id||'')||role!==String(activeRole())||!canAccessPage(adapter.page))throw Error('Your account or company changed. Reopen the source.');if(assertCurrent)assertCurrent();}
+  async function sourceRead(path){valid();var rows=await api(path);valid();if(!Array.isArray(rows)||rows.some(function(row){return !row||String(row.company_id)!==company||String(row.id)!==String(id);}))throw Error('The source identity could not be confirmed.');return rows;}
+  async function sourceOpen(callback){valid();var result=await callback();valid();return result!==false;}
+  function cache(rows,row){if(!Array.isArray(rows))return;var index=rows.findIndex(function(item){return String(item.id)===String(row.id);});if(index<0)rows.push(row);else rows[index]=row;}
+  valid();
   try{
     if(adapter.key==='moc'){
-      var mocRow=(mocData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!mocRow){var mocRows=await api('/moc_change_requests?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');mocRow=mocRows&&mocRows[0];if(mocRow&&!mapHasSourceRow(mocData,id))mocData.push(mocRow);}
-      if(mocRow){mocLegacyMode=false;mocEdit(mocRow.id);return true;}
+      var mocRow=null;
+      if(!mocRow){var mocRows=await sourceRead('/moc_change_requests?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');mocRow=mocRows&&mocRows[0];if(mocRow)cache(mocData,mocRow);}
+      if(mocRow){mocLegacyMode=false;return sourceOpen(function(){return mocEdit(mocRow.id);});}
     }
     if(adapter.key==='investigation'){
-      if(mapOpenInvestigationSourceRef(x.source_ref,id))return true;
-      var invRows=await api('/investigations?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
+      var invRows=await sourceRead('/investigations?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
       var invRow=invRows&&invRows[0];
-      if(invRow){if(!mapHasSourceRow(imsInvAllData,id))imsInvAllData.push(invRow);return mapOpenInvestigationSourceRef(x.source_ref||invRow.investigation_ref,id);}
+      if(invRow){cache(imsInvAllData,invRow);return sourceOpen(function(){return mapOpenInvestigationSourceRef(x.source_ref||invRow.investigation_ref,id);});}
     }
     if(adapter.key==='events'&&typeof imsOpenEdit==='function'){
-      var eventRow=(imsAllData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!eventRow){var eventRows=await api('/events?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');eventRow=eventRows&&eventRows[0];if(eventRow&&!mapHasSourceRow(imsAllData,id))imsAllData.push(eventRow);}
-      if(eventRow){imsOpenEdit(eventRow.id);return true;}
+      var eventRow=null;
+      if(!eventRow){var eventRows=await sourceRead('/events?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');eventRow=eventRows&&eventRows[0];if(eventRow)cache(imsAllData,eventRow);}
+      if(eventRow){return sourceOpen(function(){return imsOpenEdit(eventRow.id);});}
     }
     if(adapter.key==='observation'&&x.source_table!=='bbs_themes'&&typeof obsEdit==='function'){
-      var obsRow=(obsAllData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!obsRow){var obsRows=await api('/safety_observations?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');obsRow=obsRows&&obsRows[0];if(obsRow&&!mapHasSourceRow(obsAllData,id))obsAllData.push(obsRow);}
-      if(obsRow){obsEdit(obsRow.id);return true;}
+      var obsRow=null;
+      if(!obsRow){var obsRows=await sourceRead('/safety_observations?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');obsRow=obsRows&&obsRows[0];if(obsRow)cache(obsAllData,obsRow);}
+      if(obsRow){return sourceOpen(function(){return obsEdit(obsRow.id);});}
     }
     if(adapter.key==='observation'&&x.source_table==='bbs_themes'&&typeof bbsSwitchTab==='function'){
       if(typeof loadBbsObservations==='function')loadBbsObservations();
@@ -26436,10 +26440,10 @@ async function mapOpenExactSource(adapter,x){
       if(typeof bbsOpenEntity==='function')bbsOpenEntity('themes',id);
       return true;
     }
-    if(adapter.key==='inspection'&&typeof auditOpen==='function'){
-      var inspectionRow=(auditAllData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!inspectionRow){var inspectionRows=await api('/inspections?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');inspectionRow=inspectionRows&&inspectionRows[0];if(inspectionRow&&!mapHasSourceRow(auditAllData,id))auditAllData.push(inspectionRow);}
-      if(inspectionRow){auditOpen(inspectionRow.id);return true;}
+    if(adapter.key==='inspection'&&typeof auditOpenReadOnly==='function'){
+      var inspectionRow=null;
+      if(!inspectionRow){var inspectionRows=await sourceRead('/inspections?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');inspectionRow=inspectionRows&&inspectionRows[0];if(inspectionRow)cache(auditAllData,inspectionRow);}
+      if(inspectionRow){return sourceOpen(function(){return auditOpenReadOnly(inspectionRow.id);});}
     }
     if(adapter.key==='documents'&&typeof dcxOpenDocument==='function'){
       return await dcxOpenDocument(id);
@@ -26448,102 +26452,112 @@ async function mapOpenExactSource(adapter,x){
       await dcEdit(id);return true;
     }
     if(adapter.key==='risk'&&typeof raOpenReadOnly==='function'){
-      var riskRow=(raAllData||[]).find(function(row){return String(row.id)===String(id);});
+      var riskRow=null;
       if(!riskRow){
-        var riskRows=await api('/risk_assessments?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
+        var riskRows=await sourceRead('/risk_assessments?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
         riskRow=riskRows&&riskRows[0];
-        if(riskRow&&!mapHasSourceRow(raAllData,id))raAllData.push(riskRow);
+        if(riskRow)cache(raAllData,riskRow);
       }
-      if(riskRow){raOpenReadOnly(riskRow.id);return true;}
+      if(riskRow){return sourceOpen(function(){return raOpenReadOnly(riskRow.id);});}
     }
     if(adapter.key==='legal'){
+      if(window.AurisLegalReviewWorkspace){
+        if(x.id)return sourceOpen(function(){return window.AurisLegalReviewWorkspace.openActionOrigins(x.id,{guard:valid});});
+        if(x.source_table==='compliance_gaps')return sourceOpen(function(){return window.AurisLegalReviewWorkspace.openGap(id,{guard:valid});});
+        if(x.source_table==='legal_requirements')return sourceOpen(function(){return window.AurisLegalReviewWorkspace.openRequirement(id,{guard:valid});});
+      }
       if(x.source_table==='legal_compliance_records'&&typeof legxOpenConnectedRecord==='function'){await legxOpenConnectedRecord(id);return true;}
       if(x.source_table==='compliance_gaps'&&typeof gapEdit==='function'){
-        var gapRow=(gapAllData||[]).find(function(row){return String(row.id)===String(id);});
-        if(!gapRow){var gapRows=await api('/compliance_gaps?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');gapRow=gapRows&&gapRows[0];if(gapRow&&!mapHasSourceRow(gapAllData,id))gapAllData.push(gapRow);}
-        if(gapRow){legalSwitchTab('gaps',document.getElementById('legal-tab-gaps'));gapEdit(gapRow.id);return true;}
+        var gapRow=null;
+        if(!gapRow){var gapRows=await sourceRead('/compliance_gaps?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');gapRow=gapRows&&gapRows[0];if(gapRow)cache(gapAllData,gapRow);}
+        if(gapRow){legalSwitchTab('gaps',document.getElementById('legal-tab-gaps'));return sourceOpen(function(){return gapEdit(gapRow.id);});}
       }
       if(typeof legalOpenReq==='function'){
-        var legalRow=(lrAllData||[]).find(function(row){return String(row.id)===String(id);});
-        if(!legalRow){var legalRows=await api('/legal_requirements?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');legalRow=legalRows&&legalRows[0];if(legalRow&&!mapHasSourceRow(lrAllData,id))lrAllData.push(legalRow);}
-        if(legalRow){legalOpenReq(legalRow.id);return true;}
+        var legalRow=null;
+        if(!legalRow){var legalRows=await sourceRead('/legal_requirements?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');legalRow=legalRows&&legalRows[0];if(legalRow)cache(lrAllData,legalRow);}
+        if(legalRow){return sourceOpen(function(){return legalOpenReq(legalRow.id);});}
       }
     }
     if(adapter.key==='swms'&&typeof swmsOpen==='function'){
-      var swmsRow=(swmsAllData||[]).find(function(row){return String(row.id)===String(id);});
+      var swmsRow=null;
       if(!swmsRow){
-        var swmsRows=await api('/documents?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
+        var swmsRows=await sourceRead('/documents?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
         swmsRow=swmsRows&&swmsRows[0];
-        if(swmsRow&&!mapHasSourceRow(swmsAllData,id))swmsAllData.push(swmsRow);
+        if(swmsRow)cache(swmsAllData,swmsRow);
       }
-      if(swmsRow){swmsOpen(swmsRow.id);return true;}
+      if(swmsRow){return sourceOpen(function(){return swmsOpen(swmsRow.id);});}
     }
     if(adapter.key==='permit'&&typeof ptwShowDetail==='function'){
-      var permitRow=(ptwAllData||[]).find(function(row){return String(row.id)===String(id);});
+      var permitRow=null;
       if(!permitRow){
-        var permitRows=await api('/permits?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
+        var permitRows=await sourceRead('/permits?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');
         permitRow=permitRows&&permitRows[0];
-        if(permitRow&&!mapHasSourceRow(ptwAllData,id))ptwAllData.push(permitRow);
+        if(permitRow)cache(ptwAllData,permitRow);
       }
-      if(permitRow){ptwShowDetail(permitRow.id);return true;}
+      if(permitRow){return sourceOpen(function(){return ptwShowDetail(permitRow.id);});}
     }
     if(adapter.key==='noise'&&typeof noiseOpenSurvey==='function'){
       await noiseOpenSurvey(id);return true;
     }
     if(adapter.key==='fire'&&x.source_table==='fire_equipment'&&typeof fireShowEquipForm==='function'){
-      var fireRow=(fireAllEquip||[]).find(function(row){return String(row.id)===String(id);});
-      if(!fireRow){var fireRows=await api('/fire_equipment?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');fireRow=fireRows&&fireRows[0];if(fireRow&&!mapHasSourceRow(fireAllEquip,id))fireAllEquip.push(fireRow);}
-      if(fireRow){fireShowEquipForm(id);return true;}
+      var fireRow=null;
+      if(!fireRow){var fireRows=await sourceRead('/fire_equipment?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');fireRow=fireRows&&fireRows[0];if(fireRow)cache(fireAllEquip,fireRow);}
+      if(fireRow){return sourceOpen(function(){return fireShowEquipForm(id);});}
     }
     if(adapter.key==='ppe'&&x.source_table==='ppe_catalogue'&&typeof ppeCatEdit==='function'){
-      var ppeRow=(ppeCatData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!ppeRow){var ppeRows=await api('/ppe_catalogue?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');ppeRow=ppeRows&&ppeRows[0];if(ppeRow&&!mapHasSourceRow(ppeCatData,id))ppeCatData.push(ppeRow);}
-      if(ppeRow){ppeCatEdit(id);return true;}
+      var ppeRow=null;
+      if(!ppeRow){var ppeRows=await sourceRead('/ppe_catalogue?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');ppeRow=ppeRows&&ppeRows[0];if(ppeRow)cache(ppeCatData,ppeRow);}
+      if(ppeRow){return sourceOpen(function(){return ppeCatEdit(id);});}
     }
     if(adapter.key==='chemical'&&typeof chemEdit==='function'){
-      var chemicalRow=(chemData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!chemicalRow){var chemicalRows=await api('/chemical_register?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');chemicalRow=chemicalRows&&chemicalRows[0];if(chemicalRow&&!mapHasSourceRow(chemData,id))chemData.push(chemicalRow);}
-      if(chemicalRow){chemEdit(id);return true;}
+      var chemicalRow=null;
+      if(!chemicalRow){var chemicalRows=await sourceRead('/chemical_register?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');chemicalRow=chemicalRows&&chemicalRows[0];if(chemicalRow)cache(chemData,chemicalRow);}
+      if(chemicalRow){return sourceOpen(function(){return chemEdit(id);});}
     }
     if(adapter.key==='tools'&&typeof toolsEdit==='function'){
-      var toolRow=(toolsAllData||[]).find(function(row){return String(row.id)===String(id);});
-      if(!toolRow){var toolRows=await api('/tools_register?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');toolRow=toolRows&&toolRows[0];if(toolRow&&!mapHasSourceRow(toolsAllData,id))toolsAllData.push(toolRow);}
-      if(toolRow){toolsEdit(toolRow.id);return true;}
+      var toolRow=null;
+      if(!toolRow){var toolRows=await sourceRead('/tools_register?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');toolRow=toolRows&&toolRows[0];if(toolRow)cache(toolsAllData,toolRow);}
+      if(toolRow){return sourceOpen(function(){return toolsEdit(toolRow.id);});}
     }
     if(adapter.key==='atex'&&typeof atexEdit==='function'){
-      var atexRow=(atexAreas||[]).find(function(row){return String(row.id)===String(id);});
-      if(!atexRow){var atexRows=await api('/atex_areas?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');atexRow=atexRows&&atexRows[0];if(atexRow&&!mapHasSourceRow(atexAreas,id))atexAreas.push(atexRow);}
-      if(atexRow){await atexEdit(id);return true;}
+      var atexRow=null;
+      if(!atexRow){var atexRows=await sourceRead('/atex_areas?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1');atexRow=atexRows&&atexRows[0];if(atexRow)cache(atexAreas,atexRow);}
+      if(atexRow){return sourceOpen(function(){return atexEdit(id);});}
     }
     if(adapter.key==='contractor'&&typeof conSwitchTab==='function'&&typeof cirLoad==='function'){
       conSwitchTab('incidents',document.getElementById('con-tab-incidents'));
       await cirLoad();
-      if(mapHasSourceRow(conIncData,id)&&typeof cirEdit==='function'){await cirEdit(id);return true;}
+      if(mapHasSourceRow(conIncData,id)&&typeof cirEdit==='function'){return sourceOpen(function(){return cirEdit(id);});}
     }
-    if(adapter.key==='meetings'&&x.source_type!=='toolbox_talk'){mtgSwitchTab('minutes',document.getElementById('mtg-tab-minutes'));return !!(await mtgViewMomReadOnly(id));}
+    if(adapter.key==='meetings'&&x.source_type!=='toolbox_talk'){
+      var minuteRows=await sourceRead('/hse_meetings?select=*&id=eq.'+encodeURIComponent(id)+cf()+'&limit=1'),minute=minuteRows[0];
+      if(!minute)return false;
+      cache(mtgMinutesData,minute);
+      return sourceOpen(function(){mtgSwitchTab('minutes',document.getElementById('mtg-tab-minutes'));return mtgViewMomReadOnly(id);});
+    }
     if(adapter.key==='esg'){
       await loadESG();
       if(x.source_table&&typeof esgOpenExactRecord==='function')return esgOpenExactRecord(x.source_table,id);
       if(/^spl[-_]|\bspill\b/.test(ref)){
         esgSwitchTab('spills',document.getElementById('esg-tab-spills'));
         if(typeof esgLoadSpills==='function')await esgLoadSpills();
-        if(mapHasSourceRow(esgSpillData,id)&&typeof esgSpillEdit==='function'){esgSpillEdit(id);return true;}
+        if(mapHasSourceRow(esgSpillData,id)&&typeof esgSpillEdit==='function'){return sourceOpen(function(){return esgSpillEdit(id);});}
       }else{
         esgSwitchTab('inspections',document.getElementById('esg-tab-inspections'));
         if(typeof esgLoadInsp==='function')await esgLoadInsp();
-        if(mapHasSourceRow(esgInspData,id)&&typeof esgInspEdit==='function'){esgInspEdit(id);return true;}
+        if(mapHasSourceRow(esgInspData,id)&&typeof esgInspEdit==='function'){return sourceOpen(function(){return esgInspEdit(id);});}
       }
     }
     if(adapter.key==='emergency'&&typeof emSwitchTab==='function'){
       if(/^drill[-_]|\bemergency drill\b/.test(ref)){
         emSwitchTab('drills',document.getElementById('em3tab-drills'));await drillsLoad();
-        if(mapHasSourceRow(emDrillsData,id)){await drillEdit(id);return true;}
+        if(mapHasSourceRow(emDrillsData,id)){return sourceOpen(function(){return drillEdit(id);});}
       }else if(/^act[-_]|\bactivation\b/.test(ref)){
         emSwitchTab('activations',document.getElementById('em3tab-activations'));await activationsLoad();
-        if(mapHasSourceRow(emActivationsData,id)){await activationEdit(id);return true;}
+        if(mapHasSourceRow(emActivationsData,id)){return sourceOpen(function(){return activationEdit(id);});}
       }else{
         emSwitchTab('equipment',document.getElementById('em3tab-equipment'));await emEqLoad();
-        if(mapHasSourceRow(emEqData,id)){await emEqEdit(id);return true;}
+        if(mapHasSourceRow(emEqData,id)){return sourceOpen(function(){return emEqEdit(id);});}
       }
     }
     if(adapter.key==='ohealth'&&typeof ohSwitchTab==='function'){
@@ -26565,63 +26579,60 @@ async function mapOpenExactSource(adapter,x){
       }
       trainSwitchTab('followup',document.getElementById('train-tab-followup'));
       if(typeof tfLoad==='function')await tfLoad();
-      if(mapHasSourceRow(tfAllData,id)&&typeof tfOpen==='function'){tfOpen(id);return true;}
+      if(mapHasSourceRow(tfAllData,id)&&typeof tfOpen==='function'){return sourceOpen(function(){return tfOpen(id);});}
     }
     if(adapter.key==='sop'&&typeof sovFocusProject==='function'){
-      await sovFocusProject(id);return true;
+      return sourceOpen(function(){return sovFocusProject(id);});
     }
-  }catch(e){console.warn('MAP exact source navigation failed',adapter.key,e);}
+  }catch(e){throw e;}
   return false;
 }
 
-async function mapOpenSourceRecord(id,expected){
-  function assertSourceSession(){if(expected&&(String(ccid())!==expected.companyId||String(prof?.id||'')!==expected.userId||String(activeRole())!==expected.role||!canAccessPage('actions')))throw new Error('Your account or company changed. Reopen the action register.');}
-  assertSourceSession();
-  var x=(mapAllData||[]).find(function(r){return r.id===id;});
-  if(x&&String(x.company_id||'')!==String(ccid()||''))throw new Error('This action is outside the selected company.');
-  if(!x||(!x.source_ref&&!x.source_id)){if(typeof toast==='function')toast('No linked source record available for this action.',false);return;}
-  var adapter=mapSourceAdapter(x);
-  var pageKey=adapter&&adapter.page;
-  if(!pageKey){if(typeof toast==='function')toast('Source module could not be identified. Use the source reference to search manually.',false);return;}
-  if(adapter.key==='investigation')window.mapPendingInvestigationSourceId=x.source_id||'';
-  if(typeof showPage==='function')showPage(pageKey);
-  if(adapter.key==='investigation'){
-    await new Promise(function(resolve){setTimeout(resolve,250);});
-    assertSourceSession();
-    if(typeof imsSwitchTab==='function')imsSwitchTab('investigate',document.getElementById('ims-tab-investigate'));
-    var exact=await mapOpenExactSource(adapter,x);assertSourceSession();if(!exact)mapApplySourceSearch('investigation',x.source_ref);
-    if(typeof toast==='function')toast(exact?'Opened the linked investigation.':'Exact investigation unavailable. The register is filtered by source reference.',!!exact);
-    return;
-  }
-  await new Promise(function(resolve){setTimeout(resolve,120);});
-  assertSourceSession();
-  var opened=await mapOpenExactSource(adapter,x);
-  assertSourceSession();
-  if(!opened)mapApplySourceSearch(pageKey,x.source_ref);
-  if(typeof toast==='function')toast(opened?'Opened the linked source record.':'Exact source unavailable. The related register is filtered by source reference.');
+var mapSourceNavigation=0;
+function mapSourceContext(){return {companyId:String(ccid()||''),userId:String(prof?.id||''),role:String(activeRole())};}
+function mapSourceAssert(expected){var current=mapSourceContext();if(!expected||current.companyId!==expected.companyId||current.userId!==expected.userId||current.role!==expected.role||!canAccessPage('actions'))throw Error('Your account or company changed. Reopen the action register.');}
+async function mapSourceNavigate(pageKey,expected,open){
+  var request=++mapSourceNavigation,destination=document.getElementById('page-'+pageKey),departed=false,armed=false;
+  function interrupted(){var error=Error('Source navigation changed. Open the source again.');error.code='AURIS_MAP_NAV_CANCELLED';return error;}
+  function entering(event){if(event.detail?.key&&event.detail.key!==pageKey)departed=true;}
+  function interaction(event){if(armed&&event.isTrusted)departed=true;}
+  function valid(){mapSourceAssert(expected);if(request!==mapSourceNavigation||departed||!destination?.classList.contains('active'))throw interrupted();}
+  if(!canAccessPage(pageKey))throw Error('The source record is unavailable with your current access.');
+  document.addEventListener('auris:module-before-enter',entering);document.addEventListener('click',interaction,true);
+  try{var result=await showPage(pageKey);
+    if(result?.cancelled||result?.ok===false)return false;valid();armed=true;var opened=await open(valid);valid();return opened!==false;
+  }catch(error){if(error.code==='AURIS_MAP_NAV_CANCELLED')return false;throw error;}
+  finally{document.removeEventListener('auris:module-before-enter',entering);document.removeEventListener('click',interaction,true);}
 }
-
-function mapQueueRefBackfill(){
-  var rows=(mapAllData||[]).filter(function(x){return x&&x.id&&!mapHasProfessionalRef(x.action_ref);});
-  if(!rows.length)return;
-  var counters={};
-  (mapAllData||[]).forEach(function(x){
-    var ref=String(x.action_ref||'').trim();
-    var match=ref.match(/^MAP-([A-Z]{2})-(\d{4})-(\d{3,})$/i);
-    if(!match)return;
-    var key=match[1].toUpperCase()+'-'+match[2];
-    counters[key]=Math.max(counters[key]||0,parseInt(match[3],10)||0);
-  });
-  rows.slice(0,25).forEach(function(x){
-    var dt=x.created_at||x.target_date||x.updated_at||new Date().toISOString();
-    var yr=(new Date(dt).getFullYear()||new Date().getFullYear());
-    var code=mapActionTypeCode(x.action_type);
-    var key=code+'-'+yr;
-    counters[key]=(counters[key]||0)+1;
-    var ref='MAP-'+code+'-'+yr+'-'+String(counters[key]).padStart(3,'0');
-    x.action_ref=ref;
-    api('/action_tracker?id=eq.'+x.id,{m:'PATCH',p:'return=minimal',b:{action_ref:ref,updated_at:new Date().toISOString()}}).catch(function(){});
-  });
+var mapLegalReturn=null,mapLegalReturnBound=false;
+async function mapOpenLegalAction(id,origin){
+  var expected=mapSourceContext();mapSourceAssert(expected);
+  if(!mapLegalReturnBound){mapLegalReturnBound=true;document.addEventListener('auris:navigation-restored',function(event){if(event.detail?.module!=='legal'||!mapLegalReturn)return;var pending=mapLegalReturn;mapLegalReturn=null;try{mapSourceAssert(pending.context);if(pending.request===mapSourceNavigation&&document.getElementById('page-legal')?.classList.contains('active'))Promise.resolve(pending.returnTo()).catch(function(error){toast('The linked legal record could not be reopened. Retry from the gap register.',false);});}catch(_){}});}
+  var opened=await mapSourceNavigate('actions',expected,async function(valid){valid();await mapOpenDetail(id,{guard:valid});valid();var exact=window.AurisRecordWorkspace?.diagnostics().source;return !!exact&&String(exact.id)===String(id)&&String(exact.company_id)===expected.companyId;});
+  mapLegalReturn=opened&&typeof origin?.returnTo==='function'?{context:expected,request:mapSourceNavigation,returnTo:origin.returnTo}:null;return opened;
+}
+async function mapOpenLegalOrigins(id,expected){expected=expected||mapSourceContext();mapSourceAssert(expected);return mapSourceNavigate('legal',expected,async function(valid){valid();if(!window.AurisLegalReviewWorkspace)throw Error('Legal relationship viewing is unavailable. Reload and retry.');var opened=await window.AurisLegalReviewWorkspace.openActionOrigins(id,{guard:valid});valid();return opened;});}
+async function mapOpenSourceRecord(id,expected){
+  expected=expected||mapSourceContext();mapSourceAssert(expected);
+  var originPage=document.querySelector('#app .page.active'),originRoute=showPage.activeRequest;
+  var rows=await api('/action_tracker?select=*&company_id=eq.'+encodeURIComponent(expected.companyId)+'&id=eq.'+encodeURIComponent(id)+'&limit=2');mapSourceAssert(expected);
+  if(showPage.activeRequest!==originRoute||originPage&&!originPage.classList.contains('active'))return false;
+  if(!Array.isArray(rows)||rows.length!==1||String(rows[0].id)!==String(id)||String(rows[0].company_id)!==expected.companyId)throw Error('The action is unavailable. Reopen the current register.');
+  var x=rows[0],adapter=mapSourceAdapter(x);
+  if(!adapter||!x.source_id&&adapter.key!=='legal'){
+    var message=!x.source_id&&!x.source_ref?'No source relationship is saved for this action.':'No exact source link is saved. The legacy source reference is retained for manual review.';
+    toast(message,false);return false;
+  }
+  try{
+    return await mapSourceNavigate(adapter.page,expected,async function(valid){
+      // Legal actions may originate at a requirement while gap.action_id is
+      // their canonical reverse relationship. Resolve both through the Legal
+      // helper instead of assuming that source_id names a gap or an obligation.
+      var opened=adapter.key==='legal'&&window.AurisLegalReviewWorkspace?await window.AurisLegalReviewWorkspace.openActionOrigins(x.id,{guard:valid}):await mapOpenExactSource(adapter,x,valid);valid();
+      if(!opened){toast('The linked source is unavailable or outside your access. Its saved relationship has been retained.',false);return false;}
+      return true;
+    });
+  }catch(error){mapSourceAssert(expected);var message=window.AurisSourceRecovery?window.AurisSourceRecovery.message(error,'Linked source'):'The linked source could not be opened. Its saved relationship has been retained. Retry from the action register.';toast(message,false);return false;}
 }
 
 function mapAudit(action,summary,row,details){
@@ -26722,198 +26733,21 @@ async function mapQueueActionNotice(x,kind,opts){
   }catch(ex){console.warn('Action notification skipped',ex);}
 }
 
-function mapRenderList(){
-  if(typeof mapRenderTableList === 'function') return mapRenderTableList();
-  var el=document.getElementById('actions-list');if(!el)return;
-  var now=new Date();
-  var q=(document.getElementById('map-search')?.value||'').toLowerCase();
-  var fsrc=document.getElementById('map-filter-source')?.value||'';
-  var fpri=document.getElementById('filter-priority')?.value||'';
-  var fst=document.getElementById('filter-status')?.value||'';
-  var ftype=document.getElementById('map-filter-type')?.value||'';
-  var currentUser=prof?.full_name||'';
-
-  var filtered=mapAllData.filter(function(x){
-    if(mapCurrentView==='mine')return (x.assigned_to_name||x.responsible||'').toLowerCase().includes(currentUser.toLowerCase())||x.assigned_to_id===prof?.id;
-    if(mapCurrentView==='overdue')return x.target_date&&new Date(x.target_date)<now&&!['closed','cancelled'].includes(x.status);
-    if(mapCurrentView==='verify')return x.status==='pending_verification';
-    if(mapCurrentView==='closure')return x.status==='pending_closure';
-    return true;
-  }).filter(function(x){
-    var displayRef=mapDisplayRef(x).toLowerCase();
-    var mQ=!q||displayRef.includes(q)||(x.action_ref||'').toLowerCase().includes(q)||(x.title||'').toLowerCase().includes(q)||(x.description||'').toLowerCase().includes(q)||(x.assigned_to_name||x.responsible||'').toLowerCase().includes(q)||(x.source_ref||'').toLowerCase().includes(q);
-    var mSrc=!fsrc||mapSourceKey(x.source_type||x.source_module)=== fsrc;
-    var mPri=!fpri||x.priority===fpri;
-    var mSt=!fst||x.status===fst;
-    var mType=!ftype||(x.action_type||'corrective')===ftype;
-    return mQ&&mSrc&&mPri&&mSt&&mType;
-  });
-
-  if(!filtered.length){
-    el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">'
-      +'<div style="font-size:40px;margin-bottom:12px"><i class="ti ti-circle-check"></i></div>'
-      +'<div style="font-weight:600;margin-bottom:8px">No actions found</div>'
-      +(isMgr()&&mapCurrentView==='all'&&!q&&!fsrc&&!fpri&&!fst?'<button class="btn btn-primary" data-auris-generated-onclick="g0252"><i class="ti ti-plus"></i>Create first action</button>':'')
-      +'</div>';
-    return;
-  }
-
-  var h='';
-  filtered.forEach(function(x){
-    var isOverdue=x.target_date&&new Date(x.target_date)<now&&!['closed','cancelled'].includes(x.status);
-    var sc=MAP_STATUS_CFG[x.status]||MAP_STATUS_CFG.open;
-    var pc=MAP_PRIORITY_CFG[x.priority]||MAP_PRIORITY_CFG.medium;
-    var srcCfg=MAP_SOURCE_CFG[mapSourceKey(x.source_type||x.source_module)]||MAP_SOURCE_CFG.manual;
-    var typeCfg=MAP_TYPE_CFG[x.action_type||'corrective']||MAP_TYPE_CFG.corrective;
-    var daysOverdue=isOverdue?Math.floor((now-new Date(x.target_date))/86400000):0;
-    var progress=parseInt(x.progress_pct)||0;
-    var displayRef=mapDisplayRef(x);
-
-    h+='<div class="card" style="margin:0 0 10px;padding:0;overflow:hidden;border:1px solid '+(isOverdue?'#fecaca':'var(--border)')+';cursor:pointer;transition:box-shadow .15s" '
-      +'data-id="'+x.id+'" data-auris-generated-onclick="g0253" '
-      +'onmouseover="this.style.boxShadow=\'0 4px 16px rgba(0,0,0,.1)\'" data-auris-generated-onmouseout="g0088">'
-      +'<div style="display:flex;align-items:stretch">'
-      +'<div style="width:5px;background:'+pc.color+';flex-shrink:0"></div>'
-      // Source emoji column
-      +'<div style="padding:12px 10px;display:flex;align-items:flex-start;border-right:1px solid var(--border)">'
-      +'<div title="'+escH(srcCfg.label)+'" style="width:36px;height:36px;border-radius:8px;background:'+srcCfg.color+'15;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">'+srcCfg.emoji+'</div></div>'
-      +'<div style="flex:1;padding:10px 14px;min-width:0">'
-      // Top row
-      +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">'
-      +'<div>'
-      +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">'
-      +'<span style="font-family:monospace;font-size:11px;font-weight:700;color:'+pc.color+'">'+escH(displayRef)+'</span>'
-      +'<span style="background:'+srcCfg.color+'15;color:'+srcCfg.color+';padding:1px 7px;border-radius:4px;font-size:10px;font-weight:600">'+escH(srcCfg.label)+'</span>'
-      +'<span style="font-size:11px;color:var(--text2)">'+escH(typeCfg.emoji+' '+typeCfg.label)+'</span>'
-      +(x.escalated?'<span style="background:#FCEBEB;color:#A32D2D;padding:1px 7px;border-radius:4px;font-size:10px;font-weight:700">ESCALATED</span>':'')
-      +'</div>'
-      +'<div style="font-weight:700;font-size:14px">'+escH(x.title||x.description||'Untitled action')+'</div>'
-      +'</div>'
-      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
-      +'<span style="background:'+pc.bg+';color:'+pc.tc+';padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700">'+pc.label+'</span>'
-      +'<span style="background:'+sc.bg+';color:'+sc.tc+';padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700">'+sc.label+'</span>'
-      +'</div></div>'
-      // Bottom row: meta
-      +'<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text2)">'
-      +(x.assigned_to_name||x.responsible?'<span><i class="ti ti-user" style="font-size:10px"></i> '+escH(x.assigned_to_name||x.responsible||'')+'</span>':'')
-      +(x.department?'<span><i class="ti ti-building" style="font-size:10px"></i> '+escH(x.department)+'</span>':'')
-      +(x.target_date?'<span style="font-weight:'+(isOverdue?'700':'400')+';color:'+(isOverdue?'var(--red)':'inherit')+'">'
-        +'<i class="ti ti-calendar" style="font-size:10px"></i> '+new Date(x.target_date).toLocaleDateString('en-GB')+(isOverdue?' ('+daysOverdue+'d overdue)':'')+'</span>':'')
-      +(x.source_ref?'<button type="button" data-auris-runtime-onclick="r0089" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([x.id]))+'" style="border:0;background:transparent;padding:0;font-family:monospace;font-size:10px;color:'+srcCfg.color+';font-weight:700;text-decoration:underline;cursor:pointer">'+escH(x.source_ref)+'</button>':'')
-      +'</div>'
-      // Progress bar
-      +(progress>0?'<div style="margin-top:6px;display:flex;align-items:center;gap:8px"><div style="flex:1;background:#e5e7eb;border-radius:99px;height:5px;overflow:hidden"><div style="width:'+progress+'%;background:'+(progress===100?'var(--green)':'#185FA5')+';height:100%;border-radius:99px"></div></div><span style="font-size:10px;font-weight:700;color:#185FA5">'+progress+'%</span></div>':'')
-      +'</div>'
-      +'<div style="padding:12px;display:flex;align-items:center;color:var(--text3)">'
-      +'<i class="ti ti-chevron-right" style="font-size:18px"></i></div>'
-      +'</div></div>';
-  });
-  el.innerHTML=h;
-}
-
-// -- Workflow bar ---------------------------------------------------------------
+function mapRenderList(){return mapRenderTableList();}
 function mapRenderTableList(){
   var el=document.getElementById('actions-list');if(!el)return;
-  if(window.AurisActionListWorkspace){
-    try{
-      return window.AurisActionListWorkspace.mount(el,mapAllData,{
-        reference:mapDisplayRef,sourceKey:mapSourceKey,sources:MAP_SOURCE_CFG,priorities:MAP_PRIORITY_CFG,statuses:MAP_STATUS_CFG,types:MAP_TYPE_CFG,
-        filters:{scope:mapCurrentView,search:document.getElementById('map-search')?.value||'',source:document.getElementById('map-filter-source')?.value||'',priority:document.getElementById('filter-priority')?.value||'',status:document.getElementById('filter-status')?.value||'',type:document.getElementById('map-filter-type')?.value||''},
-        onApplyFilters:function(filters){
-          [['map-search','search'],['map-filter-source','source'],['filter-priority','priority'],['filter-status','status'],['map-filter-type','type']].forEach(function(pair){
-            var control=document.getElementById(pair[0]);if(control)control.value=filters[pair[1]]||'';
-          });
-          mapSetView(filters.scope,document.getElementById('map-tab-'+filters.scope));
-        },
-        openRecord:function(id){return mapOpenDetail(id);},
-        openSource:function(id,expected){return mapOpenSourceRecord(id,expected);}
-      });
-    }catch(error){el.textContent=error.message||'The action register is unavailable. Reload to retry.';return;}
-  }
-  var now=new Date();
-  var q=(document.getElementById('map-search')?.value||'').toLowerCase();
-  var fsrc=document.getElementById('map-filter-source')?.value||'';
-  var fpri=document.getElementById('filter-priority')?.value||'';
-  var fst=document.getElementById('filter-status')?.value||'';
-  var ftype=document.getElementById('map-filter-type')?.value||'';
-  var currentUser=prof?.full_name||'';
-
-  var filtered=mapAllData.filter(function(x){
-    if(mapCurrentView==='mine')return (x.assigned_to_name||x.responsible||'').toLowerCase().includes(currentUser.toLowerCase())||x.assigned_to_id===prof?.id;
-    if(mapCurrentView==='overdue')return x.target_date&&new Date(x.target_date)<now&&!['closed','cancelled'].includes(x.status);
-    if(mapCurrentView==='verify')return x.status==='pending_verification';
-    if(mapCurrentView==='closure')return x.status==='pending_closure';
-    return true;
-  }).filter(function(x){
-    var displayRef=mapDisplayRef(x).toLowerCase();
-    var mQ=!q||displayRef.includes(q)||(x.action_ref||'').toLowerCase().includes(q)||(x.title||'').toLowerCase().includes(q)||(x.description||'').toLowerCase().includes(q)||(x.assigned_to_name||x.responsible||'').toLowerCase().includes(q)||(x.source_ref||'').toLowerCase().includes(q);
-    var mSrc=!fsrc||mapSourceKey(x.source_type||x.source_module)=== fsrc;
-    var mPri=!fpri||x.priority===fpri;
-    var mSt=!fst||x.status===fst;
-    var mType=!ftype||(x.action_type||'corrective')===ftype;
-    return mQ&&mSrc&&mPri&&mSt&&mType;
-  });
-
-  if(!filtered.length){
-    el.innerHTML='<div class="card" style="text-align:center;padding:40px;color:var(--text2)">'
-      +'<div style="font-size:36px;margin-bottom:12px"><i class="ti ti-circle-check"></i></div>'
-      +'<div style="font-weight:700;margin-bottom:8px">No actions found</div>'
-      +(isMgr()&&mapCurrentView==='all'&&!q&&!fsrc&&!fpri&&!fst?'<button class="btn btn-primary" data-auris-generated-onclick="g0252"><i class="ti ti-plus"></i>Create first action</button>':'')
-      +'</div>';
-    return;
-  }
-
-  var cell='padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:12px';
-  var head='padding:10px 12px;border-bottom:1px solid var(--border);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);background:#f9fafb;white-space:nowrap';
-  var h='<div class="card" style="padding:0;overflow:hidden">'
-    +'<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">'
-    +'<table style="width:100%;min-width:1120px;border-collapse:collapse;background:#fff">'
-    +'<thead><tr>'
-    +'<th style="'+head+';width:110px">Ref</th>'
-    +'<th style="'+head+';width:135px">Source</th>'
-    +'<th style="'+head+'">Action</th>'
-    +'<th style="'+head+';width:155px">Responsible</th>'
-    +'<th style="'+head+';width:125px">Due date</th>'
-    +'<th style="'+head+';width:105px">Priority</th>'
-    +'<th style="'+head+';width:135px">Status</th>'
-    +'<th style="'+head+';width:115px">Progress</th>'
-    +'<th style="'+head+';width:70px;text-align:center">Open</th>'
-    +'</tr></thead><tbody>';
-
-  filtered.forEach(function(x){
-    var isOverdue=x.target_date&&new Date(x.target_date)<now&&!['closed','cancelled'].includes(x.status);
-    var sc=MAP_STATUS_CFG[x.status]||MAP_STATUS_CFG.open;
-    var pc=MAP_PRIORITY_CFG[x.priority]||MAP_PRIORITY_CFG.medium;
-    var srcCfg=MAP_SOURCE_CFG[mapSourceKey(x.source_type||x.source_module)]||MAP_SOURCE_CFG.manual;
-    var typeCfg=MAP_TYPE_CFG[x.action_type||'corrective']||MAP_TYPE_CFG.corrective;
-    var daysOverdue=isOverdue?Math.floor((now-new Date(x.target_date))/86400000):0;
-    var progress=parseInt(x.progress_pct)||0;
-    var ref=mapDisplayRef(x);
-    var title=x.title||x.description||'Untitled action';
-    var responsible=x.assigned_to_name||x.responsible||'-';
-    var due=x.target_date?new Date(x.target_date).toLocaleDateString('en-GB'):'-';
-    var dueExtra=isOverdue?' <span style="color:var(--red);font-weight:700">('+daysOverdue+'d overdue)</span>':'';
-
-    h+='<tr data-id="'+x.id+'" data-auris-generated-onclick="g0253" style="cursor:pointer;border-left:4px solid '+pc.color+';background:'+(isOverdue?'#fff7f7':'#fff')+'" data-auris-runtime-onmouseover="r0090" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([(isOverdue?'#fff1f1':'#f9fafb')]))+'" data-auris-runtime-onmouseout="r0091" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([(isOverdue?'#fff7f7':'#fff')]))+'">'
-      +'<td style="'+cell+';font-family:monospace;font-size:11px;font-weight:700;color:'+pc.color+';white-space:nowrap">'+escH(ref)+'</td>'
-      +'<td style="'+cell+'"><span style="display:inline-flex;align-items:center;gap:6px;background:'+srcCfg.color+'15;color:'+srcCfg.color+';padding:3px 8px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap">'+srcCfg.emoji+' '+escH(srcCfg.label)+'</span>'
-      +(x.source_ref?'<button type="button" data-auris-runtime-onclick="r0089" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([x.id]))+'" style="border:0;background:transparent;padding:0;margin-top:4px;font-family:monospace;font-size:10px;color:var(--green);font-weight:700;text-decoration:underline;cursor:pointer">'+escH(x.source_ref)+'</button>':'')+'</td>'
-      +'<td style="'+cell+'"><div style="font-weight:700;font-size:13px;line-height:1.35">'+escH(title)+'</div>'
-      +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px;color:var(--text2);font-size:11px">'
-      +'<span>'+escH(typeCfg.emoji+' '+typeCfg.label)+'</span>'
-      +(x.department?'<span>- '+escH(x.department)+'</span>':'')
-      +(x.escalated?'<span style="background:#FCEBEB;color:#A32D2D;padding:1px 7px;border-radius:99px;font-size:10px;font-weight:700">ESCALATED</span>':'')
-      +'</div></td>'
-      +'<td style="'+cell+'">'+escH(responsible)+'</td>'
-      +'<td style="'+cell+';font-weight:'+(isOverdue?'700':'500')+';color:'+(isOverdue?'var(--red)':'var(--text)')+';white-space:nowrap">'+due+dueExtra+'</td>'
-      +'<td style="'+cell+'"><span style="background:'+pc.bg+';color:'+pc.tc+';padding:3px 8px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap">'+pc.label+'</span></td>'
-      +'<td style="'+cell+'"><span style="background:'+sc.bg+';color:'+sc.tc+';padding:3px 8px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap">'+sc.label+'</span></td>'
-      +'<td style="'+cell+'"><div style="display:flex;align-items:center;gap:7px"><div style="width:64px;background:#e5e7eb;border-radius:99px;height:6px;overflow:hidden"><div style="width:'+progress+'%;background:'+(progress===100?'var(--green)':'#185FA5')+';height:100%"></div></div><span style="font-size:11px;font-weight:700;color:#185FA5">'+progress+'%</span></div></td>'
-      +'<td style="'+cell+';text-align:center"><button class="btn btn-sm" data-auris-runtime-onclick="r0092" data-auris-runtime-args="'+encodeURIComponent(JSON.stringify([x.id]))+'" title="Open action"><i class="ti ti-chevron-right"></i></button></td>'
-      +'</tr>';
-  });
-  h+='</tbody></table></div></div>';
-  el.innerHTML=h;
+  try{
+    if(!window.AurisActionListWorkspace)throw Error('The action register is unavailable. Reload to retry.');
+    return window.AurisActionListWorkspace.mount(el,mapAllData,{
+      reference:mapDisplayRef,sourceKey:mapSourceKey,sources:MAP_SOURCE_CFG,priorities:MAP_PRIORITY_CFG,statuses:MAP_STATUS_CFG,types:MAP_TYPE_CFG,
+      filters:{scope:mapCurrentView,search:document.getElementById('map-search')?.value||'',source:document.getElementById('map-filter-source')?.value||'',priority:document.getElementById('filter-priority')?.value||'',status:document.getElementById('filter-status')?.value||'',type:document.getElementById('map-filter-type')?.value||''},
+      onApplyFilters:function(filters){
+        [['map-search','search'],['map-filter-source','source'],['filter-priority','priority'],['filter-status','status'],['map-filter-type','type']].forEach(function(pair){var control=document.getElementById(pair[0]);if(control)control.value=filters[pair[1]]||'';});
+        mapSetView(filters.scope,document.getElementById('map-tab-'+filters.scope));
+      },
+      openRecord:function(id){return mapOpenDetail(id);},openSource:function(id,expected){return mapOpenSourceRecord(id,expected);}
+    });
+  }catch(error){el.textContent=error.message||'The action register is unavailable. Reload to retry.';}
 }
 
 function mapRenderWorkflowBar(x){
@@ -26948,7 +26782,7 @@ async function mapNew(){
   mapEditingId=null;
   document.getElementById('map-form3title').textContent='New Action';
   document.getElementById('map-form3ref').textContent='MAP-AUTO';
-  document.getElementById('map-del-btn').style.display='none';
+
   document.getElementById('map-form3banner').style.background='linear-gradient(135deg,#1a3a5c,#185FA5)';
   // Clear fields
   ['mf-title','mf-desc','mf-rootcause','mf-source-ref','mf-location',
@@ -26986,19 +26820,21 @@ async function mapNew(){
   mapEditorBegin(null);
 }
 
-async function mapOpenDetail(id){
+async function mapOpenDetail(id,options){
+  options=options||{};
   if(!(await mapEditorLeave()))return;
+  if(typeof options.guard==='function')options.guard();
   if(window.AurisActionRecordWorkspace){
     var listed=(mapAllData||[]).find(function(row){return String(row.id)===String(id)&&String(row.company_id)===String(ccid());});
     try{
-      return await window.AurisActionRecordWorkspace.open(id,{reference:listed?mapDisplayRef(listed):'',openEditor:async function(record,tab,expected){
+      return await window.AurisActionRecordWorkspace.open(id,{reference:listed?mapDisplayRef(listed):'',guard:options.guard,openSource:mapOpenSourceRecord,openLegalLinks:mapOpenLegalOrigins,openEditor:async function(record,tab,expected){
         if(String(ccid())!==expected.companyId||String(prof?.id||'')!==expected.userId||String(activeRole())!==expected.role||!canAccessPage('actions'))throw new Error('Your account or company changed. Reopen the action.');
         var index=mapAllData.findIndex(function(row){return String(row.id)===String(record.id);});
         if(index===-1)mapAllData.push(record);else mapAllData[index]=record;
         await mapEdit(record.id,expected);
         mapFormTab(tab,document.getElementById('map-ftab-'+tab));
       }});
-    }catch(error){toastActionError('Open action','Master Action Plan',error);return;}
+    }catch(error){if(error.code==='AURIS_MAP_NAV_CANCELLED')return;toastActionError('Open action','Master Action Plan',error);return;}
   }
   var record=(mapAllData||[]).find(function(x){return String(x.id)===String(id);});if(!record)return;
   if(!canAccessPage('actions')||String(record.company_id)!==String(ccid()))return;
@@ -27026,7 +26862,7 @@ async function mapEdit(id,expected){
   document.getElementById('map-form3title').textContent=x.title||x.description||'Action';
   document.getElementById('map-form3ref').textContent=mapDisplayRef(x);
   document.getElementById('map-form3type-label').textContent=typeCfg.emoji+' '+typeCfg.label+' Action';
-  document.getElementById('map-del-btn').style.display=isMgr()?'inline-flex':'none';
+
   // Fill fields
   var gf=function(fid,val){var el=document.getElementById(fid);if(el)el.value=val??'';};
   gf('mf-title',x.title||x.description);gf('mf-desc',x.description);gf('mf-rootcause',x.root_cause);
@@ -27109,7 +26945,7 @@ function mapRenderActionButtons(x){
   if(x.status==='pending_verification'&&mapEditorApprover(activeRole()))h+=btn('ti-certificate','Approve Verification','map-approve-verification','#8B5CF6');
   if(x.status==='pending_closure'&&mapEditorApprover(activeRole()))h+=btn('ti-circle-check','Approve Closure','map-approve-closure','#1D9E75');
   if(['open','in_progress'].includes(x.status))h+=btn('ti-arrow-up','Escalate','map-escalate','#E24B4A');
-  if(x.status!=='closed'&&x.status!=='cancelled'&&mapEditorManager(activeRole()))h+=btn('ti-ban','Cancel Action','map-cancel','#6B7280');
+  if(x.status!=='closed'&&x.status!=='cancelled'&&mapEditorManager(activeRole()))h+='<div class="map-workflow-danger">'+btn('ti-ban','Cancel business action','map-cancel','#9F1239')+'<small>Changes status and retains history.</small></div>';
   el.innerHTML=h;
 }
 

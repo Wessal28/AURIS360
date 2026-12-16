@@ -24,3 +24,11 @@
 #map-evidence-compose>input{width:100%;box-sizing:border-box}
 #map-evidence-compose[hidden]{display:none}
 #map-evidence-feedback{color:#334155}
+.map-workflow-danger{margin-inline-start:auto;padding-inline-start:16px;border-inline-start:1px solid #cbd5e1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.map-workflow-danger small{max-width:170px;line-height:1.4;color:#64748b}
+#app-confirm3modal.map-transition-review .card{max-height:calc(100dvh - 32px);overflow:auto;max-width:680px}
+#app-confirm3modal.map-transition-review #app-confirm3detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45dvh;overflow:auto;line-height:1.6}
+@media(max-width:600px){.map-workflow-danger{width:100%;margin:8px 0 0;padding:12px 0 0;border-inline-start:0;border-top:1px solid #cbd5e1}}
+#map-source-context{padding:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#map-source-context h3,#map-source-context p{flex-basis:100%;margin:0;overflow-wrap:anywhere}
+#map-source-context[hidden]{display:none}

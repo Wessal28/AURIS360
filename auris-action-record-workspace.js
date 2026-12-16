@@ -67,7 +67,10 @@ async function load(source,current){
 function register(){
   if(registered)return;
   var workspace=root.AurisRecordWorkspace;if(!workspace)throw new Error('The shared record workspace is unavailable. Reload the application.');
-  workspace.registerAdapter({key:adapterKey,module:'actions',table:'action_tracker',explicitOnly:true,titleField:'title',statusField:'status',load:load,canEdit:function(){return true;},fields:[
+  workspace.registerAdapter({key:adapterKey,module:'actions',table:'action_tracker',explicitOnly:true,titleField:'title',statusField:'status',load:load,canEdit:function(){return true;},actions:[
+    {key:'origin',label:'Open originating record',when:function(row){return !!(row.source_id||row.source_ref)&&row.source_module!=='legal';}},
+    {key:'legal-links',label:'View legal relationships',when:function(){return typeof root.canAccessPage==='function'&&root.canAccessPage('legal');}}
+  ],fields:[
     {key:'action_ref',label:'Reference'},{key:'description',label:'Action description'},{key:'action_type',label:'Action type'},{key:'priority',label:'Priority'},
     {key:'responsible',label:'Responsible',section:'Assignment'},{key:'department',label:'Department',section:'Assignment'},{key:'location',label:'Location',section:'Assignment'},{key:'target_date',label:'Due date',section:'Assignment'},
     {key:'evidence',label:'Evidence description / controlled-record references',section:'Progress'},{key:'progress_label',label:'Progress',section:'Progress'},{key:'progress_notes',label:'Progress notes',section:'Progress'},{key:'source_ref',label:'Originating record',section:'Progress'},
@@ -78,8 +81,8 @@ function register(){
 async function open(id,options){
   options=options||{};id=identifier(id);var current=session();register();
   var source={module:'actions',table:'action_tracker',id:id,company_id:current.companyId,ref:String(options.reference||'').slice(0,120)};
-  return root.AurisRecordWorkspace.open({source:source,adapterKey:adapterKey,context:current,
-    availableActions:['copy','edit','open','evidence'],actionLabels:{edit:'Edit action',open:'Manage action',evidence:'Review evidence'},
+  return root.AurisRecordWorkspace.open({source:source,adapterKey:adapterKey,context:current,guard:options.guard,
+    availableActions:['copy','edit','open','evidence','origin','legal-links'],actionLabels:{edit:'Edit action',open:'Manage action',evidence:'Review evidence'},
     workflowHelp:'Use Manage action to update progress, verify or close this action. Existing validation and approval rules still apply.',
     onAction:async function(action,exact,record){
       assertSession(current);
@@ -88,6 +91,12 @@ async function open(id,options){
         if(!root.navigator||!root.navigator.clipboard)throw new Error('Copying links is unavailable in this browser.');
         var url=new URL('https://auris360.app/');url.searchParams.set('goto','actions');url.searchParams.set('record',id);url.searchParams.set('table','action_tracker');url.searchParams.set('company',current.companyId);
         await root.navigator.clipboard.writeText(url.href);return {message:'Exact action link copied.'};
+      }
+      if(action==='origin'||action==='legal-links'){
+        var callback=action==='origin'?options.openSource:options.openLegalLinks;
+        if(typeof callback!=='function')throw Error('This relationship viewer is unavailable. Reopen the action.');
+        if(action==='legal-links'&&!(typeof root.canAccessPage==='function'&&root.canAccessPage('legal')))throw Error('Legal Compliance is unavailable with your current access.');
+        var opened=await callback(id,current);assertSession(current);return opened?{close:true}:{message:'The relationship was not opened. The saved record and its links have been retained.'};
       }
       if(action!=='edit'&&action!=='open'&&action!=='evidence')throw new Error('This action is not available in the record overview.');
       if(root.navigator&&root.navigator.onLine===false)throw new Error('Reconnect before opening the action editor.');
