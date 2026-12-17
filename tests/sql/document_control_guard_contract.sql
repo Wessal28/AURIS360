@@ -7,7 +7,13 @@ grant select on public.profiles to authenticated;
 grant select,insert,update,delete on public.documents,public.document_control_revisions,public.document_control_files,public.document_control_records to authenticated;
 grant select,insert on public.document_control_audit_events to authenticated;
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-create or replace function auth.role() returns text language sql stable as $$select 'authenticated'::text$$;
+-- Fixture caller identity follows request context; RESET ROLE plus a cleared
+-- subject returns to the maintenance owner without impersonating a browser.
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 do $$declare required record;routine oid:=to_regprocedure('public.guard_document_decisions()');begin
  if routine is null or not exists(select 1 from pg_proc where oid=routine and pronargs=0 and prorettype='trigger'::regtype and not prosecdef)
    or has_function_privilege('authenticated',routine,'EXECUTE') or has_function_privilege('anon',routine,'EXECUTE') then

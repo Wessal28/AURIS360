@@ -5,7 +5,13 @@ grant select on public.profiles,public.people,public.map_activity_log to authent
 grant select,insert,update on public.hse_meetings,public.action_tracker to authenticated;
 grant select,update on public.meeting_series to authenticated;
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-create or replace function auth.role() returns text language sql stable as $$select 'authenticated'::text$$;
+-- Fixture caller identity follows request context; RESET ROLE plus a cleared
+-- subject returns to the maintenance owner without impersonating a browser.
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 
 insert into auth.users(id) values
  ('d1290000-0000-4000-8000-000000000001'),('d1290000-0000-4000-8000-000000000002'),('d1290000-0000-4000-8000-000000000003');

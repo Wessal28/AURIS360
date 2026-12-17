@@ -14,7 +14,13 @@ insert into public.profiles(id,company_id,full_name,role,status,email)
 values('c1800000-0000-4000-8000-000000000001','c1800000-0000-4000-8000-000000000010','Fictional Owner','admin','active','meetings-fixture@example.com');
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 select set_config('request.jwt.claim.sub','c1800000-0000-4000-8000-000000000001',true);
-create or replace function auth.role() returns text language sql stable as $$select 'authenticated'::text$$;
+-- Fixture caller identity follows request context; RESET ROLE plus a cleared
+-- subject returns to the maintenance owner without impersonating a browser.
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 insert into public.people(id,company_id,first_name,last_name) values('c1800000-0000-4000-8000-000000000030','c1800000-0000-4000-8000-000000000010','Fictional','Owner'),('c1800000-0000-4000-8000-000000000031','c1800000-0000-4000-8000-000000000020','Foreign','Owner');
 insert into public.meeting_series(id,company_id,title,meeting_type,recurrence,next_date) values('c1800000-0000-4000-8000-000000000040','c1800000-0000-4000-8000-000000000010','Fictional schedule','management_review','quarterly','2026-10-18');
 set local role authenticated;

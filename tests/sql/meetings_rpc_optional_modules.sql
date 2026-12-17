@@ -9,7 +9,13 @@ insert into auth.users(id) values('c1820000-0000-4000-8000-000000000001');
 insert into public.companies(id,name) values('c1820000-0000-4000-8000-000000000010','Fictional isolated minutes repair');
 insert into public.profiles(id,company_id,full_name,role,status) values('c1820000-0000-4000-8000-000000000001','c1820000-0000-4000-8000-000000000010','Fictional minutes admin','admin','active');
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-create or replace function auth.role() returns text language sql stable as $$select 'authenticated'::text$$;
+-- Fixture caller identity follows request context; RESET ROLE plus a cleared
+-- subject returns to the maintenance owner without impersonating a browser.
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 select set_config('request.jwt.claim.sub','c1820000-0000-4000-8000-000000000001',true);
 insert into public.people(id,company_id,first_name,last_name) values('c1820000-0000-4000-8000-000000000030','c1820000-0000-4000-8000-000000000010','Fictional','Owner');
 insert into public.meeting_series(id,company_id,title,meeting_type,recurrence,next_date) values('c1820000-0000-4000-8000-000000000040','c1820000-0000-4000-8000-000000000010','Fictional schedule','management_review','quarterly','2026-10-18');

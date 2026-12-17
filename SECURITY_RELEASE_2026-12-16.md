@@ -23,7 +23,11 @@ protected server API. Focused correction suites passed (42 onboarding/account
 checks, 26 migration/Storage checks and 16 profile/provisioning checks). The
 current inventory is 104 migrations; expected public counts remain 289 tables,
 1,220 policies and 283 routines. Current initial JavaScript is 5,237,799 bytes.
-The full corrected-candidate regression and hosted CI gates must pass separately.
+The corrected application candidate passed all 3,448 local regression tests,
+with zero failures or skips. Disposable replay fixtures now use explicit caller
+context for owner setup while retaining browser authorization assertions; 14
+affected SQL fixture executions and 19 targeted Node checks passed locally.
+Hosted PostgreSQL 17 replay remains a separate CI gate.
 
 Receipts are retained locally under ignored
 `release-evidence/security-hardening-20261216/`. The candidate is published on
@@ -47,6 +51,12 @@ and [read-only staging verification](https://github.com/Wessal28/AURIS360/action
 passed. The latter records 15 checks: isolated staging runtime, enforced browser
 headers, five exact deployed security asset hashes and eight unauthenticated API
 denials. The rendered staging sign-in page was also inspected in Chrome.
+
+The corrected application build `2e1dbb1` also deployed successfully and passed
+[all 15 read-only staging checks](https://github.com/Wessal28/AURIS360/actions/runs/49989223228).
+Its retained artifact digest is
+`f3937c64a0fdb5783d20ba0d73eea0a7e9fde25b93cd0599bf2ed973b065ac11`, verified
+against GitHub's digest before inspecting the report.
 
 The retained staging artifact has SHA256
 `e5748885918d43e7f418a875f79db1707d639999b9c0038cff122ebe1a8fb2d6`, matching
@@ -209,3 +219,7 @@ production promotion and privacy/MFA activation remain open until their real
 receipts are attached. Supabase staging access is confirmed through Chrome;
 read-only database baselines are captured. No production security setting or
 data has been changed merely by authoring this release.
+Chrome's automation helper subsequently timed out during state capture, including
+fresh-window selection and screenshot-only recovery. Hosted staging preparation
+has not been run; an initial-state-only atomic preparation bundle is being
+retained locally for reviewed execution after control is restored.

@@ -13,7 +13,13 @@ grant usage on schema storage to authenticated;
 grant select,insert,update,delete on storage.objects to authenticated;
 create trigger qa_metadata_stored_object_guard before update or delete on storage.objects for each row execute function public.guard_controlled_document_object();
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-create or replace function auth.role() returns text language sql stable as $$select 'authenticated'::text$$;
+-- Fixture caller identity follows request context; RESET ROLE plus a cleared
+-- subject returns to the maintenance owner without impersonating a browser.
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 do $$declare routine oid:=to_regprocedure('public.save_document_metadata(uuid,text,jsonb,jsonb,text)');begin
  if routine is null or not exists(select 1 from pg_proc where oid=routine and not prosecdef and prorettype='jsonb'::regtype
    and proargnames=array['p_document','p_revision','p_expected','p_meta','p_reason']::text[])
