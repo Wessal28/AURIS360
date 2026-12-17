@@ -13,7 +13,11 @@ insert into public.profiles(id,company_id,full_name,role,status,permissions) val
  ('ad160000-0000-4000-8000-000000000004','ad160000-0000-4000-8000-000000000010','Action-restricted legal admin','admin','active','{"access_v1":{"actions":{"view":false,"create":false}}}'),
  ('ad160000-0000-4000-8000-000000000005','ad160000-0000-4000-8000-000000000010','Default employee','employee','active','{}');
 create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-create or replace function auth.role() returns text language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),'authenticated')$$;
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
 grant usage on schema public,auth to authenticated;
 grant select on public.profiles,public.legal_requirements,public.compliance_assessments,public.legal_assurance_history,public.relationship_module_registry,public.record_relationships_bidirectional to authenticated;
 grant select,insert,update on public.compliance_gaps,public.action_tracker,public.record_relationships to authenticated;

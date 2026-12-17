@@ -1,13 +1,17 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {PGlite}=require('@electric-sql/pglite');
 const root=path.resolve(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const fixtures=['document_control_guard_contract','document_record_metadata_edit','fleet_inspection_edit','fleet_monthly_check_repair','incident_notifications','investigation_workflow_status','meeting_action_link_identity','meeting_minutes_action_status','meeting_occurrences','meetings_reliability','meetings_rpc_optional_modules','training_matrix_reset','training_workflow'];
+const fixtures=['document_control_guard_contract','document_record_metadata_edit','environmental_followup','fleet_inspection_edit','fleet_monthly_check_repair','incident_notifications','investigation_workflow_status','legal_gap_action_identity','meeting_action_link_identity','meeting_minutes_action_status','meeting_occurrences','meetings_reliability','meetings_rpc_optional_modules','training_matrix_reset','training_workflow'];
 const roleHelper=file=>read('tests/sql/'+file+'.sql').match(/create or replace function auth\.role\(\)[\s\S]*?\$\$;/i)?.[0].replace(/\r\n/g,'\n');
 
 test('replay caller helpers distinguish maintenance from authenticated requests without relaxing the shipped profile guard',async()=>{
  const helper=roleHelper(fixtures[0]);assert.ok(helper);
  for(const fixture of fixtures)assert.equal(roleHelper(fixture),helper,fixture+' must use the same caller context semantics');
+ const driver=read('scripts/replay-migrations.cjs'),builderStart=driver.indexOf('function buildRiskApprovalReplayFixture('),builderEnd=driver.indexOf('\nconst databaseUrl',builderStart);
+ const buildRisk=vm.runInNewContext('('+driver.slice(builderStart,builderEnd).trim()+')');
+ const generatedRisk=buildRisk('begin;\nselect 1;\nrollback;\n');
+ for(const [label,source]of [['generated Risk fixture',generatedRisk],['Legal concurrency clone',read('scripts/verify-legal-gap-concurrency.cjs')]])assert.equal(source.match(/create or replace function auth\.role\(\)[\s\S]*?\$\$;/i)?.[0].replace(/\r\n/g,'\n'),helper,label+' must retain the tested maintenance/browser distinction');
  const db=new PGlite(),id='10000000-0000-4000-8000-000000000001';
  try{
   await db.exec(read('scripts/migration-replay-bootstrap.sql'));

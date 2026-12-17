@@ -62,6 +62,8 @@ test('migration replay runs the exact risk command fixture after inventory and r
   const compatibility=generated.slice(insertAt,insertAt+compatibilityLength);
   assert.match(compatibility,/alter table auth\.users/i);
   assert.match(compatibility,/request\.jwt\.claim\.sub/);
+  assert.match(compatibility,/current_setting\('role',true\) in \('anon','authenticated','service_role'\)/);
+  assert.doesNotMatch(compatibility,/coalesce\(nullif\(current_setting\('request\.jwt\.claim\.role',true\),''\),'authenticated'\)/);
   assert.match(compatibility,/grant usage on schema public,auth to authenticated/i);
   assert.doesNotMatch(compatibility,/alter\s+table\s+public\.|disable\s+trigger|drop\s+(policy|trigger)|commit\s*;/i);
   assert.match(generated,/rollback;\s*$/i);
