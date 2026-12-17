@@ -20,8 +20,15 @@ importers:
       web-push:
         specifier: ^3.6.7
         version: 3.6.7
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.3.14
+        version: 0.3.14
 
 packages:
+
+  '@electric-sql/pglite@0.3.14':
+    resolution: {integrity: sha512-3DB258dhqdsArOI1fIt7cb9RpUOgcDg5hXWVgVHAeqVQ/qxtFy605QKs4gx6mFq3jWsSPqDN8TgSEsqC3OfV9Q==}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -177,6 +184,8 @@ packages:
     engines: {node: '>=4.0'}
 
 snapshots:
+
+  '@electric-sql/pglite@0.3.14': {}
 
   '@xmldom/xmldom@0.8.15': {}
 

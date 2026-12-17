@@ -17,10 +17,18 @@ application deployment, additive preparation and separately reviewed activation.
   is **5,237,541 bytes**, within the unchanged 5 MiB limit.
 
 Receipts are retained locally under ignored
-`release-evidence/security-hardening-20261216/`. The candidate is ready for a
-draft pull request and protected Vercel Preview through the existing Git
-integration. Production promotion and security activation remain separate gates.
+`release-evidence/security-hardening-20261216/`. The candidate is published on
+`codex/security-hardening-261216` in [draft PR #284](https://github.com/Wessal28/AURIS360/pull/284).
+Protected Vercel Preview qualification uses the existing Git integration.
+Production promotion and security activation remain separate gates.
 The repository is public; live receipts and credentials remain outside Git.
+
+Automatic staging verification now defaults to read-only security smoke. It
+checks the isolated runtime, exact deployed security assets, enforced headers
+and unauthenticated API denials without signing in or writing tenant records,
+files or MFA factors. The older synthetic fixture suite requires explicit
+`--synthetic-fixtures` opt-in; it has not been enabled for this rollout. Passing
+read-only smoke does not establish authenticated workflow or recovery acceptance.
 
 ## Read-only staging inspection, 17 December 2026
 

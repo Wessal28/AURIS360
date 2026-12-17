@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { verifyMeetingsRpc } = require('./verify-meetings-rpc.cjs');
 const { deployedLazyAssetUrl } = require('./deployed-lazy-asset.cjs');
+const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
 const APPROVED_STAGING_REF = 'beoutmqttgfyyzndcdxu';
@@ -139,7 +140,76 @@ function reportPathFromArgs() {
   return resolved;
 }
 
-async function main() {
+async function verifyReadOnlyStaging(options = {}) {
+  const env = options.env || process.env, fetchImpl = options.fetchImpl || fetch;
+  function setting(name) { const value=String(env[name]||'').trim();if(!value)throw Error(`${name} is required for read-only staging verification.`);return value; }
+  const preview=new URL(setting('STAGING_APP_URL')),configuredSupabase=new URL(setting('STAGING_SUPABASE_URL'));
+  const knownProductionDeployment='auris-360-gdo6m18c6-salomon-wesley-s-projects.vercel.app';
+  if(preview.protocol!=='https:'||preview.username||preview.password||preview.port||preview.pathname!=='/'||preview.search||preview.hash||PRODUCTION_HOSTS.has(preview.hostname)||preview.hostname===knownProductionDeployment||!/^auris-360-[a-z0-9-]+-salomon-wesley-s-projects\.vercel\.app$/.test(preview.hostname))throw Error('Read-only verification requires an approved AURIS360 team Preview URL.');
+  if(configuredSupabase.protocol!=='https:'||configuredSupabase.username||configuredSupabase.password||configuredSupabase.port||configuredSupabase.origin!==`https://${APPROVED_STAGING_REF}.supabase.co`||configuredSupabase.pathname!=='/'||configuredSupabase.search||configuredSupabase.hash)throw Error('Read-only verification requires the approved isolated staging Supabase project.');
+  const bypass=setting('VERCEL_AUTOMATION_BYPASS_SECRET'),checks=[];
+  async function request(resource, expectedStatus, input = {}) {
+    const target=new URL(resource,preview);
+    if(target.origin!==preview.origin||target.username||target.password)throw Error('Preview credentials cannot be sent to another origin.');
+    const headers={'x-vercel-protection-bypass':bypass,...input.headers};
+    const response=await fetchImpl(target.href,{method:input.method||'GET',headers,body:input.body,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+    if(response.status>=300&&response.status<400)throw Error(`Preview request redirected unexpectedly: ${target.pathname}.`);
+    if(response.url&&new URL(response.url).origin!==preview.origin)throw Error('Preview response escaped its approved origin.');
+    if(response.status!==expectedStatus)throw Error(`Read-only Preview check ${target.pathname} returned ${response.status}; expected ${expectedStatus}.`);
+    return response;
+  }
+  // Qualify the runtime before any API smoke request. A generated Vercel URL
+  // may belong to Production even when its hostname resembles a Preview.
+  const runtimeResponse=await request('/api/runtime-config',200),runtimeText=await runtimeResponse.text();
+  const runtimeMatch=runtimeText.match(/Object\.freeze\((\{[\s\S]*\})\)\s*;/);
+  let runtime;try{runtime=runtimeMatch&&JSON.parse(runtimeMatch[1]);}catch(_){throw Error('Preview runtime configuration could not be parsed.');}
+  if(!runtime||runtime.error||runtime.environment!=='preview'||String(runtime.supabaseUrl||'').replace(/\/$/,'')!==configuredSupabase.origin)throw Error('Preview runtime is not connected exclusively to the approved staging environment.');
+  if(!require('../api/runtime-config.js').safePublicKey(runtime.supabaseAnonKey))throw Error('Preview runtime has no safe public key.');
+  if(!/no-store/i.test(runtimeResponse.headers.get('cache-control')||''))throw Error('Preview runtime must not be cached.');
+  const expectedSha=String(env.EXPECTED_DEPLOYMENT_SHA||'').trim().toLowerCase(),deployedSha=String(runtime.releaseSha||'').toLowerCase();
+  if(expectedSha&&(!/^[a-f0-9]{7,40}$/.test(expectedSha)||!(deployedSha.startsWith(expectedSha)||expectedSha.startsWith(deployedSha)&&deployedSha.length>=7)))throw Error('Preview does not identify the requested release commit.');
+  checks.push({label:'Preview environment and isolated data project',passed:true,read_only:true});
+  const shellResponse=await request('/',200),html=await shellResponse.text();
+  for(const marker of ['id="login-screen"','id="auris-core-runtime"','auris-account-security-loader.js'])if(!html.includes(marker))throw Error('Preview did not serve the reviewed security application shell.');
+  if(shellResponse.headers.get('x-content-type-options')?.toLowerCase()!=='nosniff'||shellResponse.headers.get('x-frame-options')?.toUpperCase()!=='DENY'||!/frame-ancestors\s+'none'/i.test(shellResponse.headers.get('content-security-policy')||''))throw Error('Preview is missing its enforced browser security headers.');
+  checks.push({label:'Application shell and enforced security headers',passed:true,read_only:true});
+  const hash=text=>crypto.createHash('sha256').update(String(text).replace(/\r\n?/g,'\n')).digest('hex');
+  for(const fileName of ['auris-core.js','auris-account-security-loader.js','auris-account-security.js','auris-secure-session.js','auris-private-files.js']){
+    const escaped=fileName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),match=html.match(new RegExp(`(?:src|href)=["']([^"']*${escaped}(?:\\?[^"']*)?)["']`,'i'));
+    if(!match)throw Error(`Preview does not publish ${fileName}.`);
+    const target=new URL(match[1],preview);if(target.origin!==preview.origin||target.pathname!=='/'+fileName||target.username||target.password)throw Error('A security asset does not use its exact Preview origin and path.');
+    const response=await request(target.href,200),text=await response.text();
+    if(!/javascript|ecmascript/i.test(response.headers.get('content-type')||'')||hash(text)!==hash(fs.readFileSync(path.join(root,fileName),'utf8')))throw Error(`${fileName} does not match the reviewed checkout.`);
+    checks.push({label:fileName,passed:true,read_only:true,sha256:hash(text)});
+  }
+  const jsonHeaders={'Content-Type':'application/json',Origin:preview.origin};
+  const smoke=[
+    ['Session method restriction','/api/auth-session',405,{}],
+    ['Session restore without a cookie','/api/auth-session',401,{method:'POST',headers:jsonHeaders,body:JSON.stringify({action:'restore'})}],
+    ['Session unknown action','/api/auth-session',400,{method:'POST',headers:jsonHeaders,body:JSON.stringify({action:'unknown_probe'})}],
+    ['Session non-JSON denial','/api/auth-session',403,{method:'POST',headers:{'Content-Type':'text/plain',Origin:preview.origin},body:'restore'}],
+    ['Session cross-origin denial','/api/auth-session',403,{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://invalid.example'},body:JSON.stringify({action:'restore'})}],
+    ['Account API requires authentication','/api/user-administration',401,{method:'POST',headers:jsonHeaders,body:JSON.stringify({action:'list_account_links'})}],
+    ['AI API requires authentication','/api/ai',401,{method:'POST',headers:jsonHeaders,body:'{}'}],
+    ['Document extraction requires authentication','/api/extract-document',401,{method:'POST',headers:jsonHeaders,body:'{}'}]
+  ];
+  for(const [label,resource,status,input] of smoke){
+    const response=await request(resource,status,input),text=await response.text();
+    let body;try{body=JSON.parse(text);}catch(_){throw Error(`Security denial did not return JSON: ${resource}.`);}
+    if(!body||body.access_token||body.refresh_token||typeof body.error!=='string')throw Error(`Security denial returned unexpected session data: ${resource}.`);
+    checks.push({label,passed:true,read_only:true,http_status:response.status});
+  }
+  return {generated_at:new Date().toISOString(),status:'passed',mode:'read_only_security_smoke',preview_host:preview.hostname,staging_project_ref:APPROVED_STAGING_REF,deployed_release_sha:runtime.releaseSha||null,checks,mutation_scope:'No sign-in, tenant records, uploads, invitations, MFA enrollment, bucket changes or activation requested.',limitations:['Authenticated cookie persistence and successful sessions were not tested.','MFA enrollment/recovery, tenant denial and private Storage HTTP acceptance remain separate gates.','No existing application credentials or browser cookies were read or extracted.']};
+}
+
+async function main(options = {}) {
+  const args=options.args||process.argv;
+  if(!args.includes('--synthetic-fixtures')){
+    const evidence=await verifyReadOnlyStaging(options),reportPath=options.report===false?'':reportPathFromArgs();
+    if(reportPath){fs.mkdirSync(path.dirname(reportPath),{recursive:true});fs.writeFileSync(reportPath,`${JSON.stringify(evidence,null,2)}\n`,{flag:'wx'});}
+    if(options.log!==false)console.log(`Read-only staging security smoke passed: ${evidence.checks.length} checks on ${evidence.preview_host}; synthetic fixtures were not enabled.`);
+    return evidence;
+  }
   const preview = parseHttpsUrl(required('STAGING_APP_URL'), 'STAGING_APP_URL');
   const configuredSupabase = parseHttpsUrl(required('STAGING_SUPABASE_URL'), 'STAGING_SUPABASE_URL');
   const anonKey = required('STAGING_SUPABASE_ANON_KEY');
@@ -654,6 +724,8 @@ async function main() {
   const evidence = {
     generated_at: new Date().toISOString(),
     status: emptySources.length ? 'passed_with_controlled_empty_states' : 'passed',
+    mode: 'synthetic_fixtures',
+    mutation_scope: 'Explicit --synthetic-fixtures opt-in: dedicated staging tenant records, file upsert and disposable workflow fixtures.',
     preview_host: preview.hostname,
     staging_project_ref: APPROVED_STAGING_REF,
     tenant_name: company.name,
@@ -672,4 +744,5 @@ async function main() {
   console.log(`Staging functional acceptance passed: ${functionalViews.length} rendered module contracts and ${checks.length} tenant-scoped checks verified on ${preview.hostname}.`);
 }
 
-main().catch((error) => fail(error && error.message ? error.message : 'unexpected verification failure.'));
+if(require.main===module)main().catch((error) => fail(error && error.message ? error.message : 'unexpected verification failure.'));
+module.exports={verifyReadOnlyStaging,main};
