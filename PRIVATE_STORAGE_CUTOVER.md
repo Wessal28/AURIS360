@@ -53,6 +53,11 @@ must deny that request. Fire and Site Map defer private image assignment.
    guards immediately and snapshots old public flags, without changing visibility
    or moving objects. Existing permissive policies cannot bypass the new guard;
    unchanged public flags do not mean authorization behavior is unchanged.
+   Preparation adds no permissive role, action or folder grant and removes the
+   earlier draft's company-wide access policy if present. Existing authorized
+   reads/writes must still satisfy their original permissive policies. Missing
+   signed-read permissions require a separately reviewed grant and consumer
+   qualification; do not add a blanket grant to make a test pass.
 3. Run `scripts/verify-private-storage.sql`. Investigate every object without a
    recognised company prefix or with a malformed path. Do not rename/delete old
    objects as an automatic repair. Rootless legacy objects require an explicitly

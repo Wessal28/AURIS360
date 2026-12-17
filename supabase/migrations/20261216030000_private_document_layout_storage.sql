@@ -47,10 +47,11 @@ begin
  execute $policy$create policy auris_private_storage_company_guard on storage.objects as restrictive for all to anon,authenticated
  using (bucket_id not in ('documents','layouts') or public.private_storage_object_allowed(bucket_id,name))
  with check (bucket_id not in ('documents','layouts') or public.private_storage_object_allowed(bucket_id,name))$policy$;
+ -- Company scope is an additional boundary, never a new permission grant.
+ -- Preserve existing action, role, module and folder restrictions. Deployments
+ -- without a suitable permissive policy remain denied until a separate reviewed
+ -- grant is qualified. Remove the broader policy from earlier draft candidates.
  execute 'drop policy if exists auris_private_storage_company_access on storage.objects';
- execute $policy$create policy auris_private_storage_company_access on storage.objects for all to authenticated
- using (public.private_storage_object_allowed(bucket_id,name))
- with check (public.private_storage_object_allowed(bucket_id,name))$policy$;
 end $prepare$;
 
 -- Deliberate owner-only activation, never invoked by migrations or the app.

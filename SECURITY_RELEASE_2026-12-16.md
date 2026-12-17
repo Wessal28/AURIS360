@@ -4,7 +4,7 @@ Prepared against released commit `42696db` on 16 December 2026. Production is
 unchanged by this checkout. The change is deliberately split into compatible
 application deployment, additive preparation and separately reviewed activation.
 
-## Local validation completed 17 December 2026
+## Initial local validation completed 17 December 2026
 
 - Full application regression suite: **3,408 passed, zero failed or skipped**.
 - Automated release-readiness suite: **2,397 passed, zero failed or skipped**;
@@ -15,6 +15,15 @@ application deployment, additive preparation and separately reviewed activation.
 - Deployment bundle: **340 allowlisted files**; offline manifest **338 routes**.
 - Existing platform budgets and `git diff --check` passed. Initial JavaScript
   is **5,237,541 bytes**, within the unchanged 5 MiB limit.
+
+These initial receipts describe application commit `16f2679`. The later staging
+review corrected Storage policy widening, closed browser profile creation and
+signup-metadata membership paths, and retained company onboarding through the
+protected server API. Focused correction suites passed (42 onboarding/account
+checks, 26 migration/Storage checks and 16 profile/provisioning checks). The
+current inventory is 104 migrations; expected public counts remain 289 tables,
+1,220 policies and 283 routines. Current initial JavaScript is 5,237,799 bytes.
+The full corrected-candidate regression and hosted CI gates must pass separately.
 
 Receipts are retained locally under ignored
 `release-evidence/security-hardening-20261216/`. The candidate is published on
@@ -41,9 +50,18 @@ denials. The rendered staging sign-in page was also inspected in Chrome.
 
 The retained staging artifact has SHA256
 `e5748885918d43e7f418a875f79db1707d639999b9c0038cff122ebe1a8fb2d6`, matching
-GitHub's artifact digest. No test-account sign-in, fixture writes, uploads or
-security activation occurred. Manual staging sign-in is still required before
-authenticated session and authorized file acceptance can continue.
+GitHub's artifact digest. That automated job performed no sign-in, fixture
+writes, uploads or security activation. The owner subsequently signed in to
+staging build `06f8ca4`; a fresh reload restored the account, existing document
+and chemical registers loaded, and a retained SDS PDF rendered through its
+authorized signed URL. This representative check does not qualify all consumers.
+
+After these checks, fingerprints match for 262 public tables and Storage object
+metadata. Profile, login/audit and platform-managed Auth/Storage metadata changed
+between snapshots; the strict differences and limits are retained locally.
+No edit/save workflow or fixture writer was used. A physical staging backup dated
+17 December 2026 04:18:32 UTC is visible in Supabase; it excludes stored file bytes
+and no restore was attempted.
 
 ## Read-only staging inspection, 17 December 2026
 
@@ -69,6 +87,15 @@ while the shipped script retains its postgres-only hosted guard. This script
 has not been applied to staging. One active privileged profile has no enrolled
 MFA factor. Only the public documents bucket
 exists; the layouts bucket required by private cutover is absent.
+
+Read-only signup inspection confirms the released handler body but no bound
+non-internal Auth-user trigger in staging; public signup is enabled. New profile
+membership must go through the authorized server provisioning flow. Preparation
+400 rejects browser profile INSERT as well as security edits/deletion, and 500
+removes role/company assignment from signup metadata without changing existing
+users, handler ownership/ACLs or Auth trigger bindings. Legitimate company
+onboarding now uses the same protected provisioning API and retains the caller's
+session and the new administrator's job title.
 
 Vercel Standard Preview protection and branch tracking are enabled. Preview has
 separate Supabase variables, but their saved values are write-only in the UI.
@@ -117,7 +144,7 @@ consumer behavior.
    A protected Vercel Preview also requires approved server-to-server access;
    the forwarded Supabase bearer alone cannot pass Vercel deployment protection.
    Keep protection enabled and leave this gate pending until that path is proven.
-4. Apply the three new preparation migrations in timestamp order, and rerun the
+4. Apply the four new preparation migrations in timestamp order, and rerun the
    exposure audits. They must retain all business data and object paths. Record
    intentional new security tables separately; never overwrite strict baseline
    evidence to hide differences.

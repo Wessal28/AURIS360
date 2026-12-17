@@ -184,12 +184,14 @@ module.exports=async function(req,res){
    companyId=company(input.company_id);personId=choice(input.person_id);
    const fullName=String(input.full_name||'').trim(),email=String(input.email||'').trim().toLowerCase();
    if(!fullName||fullName.length>200)failure(400,'Enter the user’s full name');
+   if(input.job_title!=null&&typeof input.job_title!=='string')failure(400,'Enter a valid job title');
+   const jobTitle=String(input.job_title||'').trim();if(jobTitle.length>200)failure(400,'Job title must be 200 characters or fewer');
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||action==='invite_user'&&!realEmail(email))failure(400,'Enter a valid login email');
    if(!roles.has(input.role||'employee'))failure(400,'Choose a supported user role');
    const number=phone(input.phone);if(number&&!/^\+[1-9]\d{7,14}$/.test(number))failure(400,'Enter the phone with its country code');
    channel=action==='invite_user'?'email':'direct';password=action==='create_user'?String(input.password||''):null;
    if(channel==='direct'&&(password.length<8||password.length>128))failure(400,'Password must be between 8 and 128 characters');
-   profile={full_name:fullName,email,real_email:realEmail(email)?email:null,phone:number||null,role:input.role||'employee',synthetic_email:email.endsWith('.local'),status:'active',invited_by:actor.id,must_change_password:channel==='direct'};
+   profile={full_name:fullName,email,real_email:realEmail(email)?email:null,phone:number||null,role:input.role||'employee',job_title:jobTitle||null,synthetic_email:email.endsWith('.local'),status:'active',invited_by:actor.id,must_change_password:channel==='direct'};
   }
   const preview=await link(companyId,null,profile,personId,true,allowNew);
   if(preview.user_id){

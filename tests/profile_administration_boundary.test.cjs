@@ -18,7 +18,7 @@ test('profile administration boundary closes legacy permissive RLS and definer b
   }
   const profile=id=>scalar("select to_jsonb(p) as value from public.profiles p where id='"+id+"'");
   async function baseline(){await db.exec('reset role');return scalar("select jsonb_build_object('profiles',(select jsonb_agg(to_jsonb(p) order by id) from public.profiles p),'business',(select jsonb_agg(to_jsonb(p) order by id) from public.business_records p)) as value");}
-  async function denied(sql,pattern=/protected|cannot|server administration|authorised administrator|active account/){await assert.rejects(db.exec(sql),pattern);}
+  async function denied(sql,pattern=/protected|cannot|server administration|authorised administrator|active account|Authenticated account/){await assert.rejects(db.exec(sql),pattern);}
   async function rollbackWork(work){await db.exec('begin');try{await work();}finally{await db.exec('rollback;reset role');}}
   try{
     await db.exec(load('scripts/migration-replay-bootstrap.sql'));
@@ -41,10 +41,29 @@ grant select,insert,update,delete on public.profiles to authenticated;
 create table public.business_records(id integer primary key,note text);insert into public.business_records values(1,'Fictional preserved business record');
 create function public.fixture_update_peer(p_id uuid,p_role text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$begin update public.profiles set role=p_role where id=p_id;end$$;`);
     const before=await baseline();
-    await t.test('installation is additive, replayable and preserves all fixture records and existing RLS',async()=>{
+    await t.test('the exact reviewed old binding upgrades atomically from update/delete to insert/update/delete and reruns safely',async()=>{
+      await db.exec(load('tests/fixtures/profile_administration_boundary_legacy.sql'));
+      await db.exec('create trigger profile_00_administration_boundary before update or delete on public.profiles for each row execute function public.guard_profile_administration_boundary()');
       await db.exec(migration);await db.exec(migration);assert.deepEqual(await baseline(),before);
+      assert.equal(await scalar("select tgtype::integer as value from pg_trigger where tgrelid='public.profiles'::regclass and tgname='profile_00_administration_boundary'"),31);
       assert.equal(await scalar("select count(*)::integer as value from pg_policy where polname in ('profile_select','profile_update','fixture_delete')"),3);
       assert.equal(await scalar("select has_function_privilege('authenticated','public.guard_profile_administration_boundary()','execute') as value"),false);
+    });
+    await t.test('unknown existing trigger bindings are refused without changing records',async()=>{
+      await db.exec('alter table public.profiles disable trigger profile_00_administration_boundary');
+      try{await assert.rejects(db.exec(migration),/unreviewed binding/);}finally{await db.exec('rollback;alter table public.profiles enable trigger profile_00_administration_boundary');}
+      assert.deepEqual(await baseline(),before);
+    });
+    await t.test('browser profile inserts are denied even when uid is absent or login metadata claims a privileged account',async()=>{
+      await db.exec('create policy fixture_insert on public.profiles for insert to authenticated,anon with check(true);grant usage on schema public,auth to anon;grant select,insert,update,delete on public.profiles to anon;');
+      for(const [role,id] of [['authenticated',ids.admin],['authenticated',null],['anon',null]]){
+        await actor(id,role);if(role==='anon')await db.exec('set role anon');
+        await denied("insert into public.profiles(id,company_id,role,status) values('30000000-0000-4000-8000-000000000002','"+ids.company+"','sephs_admin','active')");
+        await denied("select public.fixture_update_peer('"+ids.peer+"','sephs_admin')");await db.exec('reset role');
+      }
+      await actor(null,'');await db.exec('set role authenticated');
+      await denied("insert into public.profiles(id,company_id,role,status) values('30000000-0000-4000-8000-000000000002','"+ids.company+"','employee','active')");await db.exec('reset role');
+      assert.deepEqual(await baseline(),before);
     });
     await t.test('legacy same-company admin RLS cannot promote a peer or change peer security fields',async()=>{
       await actor();

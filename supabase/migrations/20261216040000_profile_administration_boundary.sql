@@ -4,15 +4,23 @@
 begin;
 
 do $preflight$
-declare binding record;
+declare binding record; existing_function record;
 begin
   if to_regclass('public.profiles') is null or to_regprocedure('public.user_access_allowed(text,text)') is null then
     raise exception 'Existing profile and user access controls are required';
   end if;
+  select p.* into existing_function from pg_proc p where p.oid=to_regprocedure('public.guard_profile_administration_boundary()');
+  if found and (not existing_function.prosecdef or existing_function.prorettype<>'pg_catalog.trigger'::regtype
+    or existing_function.proconfig is distinct from array['search_path=pg_catalog, public, auth']::text[]
+    or encode(sha256(convert_to(regexp_replace(existing_function.prosrc,E'\r\n?',E'\n','g'),'UTF8')),'hex') not in (
+      'e45d9c609631bfb578a65ead8d52e8b0974aa64ba94c39f4f35ce76a0a97805e',
+      '15cd0ac1c8c74f4f292605cc7202acf82c0c923b6e041c883b36725778998ec6')) then
+    raise exception 'Existing profile administration function has an unreviewed definition';
+  end if;
   select p.tgfoid,p.tgtype,p.tgenabled,p.tgnargs,p.tgqual into binding from pg_trigger p
     where p.tgrelid='public.profiles'::regclass and p.tgname='profile_00_administration_boundary' and not p.tgisinternal;
   if found and (binding.tgfoid is distinct from to_regprocedure('public.guard_profile_administration_boundary()')
-    or binding.tgtype<>27 or binding.tgenabled<>'O' or binding.tgnargs<>0 or binding.tgqual is not null) then
+    or binding.tgtype not in (27,31) or binding.tgenabled<>'O' or binding.tgnargs<>0 or binding.tgqual is not null) then
     raise exception 'Existing profile administration trigger has an unreviewed binding';
   end if;
 end;
@@ -21,14 +29,22 @@ $preflight$;
 create or replace function public.guard_profile_administration_boundary()
 returns trigger language plpgsql security definer set search_path=pg_catalog,public,auth as $function$
 declare actor public.profiles; actor_id uuid:=auth.uid(); changed_field text;
+  jwt_role text:=nullif(auth.role(),''); sql_role text:=coalesce(nullif(current_setting('role',true),''),'none'); browser_request boolean;
 begin
-  -- Auth service callbacks and reviewed internal provision/link operations do
-  -- not carry a user subject. The server API explicitly authenticates its actor
-  -- before using the service role. Neither route is exposed to browser callers.
-  if auth.role()='service_role' or actor_id is null then
+  -- A missing JWT subject is not an internal identity. PostgREST still runs
+  -- anonymous/authenticated calls under an API role, including definer RPCs.
+  browser_request:=coalesce(jwt_role in ('anon','authenticated'),false) or sql_role in ('anon','authenticated');
+  if not browser_request and (
+    jwt_role='service_role' or sql_role='service_role' or
+    (actor_id is null and jwt_role is null and sql_role in ('none','postgres','supabase_admin','supabase_auth_admin')
+      and session_user in ('postgres','supabase_admin','supabase_auth_admin'))
+  ) then
     if tg_op='DELETE' then return old; else return new; end if;
   end if;
-  if auth.role() is distinct from 'authenticated' then
+  if tg_op='INSERT' then
+    raise exception 'Profiles must be provisioned by the authorised server administration flow' using errcode='42501';
+  end if;
+  if jwt_role is distinct from 'authenticated' and sql_role<>'authenticated' then
     raise exception 'Authenticated account administration required' using errcode='42501';
   end if;
   select * into actor from public.profiles p where p.id=actor_id;
@@ -71,9 +87,16 @@ $function$;
 revoke all on function public.guard_profile_administration_boundary() from public,anon,authenticated;
 
 do $installation$
+declare binding record;
 begin
-  if not exists(select 1 from pg_trigger where tgrelid='public.profiles'::regclass and tgname='profile_00_administration_boundary' and not tgisinternal) then
-    create trigger profile_00_administration_boundary before update or delete on public.profiles
+  select t.* into binding from pg_trigger t where t.tgrelid='public.profiles'::regclass and t.tgname='profile_00_administration_boundary' and not t.tgisinternal;
+  if found and binding.tgtype=27 then
+    -- Only the exact reviewed old binding reaches this atomic event upgrade.
+    drop trigger profile_00_administration_boundary on public.profiles;
+    create trigger profile_00_administration_boundary before insert or update or delete on public.profiles
+      for each row execute function public.guard_profile_administration_boundary();
+  elsif not found then
+    create trigger profile_00_administration_boundary before insert or update or delete on public.profiles
       for each row execute function public.guard_profile_administration_boundary();
   end if;
 end;

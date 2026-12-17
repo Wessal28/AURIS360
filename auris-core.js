@@ -39644,6 +39644,8 @@ function obBuildSummary() {
 
 // -- CREATE - the main function ------------------------------------
 async function obCreate() {
+  if(prof?.role!=='sephs_admin'||prof?.status!=='active'||!isSA()){toast('Only active SEPHS admins can onboard new clients',false);return;}
+  var onboardingActor=prof.id;
   var nextBtn = document.getElementById('ob-next-btn');
   if (nextBtn) { nextBtn.disabled = true; nextBtn.innerHTML = '<i class="ti ti-loader-2"></i>Creating...'; }
 
@@ -39704,7 +39706,7 @@ async function obCreate() {
     }
     toast(siteInputs.length + ' site(s) created ?');
 
-    // -- Step 3: Create admin user via Supabase Auth -------------
+    // -- Step 3: Provision admin through the protected account API.
     var adminEmail = adminEmailPre;
     var adminPw    = document.getElementById('ob-admin-pw')?.value;
     var adminName  = g('ob-admin-name');
@@ -39712,37 +39714,15 @@ async function obCreate() {
     var adminTitle = g('ob-admin-title');
 
     toast('Creating admin account...');
-    var signupRes = await authQ('/signup', {
-      email:    adminEmail,
-      password: adminPw,
-      data:     { full_name: adminName, role: adminRole, company_id: _obCompanyId }
+    if(prof?.id!==onboardingActor||prof?.role!=='sephs_admin'||prof?.status!=='active'||!isSA())throw new Error('Administrator account changed. Reopen company onboarding.');
+    var adminResult = await adminFnCall('create_user', {
+      email:adminEmail,password:adminPw,full_name:adminName,
+      role:adminRole,company_id:_obCompanyId,job_title:adminTitle
     });
-
-    if (!signupRes || (!signupRes.user && !signupRes.id)) {
-      throw new Error('Failed to create admin account: ' + JSON.stringify(signupRes).substring(0,100));
-    }
-
-    var adminId = signupRes.user?.id || signupRes.id;
-
-    // Create profile for admin
-    try {
-      await api('/profiles', { m: 'POST', p: 'return=minimal', b: {
-        id:          adminId,
-        email:       adminEmail,
-        full_name:   adminName,
-        role:        adminRole,
-        job_title:   adminTitle,
-        company_id:  _obCompanyId
-      }});
-    } catch (profileErr) {
-      // Profile may already exist from trigger - try update
-      await api('/profiles?id=eq.' + adminId, { m: 'PATCH', p: 'return=minimal', b: {
-        full_name:  adminName,
-        role:       adminRole,
-        job_title:  adminTitle,
-        company_id: _obCompanyId
-      }});
-    }
+    var accountIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if(!adminResult?.ok||!accountIdPattern.test(adminResult.user_id||'')||!accountIdPattern.test(adminResult.person_id||''))throw new Error('The admin account could not be verified. Review Users & Roles before retrying.');
+    var savedAdmin=await api('/profiles?id=eq.'+encodeURIComponent(adminResult.user_id)+'&company_id=eq.'+encodeURIComponent(_obCompanyId)+'&select=id,company_id,role&limit=1');
+    if(!Array.isArray(savedAdmin)||savedAdmin.length!==1||savedAdmin[0].id!==adminResult.user_id||savedAdmin[0].company_id!==_obCompanyId||savedAdmin[0].role!==adminRole)throw new Error('The admin company or role could not be verified. Review Users & Roles before retrying.');
     toast('Admin account created ?');
 
     // -- Step 4: Create notification settings --------------------

@@ -125,3 +125,32 @@ test('unavailable MFA policy fails closed before account mutation',async()=>{
  try{const missing=fixture({mfaStatus:404});assert.equal((await invoke(missing,mutation('deactivate_user'))).code,503);assert.equal(missing.writes().length,0);}
  finally{if(previous===undefined)delete process.env.AURIS_REQUIRE_ADMIN_MFA;else process.env.AURIS_REQUIRE_ADMIN_MFA=previous;}
 });
+
+test('trusted creation preserves a bounded job title without an Auth-trigger profile',async()=>{
+ const f=fixture(),baseFetch=f.fetch,newUser='33333333-3333-4333-8333-333333333333',personId='44444444-4444-4444-8444-444444444444';let committed;
+ f.fetch=async(url,init={})=>{
+  const parsed=new URL(url),body=init.body?JSON.parse(init.body):null;
+  if(parsed.pathname==='/rest/v1/rpc/admin_link_user_person'){
+   f.calls.push({path:parsed.pathname,method:init.method,body,headers:init.headers});
+   if(!body.p_preview){committed=body.p_profile;assert.equal(body.p_user_id,newUser);assert.equal(body.p_profile._new_account,true);}
+   return new Response(JSON.stringify({ok:true,user_id:body.p_preview?null:newUser,person_id:personId}),{status:200});
+  }
+  if(parsed.pathname==='/auth/v1/admin/users'&&init.method==='POST'){
+   assert.equal(committed,undefined,'Auth creation must precede the service-only profile commit');
+   f.calls.push({path:parsed.pathname,method:init.method,body,headers:init.headers});return new Response(JSON.stringify({id:newUser}),{status:200});
+  }
+  if(parsed.pathname==='/rest/v1/profiles'&&parsed.searchParams.get('id')==='eq.'+newUser)return new Response(JSON.stringify(committed?[{id:newUser,company_id:companyId,person_id:personId,...committed}]:[]),{status:200});
+  if(parsed.pathname==='/rest/v1/people')return new Response(JSON.stringify([{id:personId,company_id:companyId}]),{status:200});
+  return baseFetch(url,init);
+ };
+ const r=await invoke(f,{action:'create_user',company_id:companyId,email:'new-admin@example.test',full_name:'Fictional New Administrator',role:'admin',password:'SyntheticTemporary1!',job_title:'  HSE Director  '});
+ assert.equal(r.code,200);assert.equal(r.body.user_id,newUser);assert.equal(committed.job_title,'HSE Director');assert.equal(committed.company_id,undefined);assert.equal(committed.role,'admin');
+ assert.ok(!JSON.stringify(r.body).includes('SyntheticTemporary1!'));
+});
+
+test('invalid job titles are denied before Auth creation or the linking RPC',async()=>{
+ for(const jobTitle of ['x'.repeat(201),{role:'admin'},['Director']]){
+  const f=fixture(),r=await invoke(f,{action:'create_user',company_id:companyId,email:'new-admin@example.test',full_name:'Fictional New Administrator',role:'admin',password:'SyntheticTemporary1!',job_title:jobTitle});
+  assert.equal(r.code,400);assert.equal(f.writes().length,0);assert.match(r.body.error,/job title/i);
+ }
+});

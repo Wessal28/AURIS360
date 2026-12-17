@@ -510,12 +510,17 @@
     {
       "order": 102,
       "file": "20261216030000_private_document_layout_storage.sql",
-      "sha256": "5d6d30d789efc444701881017aeeba6f6be67f9e5f75ab7f5e51e7255ef15a26"
+      "sha256": "ba606754734d173e443130181c9fc242da5f08d94f8478d2a591398b628e005c"
     },
     {
       "order": 103,
       "file": "20261216040000_profile_administration_boundary.sql",
-      "sha256": "c325fc6f02f1fc5599000a4073426098b18121454038907b9651b1c28d95030d"
+      "sha256": "ae1a6da9a4ca42d96a19e96f6a4ade9441dac7bf278ab5342cf127eda1102698"
+    },
+    {
+      "order": 104,
+      "file": "20261216050000_trusted_account_provisioning.sql",
+      "sha256": "460b714d8688327ed9092d197071e29f000700530be01ab0473c6b389ceba3dd"
     }
   ]
 }
