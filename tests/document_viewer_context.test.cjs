@@ -3,7 +3,7 @@ const source=fs.readFileSync('auris-core.js','utf8');
 function harness(){
  const nodes=Object.fromEntries(['dc-viewer-title','dc-viewer-meta','dc-viewer-body','dc-viewer-modal'].map(id=>[id,{style:{},innerHTML:'',textContent:''}])),timers=[],requests=[],fetches=[];
  const c={document:{getElementById:id=>nodes[id]},dcInlinePdfBlob:()=>null,dcMimeFromName:()=> 'text/plain',aurisSafeMediaUrl:url=>url,dcLooksLikeVideo:()=>false,dcSetViewerActionsForVideo(){},dcViewerGeneration:0,dcStopPdfPreview(){c.dcViewerGeneration++;},dcFormatSize:()=>'',escH:s=>s,toast(){},ccid:()=> 'A',dashLoadScope:()=> 'A|reviewer',actionErrorMessage:()=> 'Load failed',setTimeout:fn=>timers.push(fn),fetch:url=>new Promise((resolve,reject)=>fetches.push({url,resolve,reject})),api:path=>new Promise(resolve=>requests.push({path,resolve}))};
- vm.createContext(c);vm.runInContext(source.slice(source.indexOf('function dcOpenViewer(doc)'),source.indexOf('// Supabase Storage setup helper')),c);
+ c.window=c;vm.createContext(c);vm.runInContext(source.slice(source.indexOf('function dcOpenViewer(doc)'),source.indexOf('// Supabase Storage setup helper')),c);
  return {c,nodes,timers,requests,fetches,open(id){c.dcOpenViewer({id,title:id,file_url:'https://example.test/'+id+'.txt',file_mime:'text/plain'});}};
 }
 test('opening an attachment invalidates an older pending saved-document lookup',async()=>{

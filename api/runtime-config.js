@@ -38,6 +38,7 @@ module.exports = function handler(req, res) {
   if (environment === 'preview' && projectRef === productionProjectRef) errors.push('Preview access to the production data project is blocked.');
   if (environment === 'preview' && !supabaseAnonKey) errors.push('The staging public key is not configured.');
   if (environment === 'production' && projectRef && projectRef !== productionProjectRef) errors.push('Production is connected to an unapproved data project.');
+  if (environment === 'production' && !supabaseAnonKey) errors.push('The secure session public key is not configured.');
 
   const config = {
     environment,

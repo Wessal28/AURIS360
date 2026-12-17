@@ -1,7 +1,9 @@
 -- Disposable replay fixtures only. No production notifications or records are created.
 begin;
 create or replace function auth.role() returns text language sql stable as $$
- select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),'authenticated')
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
 $$;
 select set_config('request.jwt.claim.role','service_role',true);
 insert into auth.users(id) values ('e1800000-0000-4000-8000-000000000001'),('e1800000-0000-4000-8000-000000000002');

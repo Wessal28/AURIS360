@@ -46,7 +46,11 @@ async function main(){
   // Supabase-compatible claims are deliberately confined to the owned clone.
   // Neither the original bootstrap helper nor any live Auth schema is altered.
   local(`create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-   create or replace function auth.role() returns text language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),'authenticated')$$;
+create or replace function auth.role() returns text language sql stable as $$
+ select coalesce(nullif(current_setting('request.jwt.claim.role',true),''),
+   case when current_setting('role',true) in ('anon','authenticated','service_role') then current_setting('role',true)
+     when nullif(current_setting('request.jwt.claim.sub',true),'') is not null then 'authenticated' end)
+$$;
    grant usage on schema public,auth to authenticated;
    grant select on public.profiles,public.legal_requirements,public.relationship_module_registry to authenticated;
    grant select,insert,update on public.compliance_gaps,public.action_tracker,public.record_relationships to authenticated;

@@ -26,6 +26,9 @@ function session(overrides = {}) {
 }
 
 function harness(stored = session({user_id: userId})) {
+  // The workspace tests isolate the session-transport boundary. Cookie
+  // establishment, legacy migration and token races have their own behavior tests.
+  let secureStored = stored;
   const nodes = new Map(), storage = new Map(), paints = [], calls = [], timers = [], requests = [];
   let profileRead = async () => [profile], authUserRead = async () => user, reloads = 0;
   function element(id) {
@@ -59,6 +62,8 @@ function harness(stored = session({user_id: userId})) {
     document: {getElementById: node, createElement: element, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: element('body')},
     addEventListener() {},
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)), removeItem: key => storage.delete(key)},
+    AurisSecureSession: {get:()=>secureStored,save:value=>{secureStored=value;return value;},clear:()=>{secureStored=null;},restore:async()=>secureStored},
+    AurisAccountSecurity: {ensure:async value=>value},
     setTimeout(fn, delay) { const timer = {fn, delay, cleared: false}; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
     fetch: async (url, options = {}) => {
@@ -98,7 +103,7 @@ function harness(stored = session({user_id: userId})) {
   return {
     c, node, paints, calls, requests, timers,
     readProfile(fn) { profileRead = fn; }, readAuthUser(fn) { authUserRead = fn; },
-    stored: () => JSON.parse(storage.get('auris360_session') || 'null'), reloads: () => reloads,
+    stored: () => secureStored, reloads: () => reloads,
   };
 }
 function profileReads(h) { return h.calls.filter(call => call?.route === '/profiles' && call.method === 'GET'); }
@@ -287,4 +292,80 @@ test('an expired session without a refresh token returns to usable sign-in contr
   assert.equal(h.stored(), null);
   assert.equal(h.node('auth-retry-workspace').classList.contains('auris-display-block'), false);
   assert.equal(profileReads(h).length, 0);
+});
+function callbackHarness(){
+  const h=harness(null),requests=[],replaced=[],original=h.c.fetch;
+  h.readProfile(async()=>[{...profile,must_change_password:false}]);
+  h.c.history.replaceState=(_state,_title,path)=>replaced.push(path);
+  h.c.fetch=async(url,options={})=>{
+    const parsed=new URL(url);
+    if(parsed.pathname==='/auth/v1/verify'||parsed.pathname==='/auth/v1/token'){
+      requests.push({path:parsed.pathname,body:JSON.parse(options.body),query:parsed.search});
+      return {ok:true,status:200,json:async()=>session()};
+    }
+    return original(url,options);
+  };
+  return {...h,callbackRequests:requests,replaced};
+}
+test('token-hash invitations complete verified password setup, signup opens normally and recovery stays on password entry',async()=>{
+  for(const type of ['invite','signup','recovery']){
+    const h=callbackHarness();h.c.location.search='?token_hash=fixture-hash&type='+type;
+    await h.c.authInitSession();assert.deepEqual(h.callbackRequests[0].body,{token_hash:'fixture-hash',type});assert.deepEqual(h.replaced,['/']);
+    if(type==='recovery'){
+      assert.equal(h.node('panel-update-pw').classList.contains('auris-display-block'),true);assert.equal(profileReads(h).length,0);assert.deepEqual(h.paints,[]);
+    }else{
+      assert.deepEqual(h.paints,['workspace']);assert.equal(h.c.prof.id,userId);assert.equal(h.c.prof.must_change_password,type==='invite');
+    }
+  }
+});
+test('PKCE rejects missing or invalid local verifiers before sending a provider exchange',async()=>{
+  for(const verifier of [null,'short',JSON.stringify({code_verifier:'v'.repeat(64)})]){
+    const h=callbackHarness();h.c.location.search='?code=fixture-code&type=recovery';
+    if(verifier)h.c.localStorage.setItem('sb-auth-auth-token-code-verifier',verifier);
+    await h.c.authInitSession();assert.equal(h.callbackRequests.length,0);assert.equal(profileReads(h).length,0);assert.match(h.node('login-err').textContent,/browser|new link/i);assert.deepEqual(h.paints,[]);
+  }
+});
+test('standard auth-js PKCE verifier migrates once and preserves recovery versus invitation behavior',async()=>{
+  for(const type of ['recovery','invite']){
+    const h=callbackHarness(),verifier='v'.repeat(64),storageKey='sb-auth-auth-token-code-verifier';
+    h.c.location.search='?code=fixture-code'+(type==='invite'?'&type=invite':'');h.c.localStorage.setItem(storageKey,JSON.stringify(verifier+(type==='recovery'?'/PASSWORD_RECOVERY':'')));
+    await h.c.authInitSession();assert.deepEqual(h.callbackRequests[0].body,{auth_code:'fixture-code',code_verifier:verifier});assert.equal(h.c.localStorage.getItem(storageKey),null);
+    if(type==='recovery'){assert.equal(h.node('panel-update-pw').classList.contains('auris-display-block'),true);assert.equal(profileReads(h).length,0);}
+    else{assert.deepEqual(h.paints,['workspace']);assert.equal(h.c.prof.must_change_password,true);}
+  }
+});
+test('callback cookie establishment failure returns to usable sign-in and never rejects startup unhandled',async()=>{
+  for(const variant of ['hash','token_hash','pkce']){
+    const h=callbackHarness();h.c.AurisSecureSession.save=async()=>{throw Error('Synthetic cookie outage');};
+    if(variant==='hash')h.c.location.hash='#type=invite&access_token=fixture-access&refresh_token=fixture-refresh';
+    else if(variant==='token_hash')h.c.location.search='?token_hash=fixture-hash&type=invite';
+    else{h.c.location.search='?code=fixture-code';h.c.localStorage.setItem('sb-auth-auth-token-code-verifier',JSON.stringify('v'.repeat(64)));}
+    await assert.doesNotReject(h.c.authInitSession());assert.deepEqual(h.paints,[]);assert.equal(profileReads(h).length,0);assert.match(h.node('login-err').textContent,/connection|new link/i);assert.equal(h.node('panel-signin').classList.contains('auris-display-block'),true);
+  }
+});
+test('failed fresh cookie setup remains recoverable and does not open the workspace',async()=>{
+  const h=harness(null),save=h.c.AurisSecureSession.save;h.c.AurisSecureSession.save=async()=>{throw Error('Synthetic cookie outage');};await h.c.doLogin();assert.equal(h.c.tok,null);assert.deepEqual(h.paints,[]);assert.match(h.node('login-err').textContent,/secured|connection/i);assert.equal(profileReads(h).length,0);
+  h.c.AurisSecureSession.save=save;await h.c.doLogin();assert.deepEqual(h.paints,['workspace']);
+});
+test('an MFA completion after logout cannot publish its old identity or profile',async()=>{
+  const h=harness(null);let finish,started;const ready=new Promise(resolve=>started=resolve);
+  h.c.AurisAccountSecurity={ensure:async()=>{started();return new Promise(resolve=>finish=resolve);}};
+  const login=h.c.authOnSignIn(session({user}));await ready;h.c.authClearSession();h.c.tok=null;finish(session({user}));await login;assert.equal(h.c.tok,null);assert.equal(h.c.prof,null);assert.equal(profileReads(h).length,0);assert.deepEqual(h.paints,[]);
+});
+test('MFA handoff schedules the verified session expiry on fresh and restored sign-in',async()=>{
+  for(const entry of ['fresh','restore']){
+    const h=harness(entry==='fresh'?null:session({user_id:userId})),strong=session({user_id:userId,access_token:'verified-mfa-token',expires_at:Date.now()/1000+7200});
+    h.c.AurisAccountSecurity={ensure:async()=>strong};if(entry==='fresh')await h.c.authOnSignIn(session({user}));else await h.c.authInitSession();assert.equal(h.c.tok,'verified-mfa-token');assert.equal(h.c._authSession.access_token,'verified-mfa-token');assert.ok(h.c._authRefreshTimer.delay>6000000);assert.deepEqual(h.paints,['workspace']);
+  }
+});
+test('missing or invalid initial MFA loader cannot open a fresh or stored workspace',async()=>{
+  for(const entry of ['fresh','stored'])for(const boundary of [undefined,{}, {ensure:'not a function'}]){
+    const h=harness(entry==='fresh'?null:session({user_id:userId}));
+    if(boundary===undefined)delete h.c.AurisAccountSecurity;else h.c.AurisAccountSecurity=boundary;
+    if(entry==='fresh')await h.c.doLogin();else await h.c.authInitSession();
+    assertRecovery(h);assert.equal(profileReads(h).length,0);assert.match(h.node('login-err').textContent,/Account verification.*Reload/i);assert.equal(h.calls.includes('dashboard'),false);
+  }
+});
+test('a missing MFA loader with no existing session leaves normal sign-in controls usable',async()=>{
+  const h=harness(null);delete h.c.AurisAccountSecurity;await h.c.authInitSession();assert.equal(h.node('login-screen').classList.contains('auris-display-flex'),true);assert.equal(h.node('login-panels').inert,false);assert.equal(h.node('login-err').textContent,'');assert.equal(profileReads(h).length,0);assert.deepEqual(h.paints,[]);
 });

@@ -33,6 +33,8 @@ test('structured AI responses receive a larger bounded budget and fail closed wh
   let incomplete = false;
   global.fetch = async function(url, options) {
     if (String(url).includes('/auth/v1/user')) return { ok: true, json: async () => ({ id: 'user-1', user_metadata: { role: 'sephs_admin' } }) };
+    if (String(url).includes('/rpc/auris_mfa_status')) return {ok:true,json:async()=>({required:false})};
+    if (String(url).includes('/rest/v1/profiles')) return {ok:true,json:async()=>[{id:'user-1',role:'sephs_admin',status:'active'}]};
     providerBody = JSON.parse(options.body);
     return {
       ok: true,
@@ -42,7 +44,8 @@ test('structured AI responses receive a larger bounded budget and fail closed wh
         : { output_text: '{"objectives":[]}' }
     };
   };
-  const request = { method: 'POST', headers: { authorization: 'Bearer user-token' }, body: { max_tokens: 12000, messages: [{ role: 'user', content: 'extract' }], response_schema: { name: 'kpi_document_import', schema: { type: 'object', properties: { objectives: { type: 'array', items: { type: 'object' } } }, required: ['objectives'], additionalProperties: false } } } };
+  const fixtureToken='header.'+Buffer.from(JSON.stringify({sub:'user-1',aal:'aal1'})).toString('base64url')+'.signature';
+  const request = { method: 'POST', headers: { authorization: 'Bearer '+fixtureToken }, body: { max_tokens: 12000, messages: [{ role: 'user', content: 'extract' }], response_schema: { name: 'kpi_document_import', schema: { type: 'object', properties: { objectives: { type: 'array', items: { type: 'object' } } }, required: ['objectives'], additionalProperties: false } } } };
   try {
     const completeResponse = response();
     await handler(request, completeResponse);

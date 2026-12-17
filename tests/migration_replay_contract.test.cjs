@@ -9,8 +9,10 @@ const root = path.resolve(__dirname, '..');
 const replay = path.join(root, 'scripts', 'replay-migrations.cjs');
 const expectations = JSON.parse(fs.readFileSync(path.join(root, 'supabase', 'migrations', 'replay-expectations.json'), 'utf8'));
 
-test('reviewed migration inventory includes current controls and the two Legal gap identity routines', () => {
-  assert.deepEqual(expectations, { format_version: 1, tables: 287, policies: 1220, routines: 277 });
+test('reviewed migration inventory includes preserved Legal controls and additive security preparation', () => {
+  assert.deepEqual(expectations, { format_version: 1, tables: 289, policies: 1220, routines: 283 });
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,'supabase/migrations/manifest.json'),'utf8'));
+  assert.deepEqual(manifest.migrations.slice(-4).map(item=>item.file),['20261216020000_account_security_mfa.sql','20261216030000_private_document_layout_storage.sql','20261216040000_profile_administration_boundary.sql','20261216050000_trusted_account_provisioning.sql']);
 });
 
 function run(databaseUrl) {
@@ -60,6 +62,8 @@ test('migration replay runs the exact risk command fixture after inventory and r
   const compatibility=generated.slice(insertAt,insertAt+compatibilityLength);
   assert.match(compatibility,/alter table auth\.users/i);
   assert.match(compatibility,/request\.jwt\.claim\.sub/);
+  assert.match(compatibility,/current_setting\('role',true\) in \('anon','authenticated','service_role'\)/);
+  assert.doesNotMatch(compatibility,/coalesce\(nullif\(current_setting\('request\.jwt\.claim\.role',true\),''\),'authenticated'\)/);
   assert.match(compatibility,/grant usage on schema public,auth to authenticated/i);
   assert.doesNotMatch(compatibility,/alter\s+table\s+public\.|disable\s+trigger|drop\s+(policy|trigger)|commit\s*;/i);
   assert.match(generated,/rollback;\s*$/i);

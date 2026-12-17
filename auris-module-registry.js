@@ -95,7 +95,7 @@ extractionMap.tools.assets.push('equipment-inspection-picker.js');
 ['inspection','permit'].forEach(function(key){extractionMap[key].assets.push('review-operational-forms.js');});
 // KPI already loads its specialised print tools on demand. Its extraction
 // boundary adds service readiness without changing that independent loader.
-extractionMap.kpi={group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:[]};
+extractionMap.kpi={group:'governance',mode:'extracted',services:['auth','api','rbac','audit'],assets:['kpi-pdf-import.js']};
 
 var platformVersion='2.0.0';
 var lifecycleMigration='20260901040000_modular_foundation_13_application_lifecycle';

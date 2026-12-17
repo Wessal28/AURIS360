@@ -166,9 +166,9 @@ reset role;
 drop trigger zz_fixture_fleet_review_skip_service on public.equipment_maintenance_events;
 drop function public.fixture_fleet_review_skip_service();
 
-select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','',true);
 update public.profiles set permissions='{"access_v1":{"fleet":{"edit":false},"tools":{"create":false},"actions":{"create":false}}}' where id='f2610000-0000-4000-8000-000000000001';
-select set_config('request.jwt.claim.sub','f2610000-0000-4000-8000-000000000001',true);
+select set_config('request.jwt.claim.sub','f2610000-0000-4000-8000-000000000001',true),set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
 do $denial$
 declare rejected boolean:=false;code text;
@@ -186,9 +186,9 @@ end $denial$;
 reset role;
 
 -- Reporting an incident is independent of a reporter's Fleet creation/view rights.
-select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','',true);
 update public.profiles set role='employee',permissions='{"access_v1":{"fleet":{"view":false,"create":false,"edit":false},"tools":{"view":false,"create":false,"edit":false},"events":{"view":true,"create":true,"edit":true},"actions":{"view":true,"create":true}}}' where id='f2610000-0000-4000-8000-000000000001';
-select set_config('request.jwt.claim.sub','f2610000-0000-4000-8000-000000000001',true);
+select set_config('request.jwt.claim.sub','f2610000-0000-4000-8000-000000000001',true),set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
 do $frontline$
 declare event_id uuid;before_count bigint;

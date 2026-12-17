@@ -24,7 +24,9 @@ assert.notStrictEqual(verify('preview', productionUrl, 'sb_publishable_preview')
 assert.notStrictEqual(verify('preview', stagingUrl, '').status, 0, 'Preview must require its staging public key');
 assert.strictEqual(verify('preview', stagingUrl, 'sb_publishable_preview').status, 0, 'Preview should accept an isolated staging project');
 assert.notStrictEqual(verify('production', stagingUrl, 'sb_publishable_preview').status, 0, 'Production must reject the staging project');
-assert.strictEqual(verify('production', productionUrl, '').status, 0, 'Production should accept the approved project while the legacy public-key fallback remains');
+assert.notStrictEqual(verify('production', productionUrl, '').status, 0, 'Production must have its server-side public key for secure session restoration');
+assert.notStrictEqual(verify('production', productionUrl, 'sb_secret_do_not_publish').status, 0, 'Production must reject a secret key in the public-key field');
+assert.strictEqual(verify('production', productionUrl, 'sb_publishable_production').status, 0, 'Production accepts its approved project and a public key');
 
 const runtimeHandler = require('../api/runtime-config.js');
 

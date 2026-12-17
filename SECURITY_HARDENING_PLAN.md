@@ -1,5 +1,38 @@
 # AURIS360 security hardening plan
 
+## Prepared security release - 16 December 2026
+
+The `codex/security-hardening-261216` branch implements the following changes.
+This section describes prepared source and test evidence, not production activation.
+
+- Refresh credentials move from browser localStorage to a host-only Secure,
+  HttpOnly, SameSite cookie. Access credentials remain in memory for existing
+  caller-scoped Supabase requests. Existing sessions migrate after successful
+  verification; offline business drafts are not cleared or converted.
+- Authenticator enrollment, sign-in challenges and account-security controls
+  use Supabase TOTP. Mandatory privileged MFA is a separate, evidence-gated
+  activation after every active administrator enrolls and verifies recovery.
+  The database guard composes the existing module-access request hook and adds
+  restrictive RLS guards without replacing its authorization logic.
+- Every account administration action uses the versioned server API, including
+  the compatibility password-reset route. The versioned Edge Function forwarder
+  must replace the independently callable legacy `admin-users` function.
+- Documents and layouts use caller-authorized signed reads. Existing object
+  paths and persisted references are retained. The prepared Storage migration
+  does not flip public buckets; privacy cutover requires the full consumer matrix.
+- The enforced CSP now covers all resource classes. Existing inline styles and
+  HTTPS media/previews remain supported while scripts cannot use inline handlers
+  or eval. The narrower candidate policy remains report-only for further tuning.
+- Read-only table/sequence/content fingerprints and Storage-byte manifests,
+  plus a localhost-only restore rehearsal tool, provide preservation evidence.
+  Their successful unit tests do not prove a real backup has been restored.
+
+Release sequence, gates and limitations are in
+`SECURITY_RELEASE_2026-12-16.md`, `PRIVATE_STORAGE_CUTOVER.md` and
+`SECURITY_RECOVERY_VERIFICATION.md`. Do not roll back an application to a legacy
+public-URL or localStorage-only client after activating its new server controls
+without first reviewing the corresponding compatibility and security impact.
+
 ## Current position - 14 August 2026
 
 - `auris360.app` serves HTTPS with Vercel HSTS.

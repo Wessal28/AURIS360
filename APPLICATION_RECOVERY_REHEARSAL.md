@@ -12,3 +12,5 @@ Run this rehearsal in an approved staging tenant before enabling a new applicati
 8. Attach the generated release-readiness report and browser evidence to the change record before production promotion.
 
 Never rehearse destructive restore steps against production. Production promotion, rollback and backup restore remain explicit human-authorised operations.
+
+For the read-only security-change content baseline and the separately guarded local logical-restore runner, follow [Security change preservation and recovery evidence](SECURITY_RECOVERY_VERIFICATION.md). Its report identifies database-only checks, object-byte verification and the platform recovery controls that remain untested.

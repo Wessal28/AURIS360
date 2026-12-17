@@ -10,14 +10,14 @@ module.exports = async function handler(req, res) {
     const context = supabaseContext();
     const user = await authenticateUser(req, context);
     const profile = await loadProfile(context, user.id);
-    if (!profile || !ALLOWED_ROLES.has(profile.role)) return res.status(403).json({ error: 'Administrator access required' });
+    if (!profile || profile.status !== 'active' || !ALLOWED_ROLES.has(profile.role)) return res.status(403).json({ error: 'Administrator access required' });
     const requested = String(req.query && req.query.company_id || '').trim();
     const companyId = profile.role === 'sephs_admin' && requested ? requested : profile.company_id;
     if (!companyId) return res.status(400).json({ error: 'Company context is required' });
     const simulate = String(req.query && req.query.simulate || '').toLowerCase() === 'true';
     return res.status(200).json(await buildHealth(context, companyId, simulate));
   } catch (error) {
-    return res.status(error.statusCode || 500).json({ error: safeError(error) });
+    return res.status(error.statusCode || error.status || 500).json({ error: safeError(error) });
   }
 };
 
@@ -179,10 +179,12 @@ async function authenticateUser(req, context) {
   if (!authorization.startsWith('Bearer ')) throw httpError(401, 'Authentication required');
   const response = await fetch(context.baseUrl + '/auth/v1/user', { headers: { apikey: context.key, Authorization: authorization } });
   if (!response.ok) throw httpError(401, 'Invalid or expired session');
-  return response.json();
+  const user=await response.json();
+  await require('../server/mfa.cjs').requireMfa({base:context.baseUrl,key:context.key,token:authorization.slice(7),user});
+  return user;
 }
 async function loadProfile(context, userId) {
-  const rows = await readRows(context, '/profiles?select=id,company_id,role&id=eq.' + enc(userId) + '&limit=1');
+  const rows = await readRows(context, '/profiles?select=id,company_id,role,status&id=eq.' + enc(userId) + '&limit=1');
   return rows.rows[0] || null;
 }
 async function readRows(context, path, optional) {

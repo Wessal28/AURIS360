@@ -11,6 +11,7 @@ function fixture(options={}){
  const fetchImpl=async(input,init={})=>{
   const url=new URL(input),path=url.pathname,method=init.method||'GET',body=init.body?JSON.parse(init.body):null,query=url.searchParams;calls.push({path,method,body,query,headers:init.headers});assert.equal(url.origin,'https://fixture.supabase.co');
   if(path==='/auth/v1/user'&&method==='GET')return response({id:actorId});
+  if(path==='/rest/v1/rpc/auris_mfa_status')return response({required:false});
   if(path==='/rest/v1/profiles'&&method==='GET'){
    if(options.readbackError&&authCreated&&query.get('id')==='eq.'+userId)throw Error('Synthetic readback transport failure');
    const id=query.get('id')?.replace(/^eq\./,'');if(id)return response(profiles.has(id)?[structuredClone(profiles.get(id))]:[]);
@@ -42,7 +43,7 @@ async function invoke(f,body,request={}){
  const oldFetch=global.fetch,vars={SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_KEY:'synthetic-service-secret',SUPABASE_ANON_KEY:'synthetic-public-key'},previous={};global.fetch=f.fetchImpl;
  for(const key of Object.keys(vars)){previous[key]=process.env[key];process.env[key]=vars[key];}
  const res={status(code){this.code=code;return this;},json(body){this.body=body;return this;}};
- try{await handler({method:'POST',headers:{authorization:'Bearer synthetic-session'},body,...request},res);return res;}finally{global.fetch=oldFetch;for(const key of Object.keys(vars))if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
+ try{await handler({method:'POST',headers:{authorization:'Bearer fixture.'+Buffer.from(JSON.stringify({sub:actorId,aal:'aal2'})).toString('base64url')+'.verified'},body,...request},res);return res;}finally{global.fetch=oldFetch;for(const key of Object.keys(vars))if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
 }
 const creation=(extra={})=>({action:'invite_user',company_id:companyId,full_name:'Ada Example',email:'ada@example.test',role:'employee',...extra});
 
@@ -99,7 +100,7 @@ test('account-link listing requires both view permissions and an explicit author
   const f=fixture({actor}),r=await invoke(f,{action:'list_account_links',company_id:companyId});assert.equal(r.code,403);assert.equal(f.authWrites().length,0);assert.equal(f.rpcCalls().length,0);
  }
  const f=fixture(),r=await invoke(f,{action:'list_account_links',company_id:otherCompany});assert.equal(r.code,403);assert.ok(!f.calls.some(c=>c.path==='/rest/v1/people'));
- const good=fixture({target:{person_id:personId}}),listed=await invoke(good,{action:'list_account_links',company_id:companyId});assert.equal(listed.code,200);assert.ok(!good.calls.some(c=>c.method!=='GET'));assert.ok(good.calls.some(c=>c.path==='/rest/v1/profiles'&&c.query.get('company_id')==='eq.'+companyId));assert.ok(!JSON.stringify(listed.body).includes('access_v1'));
+ const good=fixture({target:{person_id:personId}}),listed=await invoke(good,{action:'list_account_links',company_id:companyId});assert.equal(listed.code,200);assert.ok(!good.calls.some(c=>c.method!=='GET'&&c.path!=='/rest/v1/rpc/auris_mfa_status'));assert.ok(good.calls.some(c=>c.path==='/rest/v1/profiles'&&c.query.get('company_id')==='eq.'+companyId));assert.ok(!JSON.stringify(listed.body).includes('access_v1'));
 });
 test('final-link failure retains the new account for recovery and never returns credentials in an error',async()=>{
  const f=fixture({commitError:true}),r=await invoke(f,creation());assert.ok(r.code>=400);assert.equal(f.authWrites().length,1);assert.equal(r.body.code,'link_incomplete');assert.equal(r.body.account_created,true);assert.equal(r.body.user_id,userId);assert.ok(r.body.login);assert.equal(r.body.temporary_password,undefined);assert.equal(r.body.password,undefined);assert.ok(!f.calls.some(c=>c.method==='DELETE'));assert.match(r.body.error,/retained|link|recover/i);

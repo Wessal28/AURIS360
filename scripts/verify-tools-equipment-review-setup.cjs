@@ -48,7 +48,7 @@ async function seed(db){await db.exec(`insert into auth.users(id) values('${ACTO
  insert into public.equipment_maintenance_events(company_id,equipment_id,reference,problem_description,status,completed_date,work_performed,post_work_test_reference,evidence_reference,release_status,release_authority,release_date,updated_at) values('${A}','${LEGACY}','FICTIONAL-LEGACY-RELEASE','Historical record unchanged','completed','2026-01-02','Recorded historical work','Historical test','Historical evidence','released','Historical authority','2026-01-02','2100-01-01');`);}
 async function behavior(db){
  const checks=[];
- const owner=()=>db.exec("reset role;select set_config('request.jwt.claim.sub','',false)");
+ const owner=()=>db.exec("reset role;select set_config('request.jwt.claim.sub','',false),set_config('request.jwt.claim.role','',false),set_config('request.jwt.claims','',false)");
  const signed=(id=ACTOR)=>db.exec(`reset role;select set_config('request.jwt.claim.sub','${id}',false);select set_config('request.jwt.claim.role','authenticated',false);set role authenticated`);
  const insert=async(table,body)=>{const keys=Object.keys(body);return(await db.query('insert into public.'+q(table)+'('+keys.map(q).join(',')+') values('+keys.map((_,i)=>'$'+(i+1)).join(',')+') returning to_jsonb('+q(table)+') record',keys.map(k=>typeof body[k]==='object'&&body[k]!==null?JSON.stringify(body[k]):body[k]))).rows[0]?.record;};
  const update=async(table,id,body)=>{const keys=Object.keys(body);return(await db.query('update public.'+q(table)+' set '+keys.map((k,i)=>q(k)+'=$'+(i+2)).join(',')+' where id=$1 returning to_jsonb('+q(table)+') record',[id,...keys.map(k=>typeof body[k]==='object'&&body[k]!==null?JSON.stringify(body[k]):body[k])])).rows[0]?.record;};
