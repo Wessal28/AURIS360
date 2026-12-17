@@ -30,6 +30,21 @@ files or MFA factors. The older synthetic fixture suite requires explicit
 `--synthetic-fixtures` opt-in; it has not been enabled for this rollout. Passing
 read-only smoke does not establish authenticated workflow or recovery acceptance.
 
+## Hosted Preview verification, 17 December 2026
+
+Vercel Preview commit `1b7c851c91e62d422194b175a9090d88a1a931d5` deployed successfully.
+[GitHub release-candidate CI](https://github.com/Wessal28/AURIS360/actions/runs/49983678701)
+and [read-only staging verification](https://github.com/Wessal28/AURIS360/actions/runs/49983734874)
+passed. The latter records 15 checks: isolated staging runtime, enforced browser
+headers, five exact deployed security asset hashes and eight unauthenticated API
+denials. The rendered staging sign-in page was also inspected in Chrome.
+
+The retained staging artifact has SHA256
+`e5748885918d43e7f418a875f79db1707d639999b9c0038cff122ebe1a8fb2d6`, matching
+GitHub's artifact digest. No test-account sign-in, fixture writes, uploads or
+security activation occurred. Manual staging sign-in is still required before
+authenticated session and authorized file acceptance can continue.
+
 ## Read-only staging inspection, 17 December 2026
 
 The signed-in Chrome session confirmed the staging Supabase project. Read-only
@@ -45,14 +60,20 @@ normalizing line endings. Of 26 table column-fingerprint differences, five are
 order-only and 21 contain missing feature columns; shared column types and
 nullability match. Do not replace existing helpers because definition-header
 hashes differ. The absent legacy request preflight remains an activation
-prerequisite. Establish the small security prerequisite set before any hosted
-preparation. One active
-privileged profile has no enrolled MFA factor. Only the public documents bucket
+prerequisite. `scripts/security-staging-prerequisites.sql` prepares only the
+missing legacy guard/trigger, four profile policies and database-scoped RPC hook.
+It refuses unexpected profiles, helper definitions or existing hooks and leaves
+matching helpers and platform Auth functions unchanged. Nine local behavior
+tests pass; PGlite's template1 database label is adapted only in the test copy,
+while the shipped script retains its postgres-only hosted guard. This script
+has not been applied to staging. One active privileged profile has no enrolled
+MFA factor. Only the public documents bucket
 exists; the layouts bucket required by private cutover is absent.
 
 Vercel Standard Preview protection and branch tracking are enabled. Preview has
 separate Supabase variables, but their saved values are write-only in the UI.
-The build must verify an isolated Supabase project before a Preview is accepted.
+The successful build and retained smoke report confirm the approved isolated
+staging project. Authenticated acceptance remains a separate gate.
 No database mutation, bucket change or mandatory MFA activation has occurred.
 
 ## Existing data and behavior

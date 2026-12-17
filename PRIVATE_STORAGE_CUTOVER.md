@@ -43,14 +43,16 @@ must deny that request. Fire and Site Map defer private image assignment.
 
 ## Required staging qualification
 
-1. Retain a bucket/object inventory and current record counts. Apply
-   `20261216030000_private_document_layout_storage.sql` on staging. It installs
-   restrictive company guards and snapshots old public flags, without changing
-   visibility or moving objects. Existing overly broad permissive policies
-   cannot bypass the new restrictive guard.
-2. Deploy the fixed client and refresh old browser/PWA clients. Confirm the
-   deployed helper and versioned Fire/Document Control assets load. Leave logos
-   public if their content is approved for public branding.
+1. Retain a bucket/object inventory and current record counts. Deploy the fixed
+   client and refresh old browser/PWA clients. Confirm the deployed helper and
+   versioned Fire/Document Control assets load, then qualify authorized signed
+   reads against the existing staging policies. Leave logos public if their
+   content is approved for public branding.
+2. Apply `20261216030000_private_document_layout_storage.sql` on staging only
+   after the compatible client is qualified. It installs restrictive company
+   guards immediately and snapshots old public flags, without changing visibility
+   or moving objects. Existing permissive policies cannot bypass the new guard;
+   unchanged public flags do not mean authorization behavior is unchanged.
 3. Run `scripts/verify-private-storage.sql`. Investigate every object without a
    recognised company prefix or with a malformed path. Do not rename/delete old
    objects as an automatic repair. Rootless legacy objects require an explicitly
