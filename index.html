@@ -97,15 +97,15 @@
 <script src="auris-master-data-adoption-centre.js?v=20260903-26"></script>
 <script src="auris-governance-persistence.js?v=20260901-10"></script>
 <link rel="prefetch" href="auris-workflow-studio.js?v=20260901-10&settings-20261020-1&developer-review-20261210-1" as="script"/>
-<script src="auris-work-centre.js?v=20260914-12-work-centre"></script>
+<script src="auris-work-centre.js?v=20260914-12-work-centre&photo-1"></script>
 <script src="auris-priority-module-adapters.js?v=20261004-8&legal-meetings-fix-20261020-1&risk-review-20261210-1"></script>
 <script src="auris-extracted-module-adapters.js?v=20260901-12"></script>
 <script src="auris-applications-admin.js?v=20260901-8&company-approval-20261019-1&developer-review-20261210-1"></script>
 <script src="auris-record-edit-session.js?v=20260913-1"></script>
 <script src="auris-navigation-trail.js?v=20261128-1&interim-audit-20261209-1&work-review-20261212-1&training-review-20261212-1&action-legal-review-20261216-1"></script>
 <script src="auris-source-action-sync.js?v=20261128-1"></script>
-<script src="auris-action-editor-loader.js?v=20261018-1&action-legal-review-20261216-1"></script>
-<link rel="prefetch" href="auris-action-editor.js?v=20261018-1&action-legal-review-20261216-1" as="script"/>
+<script src="auris-action-editor-loader.js?v=20261018-1&action-legal-review-20261216-1&photo-1"></script>
+<link rel="prefetch" href="auris-action-editor.js?v=20261018-1&action-legal-review-20261216-1&photo-1" as="script"/>
 <link rel="stylesheet" href="auris-ppe-records.css?v=20260917-1">
 <link rel="prefetch" as="script" href="ppe-review-status.js?v=ppe-review-20261212-1">
 <link rel="prefetch" as="script" href="ppe-review-workspace.js?v=ppe-review-20261212-1">
@@ -144,7 +144,9 @@
 <link rel="stylesheet" href="auris-account-security.css?v=20261216-1">
 <link rel="prefetch" as="script" href="auris-account-security.js?v=20261216-1">
 <script src="auris-account-security-loader.js?v=20261216-1"></script>
-<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-cfea7376de92"></script>
+<script defer src="auris-photo-loader.js?v=photo-1"></script>
+<link rel="stylesheet" href="auris-photo-inspections.css?v=photo-1">
+<script id="auris-core-runtime" src="auris-core.js?v=20260903-29-8dc66d9d37cf"></script>
 <link rel="stylesheet" href="auris-ohealth-workflow.css?v=20261013-1">
 <link rel="stylesheet" href="auris-emergency-workflow.css?v=20261013-2">
 <script src="kpi-definition-editor.js?v=20260913-objective-atomic-1"></script>
@@ -2660,6 +2662,7 @@
 
 <!-- -- REGISTER (list view used by all/workplace/equipment etc tabs) -- -->
 <div id="audit-view-register">
+<button type="button" class="btn btn-primary" id="photo-inspection-entry" hidden>Photo Inspection</button>
 <div class="audit-review-filters"><label for="audit-search">Search saved audits and inspections</label><input type="search" id="audit-search" placeholder="Reference, location or inspector" data-auris-oninput="h0301"/></div>
 <input type="hidden" id="audit-filter-type" data-auris-onchange="h0301"/>
 <input type="hidden" id="audit-filter-status" data-auris-onchange="h0301"/>
@@ -8510,7 +8513,7 @@ Automated comparison is unavailable without a validated, dated profile for the a
 </div>
 </div><!-- end page-moc -->
 
-<div id="page-work" class="page"><div id="auris-work-centre-root"></div></div>
+<div id="page-work" class="page"><section id="photo-work" aria-label="Photo inspection assignments"></section><div id="auris-work-centre-root"></div></div>
 
 <div id="page-actions" class="page">
 <div class="page-header">

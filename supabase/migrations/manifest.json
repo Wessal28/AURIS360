@@ -521,6 +521,11 @@
       "order": 104,
       "file": "20261216050000_trusted_account_provisioning.sql",
       "sha256": "460b714d8688327ed9092d197071e29f000700530be01ab0473c6b389ceba3dd"
+    },
+    {
+      "order": 105,
+      "file": "20261216060000_photo_inspections.sql",
+      "sha256": "d897da6eec4fcf57f8a8aa9eccd5744ae73c632fb36811de0ef44c56d31fcccd"
     }
   ]
 }

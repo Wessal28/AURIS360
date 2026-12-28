@@ -30,6 +30,7 @@ function mapEditorRefresh(){
   });
   ['af-status','mf-verified-by','mf-verified-date','mf-verif-status','mf-closure-by','mf-closure-date','mf-completed-date'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=true;});
   if(record.source_id||record.related_id){['mf-source-type','mf-source-ref'].forEach(function(id){document.getElementById(id).disabled=true;});}
+  if(record.source_module==='inspection'&&/^photo:/.test(record.action_no||''))document.getElementById('mf-assigned-to').disabled=true;
   if(status!=='open')document.getElementById('mf-req-verif').disabled=true;
   document.querySelectorAll('#map-form3view button').forEach(function(el){
     if(el.id?.startsWith('map-ftab-'))return;
@@ -140,6 +141,7 @@ function mapEditorRead(command){
   if(!returning&&(body.progress_pct<0||body.progress_pct>100))mapEditorFieldError('mf-progress','Progress must be between 0 and 100.');
   var assigned=form['mf-assigned-to'];
   if(!record.id||assigned!==mapEditorInitial['mf-assigned-to']){
+    if(record.source_module==='inspection'&&/^photo:/.test(record.action_no||''))mapEditorFieldError('mf-assigned-to','This task has a linked inspection owner.');
     var person=mapEditorPeople.find(function(p){return p.id===assigned;});
     if(assigned&&!person)mapEditorFieldError('mf-assigned-to','Select a person from the current company.');
     body.assigned_to_id=person?.id||null;body.assigned_to_name=person?person.last_name+', '+person.first_name:null;body.responsible=body.assigned_to_name;

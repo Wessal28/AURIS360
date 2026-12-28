@@ -2356,6 +2356,7 @@ async function authLoadWorkspaceProfile(session, requirePasswordChange) {
 
 // -- doLogout ------------------------------------------------------------------
 function doLogout() {
+  window.AurisPhotoBridge?.reset();
   document.getElementById('training-competency-dialog')?.close?.();
   document.getElementById('training-matrix-dialog')?.close?.();
   auditLogEvent('logout','auth','User signed out',{email:prof?.email||null});
@@ -3377,6 +3378,7 @@ function activatePageNavigation(pageKey, suppliedElement){
 }
 
 function showPage(name,el,navigationOptions){
+  if(window.AurisPhotoBridge?.isOpen())return window.AurisPhotoBridge.leave().then(function(ok){return ok?showPage(name,el,navigationOptions):{ok:false,cancelled:true};});
   if(typeof mapEditorLeave==='function'&&name!=='actions'&&(mapEditorBusy||mapEditorDirty())){return mapEditorLeave().then(function(ok){return ok?showPage(name,el,navigationOptions):{ok:false,cancelled:true};});}
   // Block access to restricted pages regardless of how this was called
   // (sidebar click, dashboard card, programmatic call, deep link).
@@ -26599,6 +26601,7 @@ async function mapOpenSourceRecord(id,expected){
   if(showPage.activeRequest!==originRoute||originPage&&!originPage.classList.contains('active'))return false;
   if(!Array.isArray(rows)||rows.length!==1||String(rows[0].id)!==String(id)||String(rows[0].company_id)!==expected.companyId)throw Error('The action is unavailable. Reopen the current register.');
   var x=rows[0],adapter=mapSourceAdapter(x);
+  if(x.source_module==='inspection'&&/^photo:/.test(x.action_no||'')&&window.AurisPhotoBridge)return window.AurisPhotoBridge.open({action_id:x.id});
   if(!adapter||!x.source_id&&adapter.key!=='legal'){
     var message=!x.source_id&&!x.source_ref?'No source relationship is saved for this action.':'No exact source link is saved. The legacy source reference is retained for manual review.';
     toast(message,false);return false;
@@ -26684,6 +26687,8 @@ function mapActionEmailBody(x,eventLabel,extraText){
 async function mapQueueActionNotice(x,kind,opts){
   try{
     if(!x||!x.id||typeof queueNotification!=='function')return;
+    // Photo inspections use profile IDs and their own consent-checked delivery outbox.
+    if(x.source_module==='inspection'&&/^photo:/.test(x.action_no||''))return;
     opts=opts||{};
     var recipient=await mapResolveActionRecipient(opts.personId||x.assigned_to_id,opts.name||x.assigned_to_name||x.responsible);
     var labels={
@@ -32395,6 +32400,7 @@ const AUDIT_TYPE_CFG = {
 
 // -- Entry point ----------------------------------------------------
 async function loadInsps(context){
+  window.AurisPhotoBridge?.inspection();
   var UI=auditUI();UI.captureRead();auditInstallReturn();var restoring=window.AurisNavigationTrail?.diagnostics().restoring;if(!restoring){auditClearWorkOrigin();auditActionReturn=null;auditActionNavigation++;}document.getElementById('page-inspection')?.classList.remove('audit-editor-active');var editor=UI.activeEditor();if(editor?.active&&!await UI.requestEditorClose(editor,{restore:false}))return false;
   auditWatchOffline();var request=UI.captureRead();var results=await Promise.all([auditSwitchTab(restoring?auditCurrentTab||'all':'all',null,{keepFilters:!!restoring}),auditLoadTemplates(request)]);return results[0]===true;
 }
@@ -34415,6 +34421,7 @@ function saCompanyGetContext() {
   catch(e) { return null; }
 }
 function saCompanySetContext(companyId) {
+  if(sephsCompanyContext!==companyId)window.AurisPhotoBridge?.reset();
   if(sephsCompanyContext!==companyId){
     document.getElementById('training-competency-dialog')?.close?.();
     document.getElementById('training-matrix-dialog')?.close?.();
@@ -34516,6 +34523,7 @@ function saCompanyMenuBuild() {
 }
 
 async function saCompanyPick(companyId) {
+  if(window.AurisPhotoBridge?.isOpen()&&!await window.AurisPhotoBridge.leave())return;
   saCompanyMenuClose();
   saCompanySetContext(companyId);
   settingsLoadedGroups={};
@@ -34897,6 +34905,7 @@ function sbChangeRole() {
     return;
   }
   var sel = document.getElementById('sb-role-select');
+  window.AurisPhotoBridge?.reset();
   rolePreview = sel ? (sel.value || null) : null;
   var role = activeRole();
   var rc = (typeof HSE_ROLES !== 'undefined') ? HSE_ROLES[role] : null;

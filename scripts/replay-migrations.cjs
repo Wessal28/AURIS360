@@ -293,6 +293,7 @@ run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'fleet_revie
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'tools_equipment_review.sql')], {label: 'Tools exact issue/return, independent readiness/release, explicit checklist responses, protected history and rollback'});
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'audits_inspections_review.sql')], {label: 'Audits reviewer/rework/recurrence, exact finding evidence and Action identity, scoped reminder queue and rollback'});
 run(process.execPath, ['scripts/verify-audits-action-concurrency.cjs'], {label: 'Audits independent writers retain one exact Action per supported source key without helper or permission changes'});
+run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'photo_inspections.sql')], {label: 'Photo pilot permissions, private evidence, publication replay, single live action, revision history and delivery isolation'});
 
 run(psql, [...commonArgs, '--file', path.join(root, 'tests', 'sql', 'meeting_occurrences.sql')], {label: 'stable meeting occurrence dates, reversible cancellation, retained minutes/actions and company protection'});
 

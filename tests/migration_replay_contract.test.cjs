@@ -10,9 +10,10 @@ const replay = path.join(root, 'scripts', 'replay-migrations.cjs');
 const expectations = JSON.parse(fs.readFileSync(path.join(root, 'supabase', 'migrations', 'replay-expectations.json'), 'utf8'));
 
 test('reviewed migration inventory includes preserved Legal controls and additive security preparation', () => {
-  assert.deepEqual(expectations, { format_version: 1, tables: 289, policies: 1220, routines: 283 });
+  assert.deepEqual(expectations, { format_version: 1, tables: 289, policies: 1221, routines: 284 });
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'supabase/migrations/manifest.json'),'utf8'));
-  assert.deepEqual(manifest.migrations.slice(-4).map(item=>item.file),['20261216020000_account_security_mfa.sql','20261216030000_private_document_layout_storage.sql','20261216040000_profile_administration_boundary.sql','20261216050000_trusted_account_provisioning.sql']);
+  assert.deepEqual(manifest.migrations.slice(-5).map(item=>item.file),['20261216020000_account_security_mfa.sql','20261216030000_private_document_layout_storage.sql','20261216040000_profile_administration_boundary.sql','20261216050000_trusted_account_provisioning.sql','20261216060000_photo_inspections.sql']);
+  assert.match(fs.readFileSync(replay,'utf8'), /'tests', 'sql', 'photo_inspections.sql'/);
 });
 
 function run(databaseUrl) {

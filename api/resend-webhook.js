@@ -49,6 +49,9 @@ module.exports = async function handler(req, res) {
     }
 
     const updated = await response.json();
+    if(process.env.AURIS_PHOTO_INSPECTIONS==='true' && ['delivered','bounced'].includes(patch.status)){
+      await require('../server/photo-worker.cjs').event('email',emailId,patch.status==='delivered'?'delivered':'failed');
+    }
     return res.status(200).json({ ok: true, type, updated: Array.isArray(updated) ? updated.length : 0 });
   } catch (err) {
     const status = err && err.statusCode ? err.statusCode : 500;
