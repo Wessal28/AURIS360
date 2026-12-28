@@ -13,6 +13,10 @@ module.exports=async function handler(req,res){
     const payload=JSON.parse(raw.toString('utf8'));validateEnvironment();
     const statuses=extractStatuses(payload),context=supabaseContext();let updated=0;
     for(const status of statuses){if(!status.id)continue;const patch=statusPatch(status),eligible=eligiblePriorStatuses(status.status);const filter=eligible.length?'&status=in.('+eligible.join(',')+')':'';const r=await fetch(context.baseUrl+'/rest/v1/whatsapp_delivery_jobs?provider_message_id=eq.'+encodeURIComponent(status.id)+filter,{method:'PATCH',headers:{...context.headers,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(patch)});if(!r.ok)throw new Error('WhatsApp delivery update failed: '+r.status);const rows=await r.json();updated+=Array.isArray(rows)?rows.length:0;}
+    if(process.env.AURIS_PHOTO_INSPECTIONS==='true') for(const s of statuses){
+      if(['read','delivered','failed'].includes(s.status))
+        await require('../server/photo-worker.cjs').event('whatsapp',s.id,s.status==='failed'?'failed':'delivered');
+    }
     return res.status(200).json({ok:true,events:statuses.length,updated});
   }catch(e){return res.status(e.statusCode||500).json({error:safeError(e)});}
 };

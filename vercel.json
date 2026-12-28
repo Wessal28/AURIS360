@@ -64,6 +64,8 @@
     }
   ],
   "functions": {
+    "api/photo-inspections.js": {"maxDuration":60},
+    "api/process-photo-inspections.js": {"maxDuration":60},
     "api/send-emails.js": {
       "maxDuration": 30
     },
@@ -132,6 +134,7 @@
     }
   },
   "crons": [
+    {"path":"/api/process-photo-inspections","schedule":"* * * * *"},
     {
       "path": "/api/process-digests",
       "schedule": "55 8 * * *"

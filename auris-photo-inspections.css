@@ -1,0 +1,97 @@
+/* The native dialog sits above app navigation and has its own scroll area. */
+#audit-view-register #photo-inspection-entry[hidden] {display:none!important}
+dialog.photo-inspection-dialog {
+  position:fixed;inset:0;margin:auto;width:min(1160px,98vw);max-width:98vw;
+  height:auto;max-height:94vh;max-height:94dvh;overflow-y:auto;overscroll-behavior:contain;
+  box-sizing:border-box;padding:clamp(8px,2vw,24px);border:0;border-radius:16px;
+  background:#f5f8fa;color:#142744;box-shadow:0 12px 42px #071b3433;
+}
+dialog.photo-inspection-dialog::backdrop {background:#071b349c}
+dialog.photo-inspection-dialog>button.btn {display:flex;margin:0 0 10px auto;min-height:44px}
+#photo-work:not(:empty) {display:grid;gap:10px;margin:0 0 16px;color:#142744}
+#photo-work details {background:#fff;border:1px solid #d5e1e7;border-radius:12px;padding:0 16px}
+#photo-work summary {cursor:pointer;padding:13px 0;font-weight:700}
+#photo-work details>div {display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 0;border-top:1px solid #d5e1e7}
+#photo-work details>div>span {flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+#photo-work button.btn {justify-self:start;min-height:44px}
+
+/* Keep the workflow independent of register tables, sidebar width and module tabs. */
+.pi-shell {
+  --pi-ink:#142744;--pi-dim:#475d71;--pi-accent:#006f63;--pi-line:#d5e1e7;
+  container:inspection / inline-size;
+  max-width:1120px;min-width:0;margin:auto;color:var(--pi-ink);
+  font-size:15px;line-height:1.45;overflow-wrap:anywhere;
+}
+.pi-shell * {box-sizing:border-box;min-width:0;scroll-margin-block:150px 100px}
+.pi-shell :is(h2,h3,p,ul) {margin:0;line-height:1.4;color:inherit}
+.pi-shell h2 {font-size:clamp(1.22rem,3cqi,1.6rem);font-weight:800;letter-spacing:-.015em}
+.pi-shell h3 {font-size:1.06rem;font-weight:750}
+.pi-shell :is(.pi-content,.pi-stack,.pi-card,.pi-tile,.pi-task,.pi-suggestion,.pi-confirm,.pi-suggestions) {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);align-content:start}
+.pi-shell :is(.pi-row,.pi-group,.pi-line,.pi-footer) {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.pi-shell :is(.pi-row,.pi-line,.pi-footer) {justify-content:space-between}
+.pi-shell .pi-stack {gap:7px}
+.pi-shell .pi-line {border-top:1px solid var(--pi-line);padding-top:12px}
+.pi-shell .pi-line>.pi-stack {flex:1 1 240px}
+.pi-shell .pi-card {border:1px solid var(--pi-line);border-radius:14px;background:#fff;padding:clamp(12px,2.5cqi,24px)}
+.pi-shell .pi-grid,.pi-shell .pi-gallery {display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end}
+.pi-shell .pi-gallery {grid-template-columns:repeat(auto-fill,minmax(min(100%,292px),1fr));align-items:start}
+.pi-shell .pi-pair {display:grid;gap:18px;align-items:start;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.pi-shell .pi-pair>.pi-stack:first-child {max-height:72vh;overflow:auto;padding:3px}
+.pi-shell :is(.pi-task,.pi-tile,.pi-suggestion,.pi-confirm) {border:1px solid var(--pi-line);border-radius:10px;background:#f5f8fa;padding:14px}
+.pi-shell :is(.pi-confirm,.pi-suggestion) {background:#edf8f5;border-color:#bddfd3}
+.pi-shell .pi-tile {padding:10px}
+.pi-shell .pi-pill {display:inline-flex;border-radius:16px;background:#edf2f8;color:#2a4763;font-size:13px;line-height:1.45;font-weight:700;padding:5px 10px;max-width:100%}
+.pi-shell .pi-green {background:#dff5ec;color:#00634f}
+.pi-shell :is(.pi-hint,.pi-save-state,[data-upload]) {font-size:14px;font-weight:450;color:var(--pi-dim);white-space:pre-line}
+.pi-shell .pi-field {display:grid;align-self:stretch;gap:5px;font-weight:650;font-size:14px;line-height:1.5;align-content:end}
+.pi-shell .pi-field :is(select,input,textarea) {display:block;width:100%;max-width:100%;min-height:44px;line-height:1.35;padding:10px 12px;border:1px solid #a4b9c7;border-radius:8px;background:#fff;color:var(--pi-ink);font:inherit;font-size:16px;font-weight:450}
+.pi-shell .pi-field textarea {resize:vertical}
+.pi-shell .pi-group .pi-field {flex:1 1 180px}
+.pi-shell .pi-check {display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer;font-weight:600}
+.pi-shell .pi-check input[type=checkbox] {width:20px!important;height:20px!important;min-height:20px!important;flex:none;margin:0;accent-color:var(--pi-accent)}
+.pi-shell .pi-check:has(:disabled) {color:var(--pi-dim);cursor:default;font-weight:400}
+.pi-shell :is(.pi-btn,summary) {cursor:pointer;font-size:15px;font-weight:650}
+.pi-shell .pi-btn {display:inline-flex;align-items:center;justify-content:center;gap:7px;justify-self:start;max-width:100%;border:1px solid #a3bfba;border-radius:9px;background:#fff;min-height:44px;padding:9px 14px;color:#07594f;line-height:1.4;text-decoration:none;white-space:normal;word-break:normal}
+.pi-shell .pi-btn:hover:enabled,.pi-shell .pi-picker:hover {background:#e6f4ef}
+.pi-shell .pi-primary {background:var(--pi-accent);color:#fff;border-color:var(--pi-accent)}
+.pi-shell .pi-primary:hover:enabled,.pi-shell .pi-primary.pi-picker:hover {background:#055c51}
+.pi-shell .pi-danger {border-color:#e0beb5;color:#9d2920}
+.pi-shell .pi-btn:disabled,.pi-shell .pi-field :disabled {background:#f4f6f9;color:#59697a;cursor:default;border-color:var(--pi-line)}
+.pi-shell .pi-picker {position:relative;overflow:hidden}
+.pi-shell .pi-picker input[type=file] {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.pi-shell .pi-picker:focus-within,.pi-shell :focus-visible {outline:3px solid #3383c1;outline-offset:3px}
+.pi-shell .pi-steps {counter-reset:step;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.pi-shell .pi-steps .pi-btn {border:0;border-bottom:3px solid var(--pi-line);border-radius:0;justify-self:stretch;background:transparent;padding:6px 0;color:#455b70}
+.pi-shell .pi-steps .pi-btn::before {counter-increment:step;content:counter(step);background:#e0e7eb;color:var(--pi-ink);font-weight:700;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;flex:none}
+.pi-shell .pi-steps [aria-current=step] {border-color:var(--pi-accent);color:var(--pi-accent)}
+.pi-shell .pi-steps [aria-current=step]::before,.pi-shell .pi-steps .pi-btn:has(~ [aria-current=step])::before {background:var(--pi-accent);color:white}
+.pi-shell .pi-steps .pi-btn:has(~ [aria-current=step])::before {content:'✓'}
+.pi-shell .pi-image {display:block;overflow:hidden;border-radius:10px;background:#e2ebee}
+.pi-shell .pi-image img {display:block;width:100%;height:auto;max-height:320px;object-fit:contain}
+.pi-shell .pi-feedback,.pi-shell .pi-errors {padding:12px 16px;background:#e4f6ee;color:#07584a;border-radius:10px;margin-bottom:12px}
+.pi-shell .pi-feedback[role=alert],.pi-shell .pi-errors {background:#fff0ec;color:#942c17}
+.pi-shell .pi-errors {padding-left:32px}
+.pi-shell :is(.pi-feedback,.pi-suggestions,.pi-gallery):empty {display:none}
+.pi-shell[aria-busy=true] .pi-content {opacity:.7;cursor:progress}
+.pi-shell .pi-footer {background:#fff;border:1px solid var(--pi-line);border-radius:12px;padding:12px}
+.pi-shell .pi-question {position:fixed;inset:0;margin:auto;padding:20px;width:min(94vw,460px);height:fit-content;border:0;border-radius:14px;color:var(--pi-ink);background:#fff}
+.pi-shell .pi-question::backdrop {background:#071b3466}
+.pi-shell .pi-question p {margin-block:14px}
+.pi-shell .pi-question .pi-group {justify-content:end}
+.pi-shell details:not([open])>:not(summary) {display:none}
+.pi-shell summary {padding:6px 0}
+@container inspection (max-width:700px) {
+  .pi-shell .pi-pair {grid-template-columns:minmax(0,1fr);gap:12px}
+  .pi-shell .pi-pair>.pi-stack:first-child {max-height:none}
+  .pi-shell .pi-grid,.pi-shell .pi-gallery {grid-template-columns:minmax(0,1fr)}
+  .pi-shell .pi-group {width:100%}
+  .pi-shell .pi-group>.pi-btn {flex:1 1 auto}
+  .pi-shell .pi-btn {font-size:14px;padding:9px 11px}
+  .pi-shell .pi-line>.pi-stack {flex:1 1 150px}
+  .pi-shell .pi-content {gap:10px}
+  .pi-shell .pi-steps .pi-btn {font-size:14px;gap:5px;padding-inline:0}
+  .pi-shell :is(.pi-task,.pi-confirm,.pi-suggestion) {padding:10px}
+}
+@container inspection (max-width:330px) {
+  .pi-shell .pi-steps .pi-btn {flex-direction:column}
+}
